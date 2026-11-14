@@ -2768,14 +2768,15 @@ def get_notification_settings(db: Session = Depends(get_db), user=Depends(get_cu
         "push_devices": devices,
         "vapid_public_key": public_key,
         "ha_available": _notif.supervisor_available(),
-        "ha_service": st.ha_service,
+        "ha_services": _notif.ha_services_of(st),
     }
 
 
 class NotificationSettingsBody(BaseModel):
     categories: list[str]
     push_enabled: bool = True
-    ha_service: Optional[str] = None
+    ha_services: Optional[list[str]] = None
+    ha_service: Optional[str] = None  # ancien format (un seul service), accepté
 
 
 @router.put("/notifications/settings")
@@ -2784,13 +2785,20 @@ def set_notification_settings(body: NotificationSettingsBody, db: Session = Depe
     unknown = [c for c in body.categories if c not in _notif.CATEGORIES]
     if unknown:
         raise HTTPException(status_code=400, detail=f"Catégorie inconnue : {', '.join(unknown)}")
-    service = (body.ha_service or "").strip().removeprefix("notify.") or None
-    if service is not None and not all(ch.isalnum() or ch == "_" for ch in service):
-        raise HTTPException(status_code=400, detail="Nom de service notify invalide")
+    raw = body.ha_services if body.ha_services is not None else ([body.ha_service] if body.ha_service else [])
+    services = []
+    for s in raw:
+        s = (s or "").strip().removeprefix("notify.")
+        if not s:
+            continue
+        if not all(ch.isalnum() or ch == "_" for ch in s):
+            raise HTTPException(status_code=400, detail=f"Nom de service notify invalide : {s}")
+        if s not in services:
+            services.append(s)
     st = _notif.get_settings(db, uid)
     st.categories = ",".join(c for c in _notif.CATEGORIES if c in body.categories)
     st.push_enabled = body.push_enabled
-    st.ha_service = service
+    st.ha_service = ",".join(services) or None
     db.commit()
     return get_notification_settings(db, user)
 

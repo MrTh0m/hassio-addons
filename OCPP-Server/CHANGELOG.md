@@ -1,3 +1,9 @@
+## 0.19.46
+
+- **Amélioré** : le bouton « Détails » / « Réduire » de l'encart « Chiffres clés » est maintenant dans le cadre, sur la ligne de la période, et non plus à côté du titre.
+- **Amélioré** : la fenêtre Réglages est condensée. Chaque zone (Mon compte, Notifications, Données, Utilisateurs, Avancé, Zone de danger) se replie ou se déplie d'un clic sur son titre. Toutes sont repliées par défaut et l'état est mémorisé sur chaque appareil. Un résumé s'affiche à côté du titre replié (compte connecté, catégories et canaux de notification, nombre de comptes). Le bouton « Ajouter » des utilisateurs reste accessible sans déplier la zone.
+- **Nouveau** : plusieurs services de notification Home Assistant par utilisateur (une case par service `notify`, par exemple un par téléphone ou un groupe). Un service choisi qui a disparu de Home Assistant reste affiché, marqué « introuvable », pour pouvoir le décocher. L'API accepte `ha_services` (liste) ; l'ancien champ `ha_service` reste accepté. Les réglages existants sont repris tels quels, sans migration.
+
 ## 0.19.45
 
 - **Nouveau** : notifications réglables par utilisateur (Réglages, section Notifications, pour tous les comptes). Quatre catégories au choix : début et fin de charge (fin avec le bilan kWh, coût et durée), charge interrompue (arrêt d'urgence, coupure de courant, redémarrage de la borne, relances après un démarrage avorté épuisées ou sans succès), problème de borne (hors ligne depuis plus de 5 min puis de nouveau en ligne, file de messages bloquée, défaut signalé par un connecteur) et charge non autorisée. Un utilisateur ne reçoit que ce qui concerne ses véhicules et ses bornes ; un administrateur reçoit tout.

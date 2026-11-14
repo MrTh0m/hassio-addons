@@ -96,6 +96,13 @@ def get_settings(db, user_id: int) -> NotificationSetting:
     return row
 
 
+def ha_services_of(row: NotificationSetting | None) -> list[str]:
+    """Services notify de Home Assistant choisis par l'utilisateur."""
+    if row is None or not row.ha_service:
+        return []
+    return [s for s in dict.fromkeys(x.strip() for x in row.ha_service.split(",")) if s]
+
+
 def categories_of(row: NotificationSetting | None) -> set[str]:
     if row is None:
         return set(DEFAULT_CATEGORIES)
@@ -361,8 +368,7 @@ async def _dispatch(event, charger_id, connector_id, vehicle_id, only_user_id, c
                     private_pem, _ = vapid_keys(db)
                 for s in subs:
                     push_jobs.append((s.id, {"endpoint": s.endpoint, "keys": {"p256dh": s.p256dh, "auth": s.auth}}))
-            if st is not None and st.ha_service:
-                ha_jobs.append(st.ha_service)
+            ha_jobs.extend(ha_services_of(st))
         db.commit()
     finally:
         db.close()

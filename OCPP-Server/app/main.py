@@ -173,7 +173,7 @@ async def on_startup():
     asyncio.create_task(_loop_watchdog())
 
 
-APP_VERSION = "0.19.45"
+APP_VERSION = "0.19.46"
 
 
 @app.get("/healthz")

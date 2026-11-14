@@ -154,10 +154,19 @@
   .section-title:first-child { margin-top: .2rem; }
   .section-title .st-action { text-transform: none; letter-spacing: 0; }
   /* Encart « Chiffres clés » : vue compacte dépliable */
+  /* Réglages : zones repliables (settingsSection) */
+  .set-sec-head { cursor: pointer; user-select: none; }
+  .set-sec-head .set-sec-name { display: inline-flex; align-items: center; gap: .35rem; }
+  .set-sec-head .set-sec-chev { width: .9em; height: .9em; transition: transform .15s; transform: rotate(0deg); flex: none; }
+  .set-sec.open > .set-sec-head .set-sec-chev { transform: rotate(90deg); }
+  .set-sec-head .set-sec-hint { font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--text-muted); margin-left: .4rem; font-size: .75rem; }
+  .set-sec:not(.open) > .set-sec-body { display: none; }
+  .set-sec-body { margin-bottom: .4rem; }
   .summary-toggle svg { transition: transform .15s; transform: rotate(90deg); }
   .summary-toggle[aria-expanded="true"] svg { transform: rotate(-90deg); }
+  .summary-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; margin-bottom: .3rem; }
+  .summary-head .summary-toggle { padding: .15rem .5rem; flex: none; }
   .summary-compact { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .9rem; cursor: pointer; }
-  .summary-compact .sc-period { font-size: .78rem; color: var(--text-muted); width: 100%; }
   .summary-compact .sc-item { white-space: nowrap; }
   .summary-compact .sc-item b { font-size: 1.05rem; }
   .summary-compact .sc-delta { font-size: .75rem; color: var(--text-muted); margin-left: .2rem; }
@@ -449,9 +458,7 @@
       <section class="view active" id="view-home">
         <div id="home-alerts"></div>
         <div id="home-summary-wrap" style="display:none">
-          <div class="section-title"><span>Chiffres clés</span>
-            <button type="button" class="btn btn-sm st-action summary-toggle" id="home-summary-toggle" aria-controls="home-summary" aria-expanded="false" onclick="toggleHomeSummary()">
-              <span id="home-summary-toggle-label">Détails</span><svg style="width:1em;height:1em"><use href="#i-chevron"/></svg></button></div>
+          <div class="section-title">Chiffres clés</div>
           <div class="card" id="home-summary"></div>
         </div>
         <div class="section-title">Occupation de l'alimentation</div>
@@ -1283,9 +1290,15 @@ function renderHomeSummary(sum) {
   const cy = years[years.length - 1], mf = periodFocus(months, "month"), cm = mf.row;
   const open = homeSummaryOpen();
   const periodLabel = mf.idle ? `Dernier mois avec des charges · ${esc(cm.label)}` : `Ce mois-ci · ${esc(cm.label)}`;
+  // Bouton Détails / Réduire dans le cadre, sur la ligne de la période.
+  const head = extra => `<div class="summary-head">
+      <span class="tiny muted">${periodLabel}${extra || ""}</span>
+      <button type="button" class="btn btn-sm btn-ghost summary-toggle" id="home-summary-toggle" aria-controls="home-summary"
+        aria-expanded="${open ? "true" : "false"}" onclick="event.stopPropagation(); toggleHomeSummary()">
+        <span>${open ? "Réduire" : "Détails"}</span><svg style="width:1em;height:1em"><use href="#i-chevron"/></svg></button></div>`;
   if (open) {
     el.innerHTML = `
-    <div class="tiny muted" style="margin-bottom:.3rem">${periodLabel} <span>· écart vs mois précédent</span></div>
+    ${head(" <span>· écart vs mois précédent</span>")}
     ${periodStatsGrid(cm, keys, "Écart par rapport au mois précédent")}
     <div class="tiny muted" style="margin:.8rem 0 .3rem">Année ${esc(cy.label)}${cy.partial ? " (à date)" : ""} <span>· écart vs ${cy.partial ? "même période de l'an dernier" : "année précédente"}</span></div>
     ${periodStatsGrid(cy, keys, "Écart par rapport à l'année précédente")}`;
@@ -1301,12 +1314,8 @@ function renderHomeSummary(sum) {
     };
     const items = ["charge_count", "energy_kwh", "cost"].map(k =>
       `<span class="sc-item" title="${esc(PERIOD_METRICS[k].label)} (écart vs mois précédent)"><b>${PERIOD_METRICS[k].fmt(cm.vals[k])}</b>${k === "charge_count" ? (cm.vals[k] > 1 ? " charges" : " charge") : ""}${pctDelta(k)}</span>`).join("");
-    el.innerHTML = `<div class="summary-compact" onclick="toggleHomeSummary()" title="Afficher le détail">
-      <span class="sc-period">${periodLabel}</span>${items}</div>`;
+    el.innerHTML = `${head()}<div class="summary-compact" onclick="toggleHomeSummary()" title="Afficher le détail">${items}</div>`;
   }
-  const btn = document.getElementById("home-summary-toggle"), lab = document.getElementById("home-summary-toggle-label");
-  if (btn) btn.setAttribute("aria-expanded", open ? "true" : "false");
-  if (lab) lab.textContent = open ? "Réduire" : "Détails";
   lastHomeSummary = sum;
   wrap.style.display = "";
 }
@@ -2931,6 +2940,39 @@ async function createExternalCharge() {
 // sauvegarde (export) et restauration (import) des données. Prévu pour
 // accueillir la future gestion des profils utilisateurs (attribution de
 // véhicules à un profil, permissions par geste).
+/* Zones repliables des Réglages : état mémorisé par appareil, toutes
+   réduites par défaut pour une fenêtre compacte. */
+const SETTINGS_OPEN_KEY = "ocpp_settings_open";
+function settingsOpenMap() {
+  try { return JSON.parse(localStorage.getItem(SETTINGS_OPEN_KEY) || "{}") || {}; } catch (e) { return {}; }
+}
+function settingsSection(key, title, body, opts = {}) {
+  const open = settingsOpenMap()[key] === true;
+  return `
+    <div class="set-sec${open ? " open" : ""}" data-sec="${key}">
+      <div class="section-title set-sec-head" role="button" tabindex="0" aria-expanded="${open}" style="${opts.titleStyle || ""}"
+        onclick="toggleSettingsSection('${key}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleSettingsSection('${key}')}">
+        <span class="set-sec-name"><svg class="set-sec-chev"><use href="#i-chevron"/></svg>${title}<span class="set-sec-hint" id="set-sec-hint-${key}">${opts.hint ? `· ${opts.hint}` : ""}</span></span>
+        ${opts.action || ""}
+      </div>
+      <div class="set-sec-body">${body}</div>
+    </div>`;
+}
+function toggleSettingsSection(key) {
+  const el = document.querySelector(`.set-sec[data-sec="${key}"]`);
+  if (!el) return;
+  const open = !el.classList.contains("open");
+  el.classList.toggle("open", open);
+  el.querySelector(".set-sec-head").setAttribute("aria-expanded", open);
+  const map = settingsOpenMap();
+  map[key] = open;
+  try { localStorage.setItem(SETTINGS_OPEN_KEY, JSON.stringify(map)); } catch (e) {}
+}
+function setSettingsHint(key, text) {
+  const el = document.getElementById(`set-sec-hint-${key}`);
+  if (el) el.textContent = text ? `· ${text}` : "";
+}
+
 async function openSettingsModal() {
   openModalConnector = null;
   const adminOnly = isAdmin();
@@ -2945,8 +2987,7 @@ async function openSettingsModal() {
   }
 
   // Sections communes
-  let passwordSection = `
-    <div class="section-title" style="margin-top:0">Mon compte</div>
+  let passwordSection = settingsSection("account", "Mon compte", `
     <p class="small" style="margin:0 0 .6rem">
       <span class="badge ${isAdmin() ? "ok" : "accent"}">${esc(currentUser.role || "")}</span>
       <b style="margin-left:.4rem">${esc(currentUser.username || "")}</b>
@@ -2960,36 +3001,31 @@ async function openSettingsModal() {
         <button class="btn btn-sm btn-primary" onclick="changeMyPassword()" ${isBuiltinAdmin ? "disabled" : ""}>Modifier</button>
       </div>
       ${isBuiltinAdmin ? `<p class="tiny muted" style="margin:.5rem 0 0">Géré par la configuration de l'add-on Home Assistant (option « admin_password »).</p>` : ""}
-    </div>`;
+    </div>`, { hint: esc(currentUser.username || ""), titleStyle: "margin-top:0" });
 
-  const notifSection = `
-    <div class="section-title">Notifications</div>
-    <div class="card form-card" id="notif-card"><div class="tiny muted">Chargement…</div></div>`;
+  const notifSection = settingsSection("notifications", "Notifications",
+    `<div class="card form-card" id="notif-card"><div class="tiny muted">Chargement…</div></div>`);
 
   let dataSection = "";
   if (hasPerm("can_export_import")) {
-    dataSection = `
-    <div class="section-title">Données (sauvegarde)</div>
+    dataSection = settingsSection("data", "Données (sauvegarde)", `
     <p class="small muted" style="margin:.1rem 0 .8rem">Exportez l'intégralité des données et de la configuration dans un fichier JSON, ou réimportez une sauvegarde. Le mot de passe administrateur n'est pas inclus dans l'export.</p>
     <div class="cluster">
       <button class="btn btn-sm" onclick="exportData()"><svg><use href="#i-download"/></svg>Exporter (JSON)</button>
       <button class="btn btn-sm" onclick="document.getElementById('import-file').click()"><svg><use href="#i-upload"/></svg>Importer…</button>
-    </div>`;
+    </div>`);
   }
 
   let usersSection = "";
   if (adminOnly) {
-    usersSection = `
-    <div class="section-title">Utilisateurs
-      <button class="btn btn-sm st-action" onclick="openCreateUserModal()"><svg><use href="#i-plus"/></svg>Ajouter</button>
-    </div>
-    <div id="settings-users-list"><div class="empty small">Chargement…</div></div>`;
+    usersSection = settingsSection("users", "Utilisateurs",
+      `<div id="settings-users-list"><div class="empty small">Chargement…</div></div>`,
+      { action: `<button class="btn btn-sm st-action" onclick="event.stopPropagation(); openCreateUserModal()"><svg><use href="#i-plus"/></svg>Ajouter</button>` });
   }
 
   let advancedSection = "";
   if (adminOnly) {
-    advancedSection = `
-    <div class="section-title">Avancé</div>
+    advancedSection = settingsSection("advanced", "Avancé", `
     <div class="card form-card">
       <label class="cluster center" style="gap:.5rem; cursor:pointer">
         <input type="checkbox" id="set-debug-mode" ${currentUser.debug_mode ? "checked" : ""} onchange="toggleDebugMode(this.checked)">
@@ -3029,17 +3065,16 @@ async function openSettingsModal() {
         <div><b>Redémarrer le serveur</b><div class="tiny muted">Redémarre l'add-on via Home Assistant. Les bornes se déconnectent puis se reconnectent d'elles-mêmes, l'application se recharge automatiquement quand le serveur est de retour (environ 30 s à 1 min).</div></div>
         <button class="btn btn-sm" onclick="restartServer()"><svg><use href="#i-refresh"/></svg>Redémarrer</button>
       </div>
-    </div>`;
+    </div>`);
   }
 
   let dangerSection = "";
   if (adminOnly) {
-    dangerSection = `
-    <div class="section-title" style="color:var(--danger)">Zone de danger</div>
+    dangerSection = settingsSection("danger", "Zone de danger", `
     <div class="card" style="border-left:3px solid var(--danger); background:var(--danger-soft)">
       <p class="small" style="margin:0 0 .6rem"><b>Supprimer tout l'historique</b> : efface définitivement toutes les sessions de charge (OCPP et externes). Les bornes, véhicules et abonnements sont conservés. Action irréversible.</p>
       <button class="btn btn-danger btn-sm" onclick="deleteAllHistory()"><svg><use href="#i-trash"/></svg>Supprimer tout l'historique…</button>
-    </div>`;
+    </div>`, { titleStyle: "color:var(--danger)" });
   }
 
   const html = `<div class="modal-head"><h2><svg style="width:1.1em;height:1.1em;vertical-align:-.15em"><use href="#i-cog"/></svg> Réglages</h2>
@@ -3108,12 +3143,23 @@ function renderNotificationSettings() {
   else device = `<div class="cluster" style="gap:.5rem; margin-top:.3rem">
       ${sub ? `<span class="badge ok">Activées sur cet appareil</span><button class="btn btn-sm" onclick="disablePushHere()">Désactiver ici</button>`
             : `<button class="btn btn-sm btn-primary" onclick="enablePushHere()">Activer sur cet appareil</button>`}</div>`;
-  const haSel = ha.available
-    ? `<select id="notif-ha" onchange="saveNotificationSettings()" style="width:240px">
-        <option value="">Aucun</option>
-        ${[...new Set([...(ha.services || []), ...(st.ha_service ? [st.ha_service] : [])])].map(s => `<option value="${esc(s)}" ${s === st.ha_service ? "selected" : ""}>notify.${esc(s)}</option>`).join("")}
-      </select>`
-    : `<p class="tiny muted" style="margin:.2rem 0 0">${esc(ha.detail || "Home Assistant indisponible")}</p>`;
+  // Plusieurs services possibles (un par téléphone, groupe notify...). Un
+  // service choisi qui n'existe plus dans Home Assistant reste affiché pour
+  // pouvoir le décocher.
+  const chosen = st.ha_services || [];
+  const allServices = [...new Set([...(ha.services || []), ...chosen])];
+  const haSel = !ha.available
+    ? `<p class="tiny muted" style="margin:.2rem 0 0">${esc(ha.detail || "Home Assistant indisponible")}</p>`
+    : !allServices.length
+      ? `<p class="tiny muted" style="margin:.2rem 0 0">Aucun service notify dans Home Assistant.</p>`
+      : `<div class="notif-ha-list" style="margin-top:.3rem; max-height:11rem; overflow:auto">${allServices.map(s => `
+        <label class="cluster center" style="gap:.45rem; cursor:pointer; margin:.1rem 0">
+          <input type="checkbox" class="notif-ha" value="${esc(s)}" ${chosen.includes(s) ? "checked" : ""} onchange="saveNotificationSettings()">
+          <span class="small">notify.${esc(s)}${(ha.services || []).includes(s) ? "" : ` <span class="tiny muted">(introuvable)</span>`}</span></label>`).join("")}</div>`;
+  const hint = [`${st.categories.length}/${st.available_categories.length} catégories`];
+  if (st.push_devices) hint.push(`${st.push_devices} appareil${st.push_devices > 1 ? "s" : ""}`);
+  if (chosen.length) hint.push(`${chosen.length} service${chosen.length > 1 ? "s" : ""} HA`);
+  setSettingsHint("notifications", hint.join(", "));
   el.innerHTML = `
     <p class="small muted" style="margin:.1rem 0 .4rem">Vous ne recevez que ce qui concerne vos véhicules et vos bornes.</p>
     ${cats}
@@ -3121,15 +3167,16 @@ function renderNotificationSettings() {
       <div class="tiny muted">Push, y compris application fermée. ${st.push_devices ? `${st.push_devices} appareil${st.push_devices > 1 ? "s" : ""} abonné${st.push_devices > 1 ? "s" : ""}.` : "Aucun appareil abonné."}</div>
       ${device}</div>
     <div style="margin-top:.8rem"><b class="small">Home Assistant</b>
-      <div class="tiny muted">Service de notification (par exemple l'application Home Assistant de votre téléphone).</div>
+      <div class="tiny muted">Services de notification, un ou plusieurs (par exemple l'application Home Assistant de chaque téléphone).</div>
       ${haSel}</div>
     <div style="margin-top:.9rem"><button class="btn btn-sm" onclick="sendTestNotification()">Envoyer une notification de test</button></div>`;
 }
 async function saveNotificationSettings() {
   if (!notifState) return;
   const categories = [...document.querySelectorAll(".notif-cat")].filter(c => c.checked).map(c => c.value);
-  const haEl = document.getElementById("notif-ha");
-  const body = { categories, push_enabled: notifState.st.push_enabled, ha_service: haEl ? (haEl.value || null) : notifState.st.ha_service };
+  const haBoxes = [...document.querySelectorAll(".notif-ha")];
+  const ha_services = haBoxes.length ? haBoxes.filter(c => c.checked).map(c => c.value) : (notifState.st.ha_services || []);
+  const body = { categories, push_enabled: notifState.st.push_enabled, ha_services };
   const { ok, data } = await apiCall("api/notifications/settings", { method: "PUT", headers: jsonHeaders(), body: JSON.stringify(body) }, "Notifications enregistrées");
   if (ok) { notifState.st = data; }
   renderNotificationSettings();
@@ -3166,7 +3213,7 @@ async function sendTestNotification() {
   if (!ok) return;
   const parts = [];
   if (data.push || data.push_failed) parts.push(`push : ${data.push} envoyée${data.push > 1 ? "s" : ""}${data.push_failed ? `, ${data.push_failed} en échec` : ""}`);
-  if (data.ha || data.ha_failed) parts.push(`Home Assistant : ${data.ha ? "envoyée" : "échec"}`);
+  if (data.ha || data.ha_failed) parts.push(`Home Assistant : ${data.ha} envoyée${data.ha > 1 ? "s" : ""}${data.ha_failed ? `, ${data.ha_failed} en échec` : ""}`);
   if (!parts.length) { toast("Aucun canal configuré : activez cet appareil ou choisissez un service Home Assistant", "err"); return; }
   const failed = data.push_failed || data.ha_failed;
   toast("Test " + parts.join(" · ") + (data.errors && data.errors.length ? " (" + data.errors[0] + ")" : ""), failed ? "err" : "ok");
@@ -3306,6 +3353,7 @@ function copyPackagesText() {
 async function loadSettingsUsers() {
   const el = document.getElementById("settings-users-list"); if (!el) return;
   const users = await fetch("api/users", { headers: authHeaders() }).then(r => r.json());
+  setSettingsHint("users", users.length ? `${users.length} compte${users.length > 1 ? "s" : ""}` : "");
   if (!users.length) { el.innerHTML = `<div class="empty small">Aucun utilisateur.</div>`; return; }
   el.innerHTML = users.map(u => `
     <div class="card" style="margin:.35rem 0; padding:.55rem .75rem">

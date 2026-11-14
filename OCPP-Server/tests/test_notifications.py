@@ -167,6 +167,24 @@ def test_expired_push_subscription_is_deleted(sent):
     db.close()
 
 
+def test_several_home_assistant_services_per_user(sent):
+    """Plusieurs services notify pour un même utilisateur : chacun reçoit,
+    un service partagé par deux utilisateurs n'est appelé qu'une fois."""
+    ids = _world()
+    db = TestingSession()
+    db.query(NotificationSetting).filter(NotificationSetting.user_id == ids["sandie"]).first().ha_service = \
+        "mobile_app_sandie,mobile_app_ipad,famille"
+    db.query(NotificationSetting).filter(NotificationSetting.user_id == ids["admin"]).first().ha_service = \
+        "mobile_app_admin,famille"
+    db.commit()
+    db.close()
+
+    async def go():
+        notif.notify("charger_offline", "maison")
+    _run(go())
+    assert sorted(s for s, _, _ in sent.ha) == ["famille", "mobile_app_admin", "mobile_app_ipad", "mobile_app_sandie"]
+
+
 def test_failing_channel_does_not_break_others(sent, monkeypatch):
     _world()
 

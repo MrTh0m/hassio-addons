@@ -533,12 +533,19 @@ def test_notification_settings_roundtrip(client, auth, monkeypatch):
     assert d["push_devices"] == 0 and len(d["vapid_public_key"]) >= 86
     assert d["ha_available"] is False
     r = client.put("/api/notifications/settings", headers=auth,
-                   json={"categories": ["charger"], "push_enabled": True, "ha_service": "notify.mobile_app_pixel"})
+                   json={"categories": ["charger"], "push_enabled": True,
+                         "ha_services": ["notify.mobile_app_pixel", "mobile_app_ipad", "mobile_app_pixel", ""]})
     assert r.status_code == 200
-    assert r.json()["categories"] == ["charger"] and r.json()["ha_service"] == "mobile_app_pixel"
+    assert r.json()["categories"] == ["charger"]
+    assert r.json()["ha_services"] == ["mobile_app_pixel", "mobile_app_ipad"]
+    # Ancien format (un seul service) toujours accepté.
+    r = client.put("/api/notifications/settings", headers=auth, json={"categories": [], "ha_service": "notify.famille"})
+    assert r.json()["ha_services"] == ["famille"]
+    r = client.put("/api/notifications/settings", headers=auth, json={"categories": [], "ha_services": []})
+    assert r.json()["ha_services"] == []
     assert client.put("/api/notifications/settings", headers=auth, json={"categories": ["nope"]}).status_code == 400
     assert client.put("/api/notifications/settings", headers=auth,
-                      json={"categories": [], "ha_service": "x/../y"}).status_code == 400
+                      json={"categories": [], "ha_services": ["ok", "x/../y"]}).status_code == 400
     ha = client.get("/api/notifications/ha-services", headers=auth).json()
     assert ha["available"] is False
 

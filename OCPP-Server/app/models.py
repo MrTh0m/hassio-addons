@@ -362,7 +362,8 @@ class NotificationSetting(Base):
     categories = Column(String, nullable=True)
     # Notifications push sur les appareils abonnés (PushSubscription).
     push_enabled = Column(Boolean, default=True, nullable=True)
-    # Service notify de Home Assistant (ex. "mobile_app_pixel"), vide = aucun.
+    # Services notify de Home Assistant (ex. "mobile_app_pixel"), séparés par
+    # des virgules (plusieurs depuis 0.19.46), vide = aucun.
     ha_service = Column(String, nullable=True)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 

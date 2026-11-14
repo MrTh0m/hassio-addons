@@ -66,7 +66,7 @@ Sur une borne qui le permet, la clé OCPP `StopTransactionOnEVSideDisconnect` pe
 Chaque utilisateur règle ses notifications dans Réglages, section Notifications : les catégories reçues (début et fin de charge, charge interrompue, problème de borne, charge non autorisée) et les canaux. Il ne reçoit que ce qui concerne ses véhicules et ses bornes ; un administrateur reçoit tout.
 
 - **Application (push)** : « Activer sur cet appareil » abonne le téléphone ou l'ordinateur, y compris application fermée. Demande un accès HTTPS ; sur iPhone et iPad, installez d'abord l'application sur l'écran d'accueil.
-- **Home Assistant** : choisissez un service `notify` (par exemple celui de l'application Home Assistant de votre téléphone). Utilise l'API de Home Assistant, que l'add-on demande à cet effet (`homeassistant_api`).
+- **Home Assistant** : cochez un ou plusieurs services `notify` (par exemple celui de l'application Home Assistant de chaque téléphone, ou un groupe). Utilise l'API de Home Assistant, que l'add-on demande à cet effet (`homeassistant_api`).
 - **Automatisations** : chaque borne a une entité « Événements » (MQTT) déclenchée à chaque événement, avec le véhicule, l'énergie, le coût et la durée en attributs.
 
 Le bouton « Envoyer une notification de test » vérifie les canaux configurés.
