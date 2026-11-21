@@ -5,7 +5,7 @@ from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.schema import CreateTable
 
-from .models import Base, User, UserRole, UserPermission
+from .models import Base, User, UserRole, UserPermission, AppSetting, NotificationSetting
 from .auth import hash_password, verify_password
 
 logger = logging.getLogger("db")
@@ -159,6 +159,25 @@ def _migrate_relax_not_null(table_name: str) -> bool:
         conn.close()
 
 
+# Catégories de notification apparues après la création des réglages d'un
+# utilisateur : activées une fois pour tous (chacun peut ensuite les
+# décocher). Clé de suivi en base pour ne le faire qu'une fois.
+_NEW_NOTIFICATION_CATEGORIES = {"idle": "notif_category_idle_added"}
+
+
+def _add_new_notification_categories(db):
+    for category, flag in _NEW_NOTIFICATION_CATEGORIES.items():
+        if db.query(AppSetting).filter(AppSetting.key == flag).first():
+            continue
+        for row in db.query(NotificationSetting).all():
+            cats = [c for c in (row.categories or "").split(",") if c]
+            if category not in cats:
+                row.categories = ",".join(cats + [category])
+        db.add(AppSetting(key=flag, value="1"))
+        db.commit()
+        logger.info("Notifications : catégorie « %s » activée pour les utilisateurs existants", category)
+
+
 def _sync_admin_password(db):
     configured = os.environ.get("OCPP_ADMIN_PASSWORD")
     if not configured or configured == "__keep__":
@@ -205,6 +224,7 @@ def init_db():
         else:
             _sync_admin_password(db)
         _ensure_user_permissions(db)
+        _add_new_notification_categories(db)
     finally:
         db.close()
 

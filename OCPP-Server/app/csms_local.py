@@ -585,6 +585,10 @@ class LocalChargePoint(ChargePoint16):
             new_error = entry.error_code
             in_fault = status == "Faulted" or (new_error not in (None, "", "NoError"))
             was_fault = old_status == "Faulted" or (old_error not in (None, "", "NoError"))
+            if status == "Preparing" and old_status != "Preparing" and connector_id:
+                notifications.connector_plugged(self.id, connector_id)
+            elif status in ("Available", "Unavailable", "Faulted") and connector_id:
+                notifications.connector_unplugged(self.id, connector_id)
             if in_fault and (not was_fault or new_error != old_error):
                 label = "borne" if connector_id == 0 else f"connecteur {connector_id}"
                 info = kwargs.get("info") or kwargs.get("vendor_error_code")
@@ -1222,6 +1226,8 @@ class LocalChargePoint(ChargePoint16):
             vehicle_id_for_mqtt = our_txn.vehicle_id if our_txn else None
 
             latest_register_wh = None
+            latest_mv_ts = None
+            last_offered_a = None
             for mv in meter_value:
                 # Date réelle du relevé annoncée par la borne (voir _ocpp_ts) :
                 # une file rejouée après coupure ne doit pas être datée de
@@ -1234,6 +1240,8 @@ class LocalChargePoint(ChargePoint16):
                 if our_txn is not None and our_txn.start_time and mv_ts < our_txn.start_time - timedelta(minutes=1):
                     mv_ts = datetime.utcnow()
                 row_txn_id = our_txn_id
+                if latest_mv_ts is None or mv_ts > latest_mv_ts:
+                    latest_mv_ts = mv_ts
                 if late_txn is not None and late_txn.start_time and mv_ts >= late_txn.start_time - timedelta(minutes=1) \
                         and mv_ts <= (late_txn.stop_time or datetime.utcnow()) + timedelta(minutes=10):
                     row_txn_id = late_txn.id
@@ -1259,6 +1267,8 @@ class LocalChargePoint(ChargePoint16):
                         value=stored_value,
                         unit=unit,
                     ))
+                    if measurand == "Current.Offered":
+                        last_offered_a = value
                     if measurand == "Power.Active.Import":
                         mqtt_updates["power_w"] = value
                     elif measurand == "Current.Import":
@@ -1297,6 +1307,19 @@ class LocalChargePoint(ChargePoint16):
                         mqtt_updates["session_cost"] = result["cost"]
                 except Exception:
                     logger.debug("Calcul du coût en direct échoué pour %s/%s", self.id, connector_id, exc_info=True)
+
+                # Fin de charge (le véhicule ne consomme plus) ou charge lancée
+                # sans consommation : voir notifications.evaluate_charge_progress.
+                try:
+                    from .scheduler import connector_should_charge_now
+                    charger = db.query(Charger).filter(Charger.id == self.id).first()
+                    should = connector_should_charge_now(db, charger, connector_id) if charger else True
+                    notifications.evaluate_charge_progress(
+                        db, our_txn, latest_mv_ts, mqtt_updates.get("current_a"), last_offered_a,
+                        mqtt_updates.get("power_w"), mqtt_updates.get("session_energy_wh"),
+                        mqtt_updates.get("session_cost"), should)
+                except Exception:
+                    logger.debug("Suivi de fin de charge échoué pour %s/%s", self.id, connector_id, exc_info=True)
 
             if not our_txn:
                 # Hors session, la borne remonte une tension résiduelle de

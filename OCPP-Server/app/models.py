@@ -186,6 +186,11 @@ class Transaction(Base):
     # StopTransaction de la borne arrive (par exemple rejoué après un reset).
     close_reason = Column(String, nullable=True)
 
+    # Moment où le véhicule a cessé de consommer alors que la session reste
+    # ouverte (batterie pleine, limite atteinte) : voir
+    # notifications.evaluate_charge_progress. None tant que la charge continue.
+    charge_completed_at = Column(DateTime, nullable=True)
+
     # Nombre de tentatives de démarrage regroupées dans cette charge. Vaut 1
     # en temps normal. Quand la borne coupe une transaction quelques secondes
     # après son démarrage (reason EVDisconnected, voir

@@ -162,6 +162,9 @@
   .set-sec-head .set-sec-hint { font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--text-muted); margin-left: .4rem; font-size: .75rem; }
   .set-sec:not(.open) > .set-sec-body { display: none; }
   .set-sec-body { margin-bottom: .4rem; }
+  /* Notifications : canaux puis types */
+  .notif-step + .notif-step { margin-top: .9rem; padding-top: .7rem; border-top: 1px solid var(--border); }
+  .notif-channel { margin-top: .55rem; padding-left: .6rem; border-left: 2px solid var(--border); }
   .summary-toggle svg { transition: transform .15s; transform: rotate(90deg); }
   .summary-toggle[aria-expanded="true"] svg { transform: rotate(-90deg); }
   .summary-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; margin-bottom: .3rem; }
@@ -3060,6 +3063,14 @@ async function openSettingsModal() {
       </label>
       <p class="tiny muted" style="margin:.4rem 0 0">Quand la borne coupe la charge quelques secondes après son démarrage en croyant le véhicule débranché (fréquent avec un véhicule en veille), le serveur la relance avec le même véhicule, jusqu'à ce nombre de fois. Les tentatives sont regroupées en une seule charge dans l'historique, y compris quand la charge est relancée à la main dans les 2 minutes (même avec la relance désactivée).</p>
     </div>
+    <div class="card form-card" style="margin-top:.6rem">
+      <label class="field"><span>Alerte « véhicule branché sans charge » après</span>
+        <select id="set-plugged-idle" disabled onchange="savePluggedIdle(this.value)" style="width:220px">
+          ${[10, 15, 30, 60].map(n => `<option value="${n}">${n} min${n === 15 ? " (par défaut)" : ""}</option>`).join("")}
+        </select>
+      </label>
+      <p class="tiny muted" style="margin:.4rem 0 0">Délai avant de notifier un véhicule branché sans charge lancée, ou une charge lancée que le véhicule ne consomme pas. Une seule alerte par branchement ; rien n'est envoyé pendant une pause programmée.</p>
+    </div>
     <div class="card form-card" style="margin-top:.6rem; border-left:3px solid var(--warn)">
       <div class="spread">
         <div><b>Redémarrer le serveur</b><div class="tiny muted">Redémarre l'add-on via Home Assistant. Les bornes se déconnectent puis se reconnectent d'elles-mêmes, l'application se recharge automatiquement quand le serveur est de retour (environ 30 s à 1 min).</div></div>
@@ -3084,7 +3095,23 @@ async function openSettingsModal() {
   openModal(html);
 
   loadNotificationSettings();
-  if (adminOnly) { loadSettingsUsers(); loadAutoResetSetting(); loadStartRetrySetting(); }
+  if (adminOnly) { loadSettingsUsers(); loadAutoResetSetting(); loadStartRetrySetting(); loadPluggedIdleSetting(); }
+}
+
+async function loadPluggedIdleSetting() {
+  const sel = document.getElementById("set-plugged-idle");
+  if (!sel) return;
+  try {
+    const d = await fetch("api/settings/plugged-idle", { headers: authHeaders() }).then(r => r.json());
+    sel.value = String(d.minutes); sel.dataset.current = String(d.minutes); sel.disabled = false;
+  } catch (e) {}
+}
+async function savePluggedIdle(value) {
+  const sel = document.getElementById("set-plugged-idle");
+  const n = parseInt(value, 10);
+  const { ok } = await apiCall("api/settings/plugged-idle", { method: "PUT", headers: jsonHeaders(), body: JSON.stringify({ minutes: n }) },
+    `Alerte « branché sans charge » après ${n} min`);
+  if (sel) { if (ok) sel.dataset.current = String(n); else sel.value = sel.dataset.current || "15"; }
 }
 
 /* ========================= NOTIFICATIONS ========================= */
@@ -3116,9 +3143,11 @@ async function loadNotificationSettings() {
   const el = document.getElementById("notif-card");
   if (!el) return;
   try {
-    const [st, ha, sub] = await Promise.all([
-      fetch("api/notifications/settings", { headers: authHeaders() }).then(r => r.json()),
-      fetch("api/notifications/ha-services", { headers: authHeaders() }).then(r => r.json()).catch(() => ({ available: false, services: [] })),
+    const st = await fetch("api/notifications/settings", { headers: authHeaders() }).then(r => r.json());
+    const [ha, sub] = await Promise.all([
+      st.ha_allowed
+        ? fetch("api/notifications/ha-services", { headers: authHeaders() }).then(r => r.json()).catch(() => ({ available: false, services: [] }))
+        : Promise.resolve(null),
       pushSupport().ok ? currentPushSubscription() : Promise.resolve(null),
     ]);
     notifState = { st, ha, sub };
@@ -3127,56 +3156,86 @@ async function loadNotificationSettings() {
     el.innerHTML = `<div class="tiny muted">Réglages des notifications indisponibles.</div>`;
   }
 }
+/* Services HA : objets {service, label, kind} (0.19.47) ou noms seuls. */
+function haServiceList(ha) {
+  return ((ha && ha.services) || []).map(s => typeof s === "string" ? { service: s, label: s, kind: null } : s);
+}
+/* Parcours : 1. où recevoir (canaux), 2. quoi recevoir, proposé seulement
+   quand au moins un canal est actif. */
 function renderNotificationSettings() {
   const el = document.getElementById("notif-card");
   if (!el || !notifState) return;
   const { st, ha, sub } = notifState;
   const sup = pushSupport();
   const perm = ("Notification" in window) ? Notification.permission : "default";
-  const cats = st.available_categories.map(c => `
-      <label class="cluster center" style="gap:.45rem; cursor:pointer; margin:.15rem 0">
-        <input type="checkbox" class="notif-cat" value="${esc(c.key)}" ${st.categories.includes(c.key) ? "checked" : ""} onchange="saveNotificationSettings()">
-        <span>${esc(c.label)}</span></label>`).join("");
-  let device;
-  if (!sup.ok) device = `<p class="tiny muted" style="margin:.2rem 0 0">${esc(sup.why)}</p>`;
-  else if (perm === "denied") device = `<p class="tiny muted" style="margin:.2rem 0 0">Les notifications sont bloquées pour ce site dans les réglages du navigateur ou du téléphone.</p>`;
-  else device = `<div class="cluster" style="gap:.5rem; margin-top:.3rem">
-      ${sub ? `<span class="badge ok">Activées sur cet appareil</span><button class="btn btn-sm" onclick="disablePushHere()">Désactiver ici</button>`
-            : `<button class="btn btn-sm btn-primary" onclick="enablePushHere()">Activer sur cet appareil</button>`}</div>`;
-  // Plusieurs services possibles (un par téléphone, groupe notify...). Un
-  // service choisi qui n'existe plus dans Home Assistant reste affiché pour
-  // pouvoir le décocher.
   const chosen = st.ha_services || [];
-  const allServices = [...new Set([...(ha.services || []), ...chosen])];
-  const haSel = !ha.available
-    ? `<p class="tiny muted" style="margin:.2rem 0 0">${esc(ha.detail || "Home Assistant indisponible")}</p>`
-    : !allServices.length
-      ? `<p class="tiny muted" style="margin:.2rem 0 0">Aucun service notify dans Home Assistant.</p>`
-      : `<div class="notif-ha-list" style="margin-top:.3rem; max-height:11rem; overflow:auto">${allServices.map(s => `
-        <label class="cluster center" style="gap:.45rem; cursor:pointer; margin:.1rem 0">
-          <input type="checkbox" class="notif-ha" value="${esc(s)}" ${chosen.includes(s) ? "checked" : ""} onchange="saveNotificationSettings()">
-          <span class="small">notify.${esc(s)}${(ha.services || []).includes(s) ? "" : ` <span class="tiny muted">(introuvable)</span>`}</span></label>`).join("")}</div>`;
-  const hint = [`${st.categories.length}/${st.available_categories.length} catégories`];
-  if (st.push_devices) hint.push(`${st.push_devices} appareil${st.push_devices > 1 ? "s" : ""}`);
-  if (chosen.length) hint.push(`${chosen.length} service${chosen.length > 1 ? "s" : ""} HA`);
-  setSettingsHint("notifications", hint.join(", "));
+
+  // --- Canal 1 : application (push) ---
+  let device;
+  if (!sup.ok) device = `<p class="tiny muted" style="margin:.3rem 0 0">${esc(sup.why)}</p>`;
+  else if (perm === "denied") device = `<p class="tiny muted" style="margin:.3rem 0 0">Les notifications sont bloquées pour ce site dans les réglages du navigateur ou du téléphone.</p>`;
+  else device = sub
+    ? `<div class="cluster center" style="gap:.5rem; margin-top:.35rem"><span class="badge ok">Activé sur cet appareil</span><button class="btn btn-sm" onclick="disablePushHere()">Désactiver</button></div>`
+    : `<div style="margin-top:.35rem"><button class="btn btn-sm btn-primary" onclick="enablePushHere()">Activer sur cet appareil</button></div>`;
+  const others = st.push_devices - (sub ? 1 : 0);
+  const pushBlock = `
+    <div class="notif-channel">
+      <b class="small">Application</b>
+      <div class="tiny muted">Notification sur le téléphone ou l'ordinateur, même application fermée.${others > 0 ? ` Déjà activé sur ${others} autre${others > 1 ? "s" : ""} appareil${others > 1 ? "s" : ""}.` : ""}</div>
+      ${device}
+    </div>`;
+
+  // --- Canal 2 : Home Assistant (administrateurs) ---
+  let haBlock = "";
+  if (st.ha_allowed) {
+    const known = haServiceList(ha);
+    const list = [...known, ...chosen.filter(s => !known.some(k => k.service === s)).map(s => ({ service: s, label: s, kind: null, missing: true }))];
+    let body;
+    if (!ha || !ha.available) body = `<p class="tiny muted" style="margin:.3rem 0 0">${esc((ha && ha.detail) || "Home Assistant indisponible")}</p>`;
+    else if (!list.length) body = `<p class="tiny muted" style="margin:.3rem 0 0">Aucun service de notification dans Home Assistant.</p>`;
+    else body = `<div style="margin-top:.3rem; max-height:12rem; overflow:auto">${list.map(s => `
+        <label class="cluster" style="gap:.45rem; cursor:pointer; margin:.25rem 0; flex-wrap:nowrap; align-items:flex-start">
+          <input type="checkbox" class="notif-ha" style="margin-top:.2rem" value="${esc(s.service)}" ${chosen.includes(s.service) ? "checked" : ""} onchange="saveNotificationSettings()">
+          <span><span class="small">${esc(s.label)}</span>${s.missing ? ` <span class="tiny muted">(introuvable)</span>` : ""}
+            <span class="tiny muted" style="display:block">${s.kind ? esc(s.kind) + " · " : ""}notify.${esc(s.service)}</span></span></label>`).join("")}</div>`;
+    haBlock = `
+    <div class="notif-channel">
+      <b class="small">Home Assistant</b>
+      <div class="tiny muted">Envoi par un ou plusieurs services de notification de Home Assistant.</div>
+      ${body}
+    </div>`;
+  }
+
+  // --- Types, seulement si un canal est actif ---
+  const channelOn = st.push_devices > 0 || chosen.length > 0;
+  const types = channelOn
+    ? `<div class="notif-step"><b class="small">2. Quoi recevoir</b>
+        <div class="tiny muted" style="margin-bottom:.25rem">Uniquement ce qui concerne vos véhicules et vos bornes.</div>
+        ${st.available_categories.map(c => `
+        <label class="cluster center" style="gap:.45rem; cursor:pointer; margin:.15rem 0">
+          <input type="checkbox" class="notif-cat" value="${esc(c.key)}" ${st.categories.includes(c.key) ? "checked" : ""} onchange="saveNotificationSettings()">
+          <span>${esc(c.label)}</span></label>`).join("")}
+        <div style="margin-top:.6rem"><button class="btn btn-sm" onclick="sendTestNotification()">Envoyer une notification de test</button></div>
+      </div>`
+    : `<div class="notif-step"><b class="small muted">2. Quoi recevoir</b>
+        <div class="tiny muted">Activez d'abord au moins un canal ci-dessus.</div></div>`;
+
   el.innerHTML = `
-    <p class="small muted" style="margin:.1rem 0 .4rem">Vous ne recevez que ce qui concerne vos véhicules et vos bornes.</p>
-    ${cats}
-    <div style="margin-top:.8rem"><b class="small">Notifications de l'application</b>
-      <div class="tiny muted">Push, y compris application fermée. ${st.push_devices ? `${st.push_devices} appareil${st.push_devices > 1 ? "s" : ""} abonné${st.push_devices > 1 ? "s" : ""}.` : "Aucun appareil abonné."}</div>
-      ${device}</div>
-    <div style="margin-top:.8rem"><b class="small">Home Assistant</b>
-      <div class="tiny muted">Services de notification, un ou plusieurs (par exemple l'application Home Assistant de chaque téléphone).</div>
-      ${haSel}</div>
-    <div style="margin-top:.9rem"><button class="btn btn-sm" onclick="sendTestNotification()">Envoyer une notification de test</button></div>`;
+    <div class="notif-step"><b class="small">1. Où recevoir</b>${pushBlock}${haBlock}</div>
+    ${types}`;
+
+  const channels = (st.push_devices > 0 ? 1 : 0) + (chosen.length > 0 ? 1 : 0);
+  setSettingsHint("notifications", channelOn
+    ? `${channels} canal${channels > 1 ? "aux" : ""}, ${st.categories.length}/${st.available_categories.length} types`
+    : "désactivées");
 }
 async function saveNotificationSettings() {
   if (!notifState) return;
-  const categories = [...document.querySelectorAll(".notif-cat")].filter(c => c.checked).map(c => c.value);
+  const catBoxes = [...document.querySelectorAll(".notif-cat")];
+  const categories = catBoxes.length ? catBoxes.filter(c => c.checked).map(c => c.value) : notifState.st.categories;
   const haBoxes = [...document.querySelectorAll(".notif-ha")];
   const ha_services = haBoxes.length ? haBoxes.filter(c => c.checked).map(c => c.value) : (notifState.st.ha_services || []);
-  const body = { categories, push_enabled: notifState.st.push_enabled, ha_services };
+  const body = { categories, push_enabled: notifState.st.push_enabled, ha_services: notifState.st.ha_allowed ? ha_services : [] };
   const { ok, data } = await apiCall("api/notifications/settings", { method: "PUT", headers: jsonHeaders(), body: JSON.stringify(body) }, "Notifications enregistrées");
   if (ok) { notifState.st = data; }
   renderNotificationSettings();

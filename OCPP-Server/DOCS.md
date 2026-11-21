@@ -63,10 +63,12 @@ Sur une borne qui le permet, la clé OCPP `StopTransactionOnEVSideDisconnect` pe
 
 ## Notifications
 
-Chaque utilisateur règle ses notifications dans Réglages, section Notifications : les catégories reçues (début et fin de charge, charge interrompue, problème de borne, charge non autorisée) et les canaux. Il ne reçoit que ce qui concerne ses véhicules et ses bornes ; un administrateur reçoit tout.
+Chaque utilisateur règle ses notifications dans Réglages, section Notifications : d'abord les canaux (où recevoir), puis les catégories (début et fin de charge, véhicule branché sans charge, charge interrompue, problème de borne, charge non autorisée). Il ne reçoit que ce qui concerne ses véhicules et ses bornes ; un administrateur reçoit tout.
+
+« Charge terminée » est envoyée quand le véhicule cesse de consommer (moins de 1 A pendant 10 min alors que la borne offre du courant), sans attendre le débranchement. « Véhicule branché sans charge » est envoyée après un délai réglable (Réglages, Avancé, 15 min par défaut) quand aucune charge n'est lancée, ou quand le véhicule ne consomme pas.
 
 - **Application (push)** : « Activer sur cet appareil » abonne le téléphone ou l'ordinateur, y compris application fermée. Demande un accès HTTPS ; sur iPhone et iPad, installez d'abord l'application sur l'écran d'accueil.
-- **Home Assistant** : cochez un ou plusieurs services `notify` (par exemple celui de l'application Home Assistant de chaque téléphone, ou un groupe). Utilise l'API de Home Assistant, que l'add-on demande à cet effet (`homeassistant_api`).
+- **Home Assistant** (administrateurs) : cochez un ou plusieurs services `notify`, présentés avec le nom de l'appareil (par exemple celui de l'application Home Assistant de chaque téléphone, ou un groupe). Utilise l'API de Home Assistant, que l'add-on demande à cet effet (`homeassistant_api`).
 - **Automatisations** : chaque borne a une entité « Événements » (MQTT) déclenchée à chaque événement, avec le véhicule, l'énergie, le coût et la durée en attributs.
 
 Le bouton « Envoyer une notification de test » vérifie les canaux configurés.

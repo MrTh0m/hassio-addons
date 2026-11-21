@@ -2761,14 +2761,17 @@ def get_notification_settings(db: Session = Depends(get_db), user=Depends(get_cu
     _, public_key = _notif.vapid_keys(db)
     devices = db.query(PushSubscription).filter(PushSubscription.user_id == uid).count()
     db.commit()
+    admin = user.get("role") == "admin"
     return {
-        "categories": sorted(_notif.categories_of(st)),
+        "categories": [c for c in _notif.CATEGORIES if c in _notif.categories_of(st)],
         "available_categories": [{"key": k, "label": v} for k, v in _notif.CATEGORIES.items()],
         "push_enabled": st.push_enabled is not False,
         "push_devices": devices,
         "vapid_public_key": public_key,
-        "ha_available": _notif.supervisor_available(),
-        "ha_services": _notif.ha_services_of(st),
+        # Canal Home Assistant réservé aux administrateurs.
+        "ha_allowed": admin,
+        "ha_available": admin and _notif.supervisor_available(),
+        "ha_services": _notif.ha_services_of(st) if admin else [],
     }
 
 
@@ -2798,7 +2801,12 @@ def set_notification_settings(body: NotificationSettingsBody, db: Session = Depe
     st = _notif.get_settings(db, uid)
     st.categories = ",".join(c for c in _notif.CATEGORIES if c in body.categories)
     st.push_enabled = body.push_enabled
-    st.ha_service = ",".join(services) or None
+    if user.get("role") == "admin":
+        st.ha_service = ",".join(services) or None
+    elif services:
+        raise HTTPException(status_code=403, detail="Notifications Home Assistant réservées aux administrateurs")
+    else:
+        st.ha_service = None
     db.commit()
     return get_notification_settings(db, user)
 
@@ -2841,7 +2849,7 @@ def push_unsubscribe(body: PushUnsubscribeBody, db: Session = Depends(get_db), u
 
 
 @router.get("/notifications/ha-services")
-async def ha_notify_services(user=Depends(get_current_user)):
+async def ha_notify_services(user=Depends(require_admin)):
     """Services notify de Home Assistant, pour le choix dans les réglages."""
     if not _notif.supervisor_available():
         return {"available": False, "services": [],
@@ -2851,6 +2859,24 @@ async def ha_notify_services(user=Depends(get_current_user)):
     except Exception as exc:
         return {"available": False, "services": [], "detail": f"Lecture des services impossible : {exc}"}
     return {"available": True, "services": services}
+
+
+@router.get("/settings/plugged-idle")
+def get_plugged_idle_setting(user=Depends(require_admin)):
+    """Délai avant l'alerte « véhicule branché sans charge »."""
+    return {"minutes": _notif.plugged_idle_minutes(), "default": _notif.PLUGGED_IDLE_DEFAULT_MIN,
+            "choices": list(_notif.PLUGGED_IDLE_CHOICES)}
+
+
+class PluggedIdleBody(BaseModel):
+    minutes: int
+
+
+@router.put("/settings/plugged-idle")
+def set_plugged_idle_setting(body: PluggedIdleBody, user=Depends(require_admin)):
+    if body.minutes not in _notif.PLUGGED_IDLE_CHOICES:
+        raise HTTPException(status_code=400, detail=f"Valeurs possibles : {', '.join(map(str, _notif.PLUGGED_IDLE_CHOICES))} min")
+    return {"minutes": _notif.set_plugged_idle_minutes(body.minutes)}
 
 
 @router.post("/notifications/test")
