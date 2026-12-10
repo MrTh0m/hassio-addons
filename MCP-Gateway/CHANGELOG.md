@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.4
+
+- Uses the `app_config` folder mapping instead of the legacy `addon_config`,
+  which the Supervisor now reports as deprecated. Same folder, nothing to do.
+
 ## 0.2.3
 
 - Server names must be lowercase: agentgateway refuses capitals and did not

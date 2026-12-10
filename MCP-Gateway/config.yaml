@@ -1,5 +1,5 @@
 name: "MCP Gateway"
-version: "0.2.3"
+version: "0.2.4"
 slug: "mcp_gateway"
 image: "ghcr.io/mrth0m/mcp-gateway"
 description: >-
@@ -21,10 +21,11 @@ panel_icon: mdi:hub-outline
 panel_title: "MCP Gateway"
 
 # Servers file (mcp_servers.json) and the generated api_key.txt live in the
-# add-on config folder: /addon_configs/<repo>_mcp_gateway on the host.
+# app config folder, mounted on /config (addon_configs share in Samba).
+# app_config replaces the legacy addon_config type (Supervisor 2026.07+).
 # share and media are for local servers working on files (Filesystem template).
 map:
-  - addon_config:rw
+  - app_config:rw
   - share:rw
   - media:ro
 
