@@ -13,7 +13,7 @@ name: Build & publish MCP-Gateway
 
 on:
   push:
-    branches: [main, dev, "feat/mcp-gateway"]
+    branches: [main, dev]
     paths:
       - "MCP-Gateway/**"
       - ".github/workflows/mcp-gateway-build.yml"
