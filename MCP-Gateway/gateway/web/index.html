@@ -130,7 +130,8 @@ const I18N = {
     pasteRead: "Read", pasteFound: "%n server(s) found:", addAll: "Add", pasteNone: "No server found in this JSON.",
     created: "Server saved. Apply the changes to activate it.", deleted: "Server deleted.", applied: "Gateway restarted.",
     required: "Required", homepage: "Documentation", rawHelp: "The whole servers file. It is checked before being saved.",
-    rawSaved: "File saved.", liveWait: "checking…"
+    rawSaved: "File saved.", liveWait: "checking…", localStarting: "starting…",
+    isolated: "Start a separate process for each client session (slower; only for servers that need sampling or elicitation)"
   },
   fr: {
     running: "En marche", stopped: "Arrêtée", idle: "Aucun serveur actif", error: "Erreur",
@@ -158,7 +159,8 @@ const I18N = {
     pasteRead: "Lire", pasteFound: "%n serveur(s) trouvé(s) :", addAll: "Ajouter", pasteNone: "Aucun serveur trouvé dans ce JSON.",
     created: "Serveur enregistré. Appliquez les modifications pour l'activer.", deleted: "Serveur supprimé.", applied: "Passerelle redémarrée.",
     required: "Obligatoire", homepage: "Documentation", rawHelp: "Le fichier des serveurs en entier. Il est vérifié avant d'être enregistré.",
-    rawSaved: "Fichier enregistré.", liveWait: "vérification…"
+    rawSaved: "Fichier enregistré.", liveWait: "vérification…", localStarting: "démarrage…",
+    isolated: "Lancer un processus séparé pour chaque session client (plus lent ; seulement pour les serveurs qui ont besoin de sampling ou d'elicitation)"
   }
 };
 const LANG = (navigator.language || "en").toLowerCase().startsWith("fr") ? "fr" : "en";
@@ -231,7 +233,10 @@ function serverSummary(name, s) {
   if (s.allowedTools?.length) chips.push(`<span class="chip">${esc(T("filterAllow", { n: s.allowedTools.length }))}</span>`);
   if (s.deniedTools?.length) chips.push(`<span class="chip">${esc(T("filterDeny", { n: s.deniedTools.length }))}</span>`);
   let live = "";
+  const loc = S.local?.[name];
   if (s.disabled) live = `<span class="muted small">${T("disabledS")}</span>`;
+  else if (loc && loc.state === "starting") live = `<span class="pill"><span class="dot warn"></span>${T("localStarting")}</span>`;
+  else if (loc && loc.state === "error") live = `<span class="pill" title="${esc(loc.stderr.join("\n"))}"><span class="dot err"></span>${esc(loc.error || T("error"))}</span>`;
   else if (LIVE === "loading") live = `<span class="muted small">${T("liveWait")}</span>`;
   else if (LIVE && LIVE.ok && S.options.prefixMode === "always" && !S.gateway.dirty) {
     const n = LIVE.servers[name] || 0;
@@ -508,6 +513,7 @@ function openEditor(oldName, entry, suggested) {
       <label class="field"><span>${T("command")} *</span><input type="text" id="e_cmd" class="mono" value="${esc(entry.command || "")}" placeholder="npx, uvx…"></label>
       <label class="field"><span>${T("args")}</span><textarea id="e_args" spellcheck="false">${esc((entry.args || []).join("\n"))}</textarea><small>${T("argsHelp")}</small></label>
       <div class="field"><span style="font-weight:600;font-size:.85rem">${T("env")}</span>${kvRows("e_env", entry.env)}</div>
+      <label class="row small" style="margin:10px 0 14px"><input type="checkbox" id="e_isolated" ${entry.isolated ? "checked" : ""}> ${T("isolated")}</label>
     </div>
     <div id="e_remote">
       <label class="field"><span>${T("url")} *</span><input type="url" id="e_url" class="mono" value="${esc(entry.url || "")}" placeholder="http://192.168.1.10:8765/mcp"></label>
@@ -554,6 +560,7 @@ function openEditor(oldName, entry, suggested) {
       const args = $("e_args").value.split("\n").map((a) => a.trim()).filter(Boolean);
       if (args.length) out.args = args;
       const env = readKv(dlg, "e_env"); if (Object.keys(env).length) out.env = env;
+      if ($("e_isolated").checked) out.isolated = true;
     } else {
       out.url = $("e_url").value.trim();
       out.type = $("e_type").value;

@@ -69,6 +69,7 @@ def app(tmp_path, monkeypatch):
     server.shutdown()
     gateway.stop()
     gateway.placeholder.stop()
+    gateway.hub.stop()
 
 
 def test_first_start_is_idle_with_empty_file(app):
@@ -121,7 +122,10 @@ def test_add_apply_edit_rename_delete(app):
     status, state = app("POST", "api/apply")
     assert state["gateway"]["state"] == "running" and state["gateway"]["dirty"] is False
     generated = json.loads((app.data / "agentgateway.yaml").read_text())
-    assert generated["mcp"]["targets"][0]["name"] == "nas"
+    target = generated["mcp"]["targets"][0]
+    # Local servers go through their shared bridge, not one process per session.
+    assert target["name"] == "nas" and target["mcp"]["host"].startswith("http://127.0.0.1:")
+    assert "nas" in state["local"]
     assert state["auth"]["mode"] == "generated" and len(state["auth"]["key"]) >= 32
 
     # Duplicate name refused, rename keeps the position.

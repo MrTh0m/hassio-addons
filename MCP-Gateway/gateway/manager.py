@@ -30,6 +30,7 @@ from urllib.parse import unquote, urlparse
 
 import generate_config as gc
 import mcp_probe
+from stdio_hub import StdioHub
 
 APP_DIR = Path(__file__).resolve().parent
 DATA_DIR = Path(os.environ.get("MCPGW_DATA_DIR", "/data"))
@@ -205,6 +206,8 @@ class Gateway:
         self.stopping = False
         self.live_cache: tuple[float, dict[str, Any]] | None = None
         self.placeholder = Placeholder(int(os.environ.get("MCPGW_GATEWAY_PORT", gc.GATEWAY_PORT)))
+        # Local servers run once and are shared, see stdio_hub.py.
+        self.hub = StdioHub(self._log, cwd=str(DATA_DIR))
 
     def _log(self, line: str) -> None:
         self.logs.append(f"{time.strftime('%H:%M:%S')} {line}")
@@ -221,12 +224,17 @@ class Gateway:
         else:
             self.key_mode = "generated"
         self.api_keys = gc.resolve_api_keys(options, DATA_DIR, CONFIG_DIR)
+        for name, spec in servers.items():
+            gc.validate_entry(name, spec)
+        local_urls = self.hub.sync(servers)
         enabled = [n for n, s in servers.items() if not (isinstance(s, dict) and s.get("disabled") is True)]
         if not enabled:
             self.state, self.message = "idle", "no enabled server"
             self._log("[MCP Gateway] no enabled MCP server: add one from the web page")
             return False
-        config = gc.build_config(options, servers, self.api_keys)
+        config = gc.build_config(options, servers, self.api_keys, local_urls)
+        # Give local servers a moment, so the first requests find them ready.
+        self.hub.wait_ready(20)
         output = DATA_DIR / "agentgateway.yaml"
         output.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
         os.chmod(output, 0o600)
@@ -370,6 +378,7 @@ def make_handler(servers_file: ServersFile, gateway: Gateway):
                 "dirty": gateway.dirty(),
             },
             "servers": servers,
+            "local": gateway.hub.status(),
             "fileError": file_error,
             "serversFile": servers_file.name,
             "auth": {"mode": gateway.key_mode, "key": key, "count": len(gateway.api_keys)},
@@ -525,6 +534,7 @@ def main() -> int:
     server.serve_forever()
     gateway.stop()
     gateway.placeholder.stop()
+    gateway.hub.stop()
     log("stopped")
     return 0
 

@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.2.2
+
+- Local servers (npx, uvx...) now run once and are shared by every client,
+  instead of being started again for each session, or each request with
+  clients using the stateless MCP revision such as claude.ai. On a Raspberry
+  Pi each request took several seconds and claude.ai reported "the server is
+  not responding". Requests now answer at once.
+- Applying changes no longer restarts local servers whose command, arguments
+  and environment did not change.
+- The page shows when a local server is starting or has failed, with its error
+  output. A failed server is restarted automatically.
+- New per server option `isolated`: one process per client session, as
+  before, for servers that need sampling or elicitation.
+- ha-mcp template: direct URL of the integration (port 9584), `/readonly`
+  hint, default name `maison` (ha-mcp tools already start with `ha_`).
+
 ## 0.2.1
 
 - The MCP port answers even when no server is enabled or the configuration is

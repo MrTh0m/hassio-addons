@@ -1,0 +1,120 @@
+"""Tests for the shared local server bridges (gateway/stdio_hub.py)."""
+
+import json
+import sys
+import threading
+import time
+import urllib.request
+from pathlib import Path
+
+import pytest
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / "gateway"))
+
+import stdio_hub  # noqa: E402
+
+FAKE = {"command": sys.executable, "args": [str(HERE / "fake_mcp_server.py")]}
+LOGS = []
+
+
+def post(url, payload):
+    req = urllib.request.Request(url, json.dumps(payload).encode(), {"Content-Type": "application/json"}, method="POST")
+    with urllib.request.urlopen(req, timeout=30) as res:
+        body = res.read()
+        return res.status, (json.loads(body) if body else None)
+
+
+@pytest.fixture
+def hub():
+    LOGS.clear()
+    h = stdio_hub.StdioHub(LOGS.append)
+    yield h
+    h.stop()
+
+
+def test_bridge_shares_one_ready_process(hub):
+    urls = hub.sync({"fake": FAKE})
+    hub.wait_ready(10)
+    assert hub.status()["fake"]["state"] == "ready"
+    pid = hub.bridges["fake"].process.pid
+    url = urls["fake"]
+
+    # initialize is answered from the cached handshake, whatever the client id.
+    status, init = post(url, {"jsonrpc": "2.0", "id": "abc", "method": "initialize", "params": {}})
+    assert status == 200 and init["id"] == "abc" and init["result"]["serverInfo"]["name"] == "fake"
+    assert post(url, {"jsonrpc": "2.0", "method": "notifications/initialized"})[0] == 202
+
+    # Requests from several "sessions" at once, same client ids: answers are
+    # routed back by the bridge's own ids.
+    results = {}
+
+    def ask(i):
+        results[i] = post(url, {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}})[1]
+
+    threads = [threading.Thread(target=ask, args=(i,)) for i in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    for answer in results.values():
+        assert answer["id"] == 1
+        assert [t["name"] for t in answer["result"]["tools"]] == ["echo", "list_items"]
+        assert answer["result"]["nextCursor"] == "page2"
+
+    # Errors from the server are passed through with the client id.
+    _, err = post(url, {"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "x"}})
+    assert err["id"] == 7 and err["error"]["code"] == -32601
+
+    assert hub.bridges["fake"].process.pid == pid
+    assert any("[fake] ready" in line for line in LOGS)
+
+
+def test_sync_keeps_unchanged_and_restarts_changed(hub):
+    hub.sync({"fake": FAKE})
+    hub.wait_ready(10)
+    bridge = hub.bridges["fake"]
+    # A tool filter change does not restart the process.
+    hub.sync({"fake": {**FAKE, "deniedTools": ["echo"]}})
+    assert hub.bridges["fake"] is bridge
+    # An env change does.
+    hub.sync({"fake": {**FAKE, "env": {"A": "1"}}})
+    assert hub.bridges["fake"] is not bridge
+    # Disabled, isolated or remote servers get no bridge.
+    hub.sync({"fake": {**FAKE, "disabled": True}, "iso": {**FAKE, "isolated": True}, "r": {"url": "http://h"}})
+    assert hub.bridges == {}
+
+
+def test_crashing_server_reports_error_and_retries(hub, monkeypatch):
+    monkeypatch.setattr(stdio_hub, "BACKOFF", [0.2])
+    urls = hub.sync({"bad": {"command": sys.executable, "args": [str(HERE / "fake_mcp_server.py"), "--crash"]}})
+    deadline = time.time() + 10
+    while hub.status()["bad"]["state"] != "error" and time.time() < deadline:
+        time.sleep(0.05)
+    status = hub.status()["bad"]
+    assert status["state"] == "error" and "initialize failed" in status["error"]
+    assert "missing FAKE_TOKEN" in "\n".join(status["stderr"])
+    _, answer = post(urls["bad"], {"jsonrpc": "2.0", "id": 3, "method": "tools/list"})
+    assert answer["id"] == 3 and "not ready" in answer["error"]["message"]
+    time.sleep(0.8)
+    assert sum("restarting" in line for line in LOGS) >= 2
+
+
+def test_missing_command(hub):
+    hub.sync({"nope": {"command": "definitely-not-a-command"}})
+    hub.wait_ready(5)
+    assert "cannot start" in hub.status()["nope"]["error"]
+
+
+def test_restarted_after_exit(hub, monkeypatch):
+    monkeypatch.setattr(stdio_hub, "BACKOFF", [0.1])
+    urls = hub.sync({"fake": FAKE})
+    hub.wait_ready(10)
+    hub.bridges["fake"].process.kill()
+    deadline = time.time() + 10
+    while time.time() < deadline:
+        time.sleep(0.2)
+        if hub.status()["fake"]["state"] == "ready" and hub.bridges["fake"].process.poll() is None:
+            break
+    _, answer = post(urls["fake"], {"jsonrpc": "2.0", "id": 5, "method": "tools/list"})
+    assert answer["id"] == 5 and "result" in answer

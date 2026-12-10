@@ -122,6 +122,7 @@ server READMEs, so you can usually paste their examples as they are.
 | `allowedTools` | both | Only these tools are exposed. `*` and `?` wildcards. |
 | `deniedTools` | both | These tools are hidden and refused. Applied after `allowedTools`. |
 | `disabled` | both | `true` keeps the entry without starting it. |
+| `isolated` | local | `true` starts one process per client session instead of one shared process. See below. |
 
 Notes:
 
@@ -130,6 +131,14 @@ Notes:
 - **Tool filters** use the tool names of the server itself, without prefix.
   Hidden tools are also refused if a client calls them anyway. Use them: a
   client works better with a few dozen tools than with a few hundred.
+- **Local servers run once and are shared.** Each one is started when the
+  gateway starts (or when you apply a change to its command, arguments or
+  environment) and kept running; every client and every request uses that
+  process, so answers are immediate. The catch: requests the server would send
+  back to the client (sampling, elicitation, roots) are refused, and its
+  notifications are not relayed. For a server that needs them, set
+  `"isolated": true` (or tick the box in the editor): it then gets one process
+  per client session, started on demand, which is much slower.
 - **Local servers**: `npx` (Node.js 24), `uvx` (Python) and `git` are available
   in the add-on. Packages are cached in `/data`, so only the first start
   downloads them. The add-on cannot run servers that need Docker.
