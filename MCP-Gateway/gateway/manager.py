@@ -129,6 +129,64 @@ class ServersFile:
 # --------------------------------------------------------------------------- agentgateway
 
 
+class Placeholder:
+    """Answers on the MCP port while agentgateway is not running.
+
+    Without it the port is simply closed, which looks like a network problem
+    from the client side. Every request gets a 503 with a JSON-RPC error that
+    says what to do.
+    """
+
+    def __init__(self, port: int):
+        self.port = port
+        self.server: ThreadingHTTPServer | None = None
+        self.message = ""
+
+    def start(self, message: str) -> None:
+        self.message = message
+        if self.server:
+            return
+        placeholder = self
+
+        class Handler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, *args):
+                pass
+
+            def _answer(self):
+                length = int(self.headers.get("Content-Length") or 0)
+                if 0 < length <= MAX_BODY:
+                    self.rfile.read(length)
+                body = json.dumps({
+                    "jsonrpc": "2.0",
+                    "id": None,
+                    "error": {"code": -32000, "message": f"MCP Gateway is not serving: {placeholder.message}"},
+                }).encode()
+                self.send_response(HTTPStatus.SERVICE_UNAVAILABLE)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Retry-After", "30")
+                self.end_headers()
+                self.wfile.write(body)
+
+            do_GET = do_POST = do_DELETE = do_PUT = do_OPTIONS = _answer
+
+        try:
+            self.server = ThreadingHTTPServer(("0.0.0.0", self.port), Handler)
+        except OSError as err:
+            log(f"cannot open the MCP port {self.port} for the status answer: {err}")
+            return
+        self.server.daemon_threads = True
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def stop(self) -> None:
+        server, self.server = self.server, None
+        if server:
+            server.shutdown()
+            server.server_close()
+
+
 class Gateway:
     """Runs agentgateway as a child process."""
 
@@ -146,6 +204,7 @@ class Gateway:
         self.crashes = 0
         self.stopping = False
         self.live_cache: tuple[float, dict[str, Any]] | None = None
+        self.placeholder = Placeholder(int(os.environ.get("MCPGW_GATEWAY_PORT", gc.GATEWAY_PORT)))
 
     def _log(self, line: str) -> None:
         self.logs.append(f"{time.strftime('%H:%M:%S')} {line}")
@@ -180,11 +239,15 @@ class Gateway:
             options = load_options()
             try:
                 if not self._build(options):
+                    self.placeholder.start("no MCP server is enabled, add one from the add-on page in Home Assistant")
                     return
             except gc.ConfigError as err:
                 self.state, self.message = "error", str(err)
                 self._log(f"[MCP Gateway] configuration error: {err}")
+                self.placeholder.start(f"configuration error: {err}")
                 return
+            # agentgateway needs the port.
+            self.placeholder.stop()
             try:
                 self.process = subprocess.Popen(
                     [AGW_BIN, "-f", str(DATA_DIR / "agentgateway.yaml")],
@@ -197,6 +260,7 @@ class Gateway:
             except OSError as err:
                 self.state, self.message = "error", f"cannot start agentgateway: {err}"
                 self._log(f"[MCP Gateway] {self.message}")
+                self.placeholder.start(self.message)
                 return
             self.state, self.message, self.started_at = "running", "", time.time()
             self.live_cache = None
@@ -213,6 +277,7 @@ class Gateway:
             delay = RESTART_BACKOFF[min(self.crashes - 1, len(RESTART_BACKOFF) - 1)]
             self.state, self.message = "error", f"agentgateway exited with code {code}, restarting in {delay}s"
             self._log(f"[MCP Gateway] {self.message}")
+            self.placeholder.start("the gateway is restarting after an error, retry in a few seconds")
         time.sleep(delay)
         with self.lock:
             if process is self.process and not self.stopping:
@@ -459,6 +524,7 @@ def main() -> int:
     log(f"web page ready on the Ingress port {UI_PORT}")
     server.serve_forever()
     gateway.stop()
+    gateway.placeholder.stop()
     log("stopped")
     return 0
 

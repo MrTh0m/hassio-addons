@@ -3,14 +3,14 @@ configuration:
     name: Servers file
     description: >-
       JSON file listing the MCP servers, in the add-on config folder
-      (addon_configs). Same "mcpServers" format as Claude Desktop. Created
-      with disabled examples on first start.
+      (addon_configs). Same "mcpServers" format as Claude Desktop. Usually
+      managed from the add-on page.
   api_keys:
     name: API keys
     description: >-
       Keys accepted as "Authorization: Bearer <key>" (16 characters minimum).
-      Leave empty to use a generated key, saved in api_key.txt in the add-on
-      config folder and shown in the log on first start.
+      Leave empty to use a generated key, shown on the add-on page and saved
+      in api_key.txt in the add-on config folder.
   allow_unauthenticated:
     name: Allow unauthenticated access
     description: >-

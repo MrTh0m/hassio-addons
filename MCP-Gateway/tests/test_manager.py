@@ -41,6 +41,8 @@ def app(tmp_path, monkeypatch):
     monkeypatch.setenv("MCPGW_DATA_DIR", str(data))
     monkeypatch.setenv("MCPGW_CONFIG_DIR", str(conf))
     monkeypatch.setenv("MCPGW_AGENTGATEWAY_BIN", str(fake_agw))
+    mcp_port = free_port()
+    monkeypatch.setenv("MCPGW_GATEWAY_PORT", str(mcp_port))
     import manager
     importlib.reload(manager)
 
@@ -62,9 +64,11 @@ def app(tmp_path, monkeypatch):
             return err.code, json.loads(err.read() or b"{}")
 
     call.gateway, call.data, call.conf, call.manager = gateway, data, conf, manager
+    call.mcp_port = mcp_port
     yield call
     server.shutdown()
     gateway.stop()
+    gateway.placeholder.stop()
 
 
 def test_first_start_is_idle_with_empty_file(app):
@@ -74,6 +78,33 @@ def test_first_start_is_idle_with_empty_file(app):
     assert state["gateway"]["state"] == "idle"
     assert json.loads((app.conf / "mcp_servers.json").read_text()) == {"mcpServers": {}}
     assert (app.conf / "mcp_servers.example.json").exists()
+
+
+def mcp_port_answer(port):
+    req = urllib.request.Request(f"http://127.0.0.1:{port}/mcp", b"{}", {"Content-Type": "application/json"}, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=5) as res:
+            return res.status, res.read().decode()
+    except urllib.error.HTTPError as err:
+        return err.code, err.read().decode()
+
+
+def test_mcp_port_answers_while_idle(app):
+    status, body = mcp_port_answer(app.mcp_port)
+    assert status == 503
+    assert "no MCP server is enabled" in json.loads(body)["error"]["message"]
+
+    # Once agentgateway runs, the port is handed over to it (the fake one does
+    # not listen, so the connection is refused).
+    app("PUT", "api/servers/a", {"entry": {"command": "a"}, "oldName": None})
+    app("POST", "api/apply")
+    with pytest.raises(urllib.error.URLError):
+        mcp_port_answer(app.mcp_port)
+
+    # Back to idle: the status answer comes back.
+    app("DELETE", "api/servers/a")
+    app("POST", "api/apply")
+    assert mcp_port_answer(app.mcp_port)[0] == 503
 
 
 def test_index_page_is_served(app):

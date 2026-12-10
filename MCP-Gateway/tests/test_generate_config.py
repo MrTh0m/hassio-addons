@@ -113,7 +113,7 @@ def test_glob_escaping():
     assert gc.glob_to_regex(["a.b*", "c?"]) == r"^(a\.b.*|c.)$"
 
 
-def test_main_creates_template_then_runs(tmp_path, monkeypatch):
+def test_main_creates_template_then_runs(tmp_path, monkeypatch, capsys):
     data, conf = tmp_path / "data", tmp_path / "config"
     data.mkdir()
     conf.mkdir()
@@ -132,6 +132,8 @@ def test_main_creates_template_then_runs(tmp_path, monkeypatch):
     assert gc.main() == 0
     key = (data / "api_key").read_text().strip()
     assert len(key) >= 32
+    # The whole key never reaches the log.
+    assert key not in capsys.readouterr().err
     assert (conf / "api_key.txt").read_text().strip() == key
     assert gc.main() == 0
     assert (data / "api_key").read_text().strip() == key
