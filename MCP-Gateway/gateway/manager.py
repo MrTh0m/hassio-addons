@@ -1,0 +1,467 @@
+#!/usr/bin/env python3
+"""MCP Gateway add-on process: web page (Ingress), JSON API and agentgateway.
+
+* serves the management page on the Ingress port;
+* reads and writes the servers file (mcp_servers.json stays the source of truth);
+* builds the agentgateway configuration and runs agentgateway as a child
+  process, restarting it when changes are applied or when it crashes.
+
+Standard library only.
+"""
+
+from __future__ import annotations
+
+import collections
+import hashlib
+import json
+import os
+import re
+import secrets
+import signal
+import subprocess
+import sys
+import threading
+import time
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+from urllib.parse import unquote, urlparse
+
+import generate_config as gc
+import mcp_probe
+
+APP_DIR = Path(__file__).resolve().parent
+DATA_DIR = Path(os.environ.get("MCPGW_DATA_DIR", "/data"))
+CONFIG_DIR = Path(os.environ.get("MCPGW_CONFIG_DIR", "/config"))
+AGW_BIN = os.environ.get("MCPGW_AGENTGATEWAY_BIN", "agentgateway")
+UI_PORT = int(os.environ.get("MCPGW_UI_PORT", "8099"))
+# Ingress traffic always comes from the Supervisor proxy. Everything else is
+# refused, so the page is only reachable through Home Assistant's login.
+INGRESS_PEERS = {"172.30.32.2", "127.0.0.1", "::1", "::ffff:127.0.0.1"}
+UI_ALLOW_ALL = os.environ.get("MCPGW_UI_ALLOW_ALL") == "1"
+VERSION = os.environ.get("MCPGW_VERSION", "dev")
+MAX_BODY = 1024 * 1024
+RESTART_BACKOFF = [2, 5, 10, 30, 60]
+NAME_RE = gc.SERVER_NAME_RE
+
+
+def log(message: str) -> None:
+    print(f"[MCP Gateway] {message}", flush=True)
+
+
+def load_options() -> dict[str, Any]:
+    path = DATA_DIR / "options.json"
+    if path.exists():
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            log("options.json is not valid JSON, using defaults")
+    return {}
+
+
+# --------------------------------------------------------------------------- servers file
+
+
+class ServersFile:
+    def __init__(self, options: dict[str, Any]):
+        self.lock = threading.RLock()
+        self.name = gc.servers_file_name(options)
+        self.path = gc.ensure_files(CONFIG_DIR, self.name)
+
+    def raw(self) -> str:
+        return self.path.read_text(encoding="utf-8")
+
+    def digest(self) -> str:
+        return hashlib.sha256(self.raw().encode("utf-8")).hexdigest()
+
+    def load(self) -> dict[str, Any]:
+        with self.lock:
+            return gc.load_servers(self.path)
+
+    def _write(self, text: str) -> None:
+        tmp = self.path.with_suffix(self.path.suffix + ".tmp")
+        tmp.write_text(text, encoding="utf-8")
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, self.path)
+
+    def save(self, servers: dict[str, Any]) -> None:
+        with self.lock:
+            self._write(json.dumps({"mcpServers": servers}, indent=2, ensure_ascii=False) + "\n")
+
+    def save_raw(self, text: str) -> None:
+        with self.lock:
+            try:
+                document = json.loads(text)
+            except json.JSONDecodeError as err:
+                raise gc.ConfigError(f"invalid JSON: {err}") from err
+            servers = document.get("mcpServers") if isinstance(document, dict) else None
+            if not isinstance(servers, dict):
+                raise gc.ConfigError('the file must contain an object named "mcpServers"')
+            for name, spec in servers.items():
+                gc.validate_entry(name, spec)
+            self._write(text if text.endswith("\n") else text + "\n")
+
+    def upsert(self, name: str, entry: dict[str, Any], old_name: str | None) -> None:
+        gc.validate_entry(name, entry)
+        with self.lock:
+            servers = self.load()
+            if old_name and old_name != name and old_name in servers:
+                if name in servers:
+                    raise gc.ConfigError(f"a server named '{name}' already exists")
+                # Keep the position of the renamed entry.
+                servers = {(name if k == old_name else k): (entry if k == old_name else v) for k, v in servers.items()}
+            elif old_name is None and name in servers:
+                raise gc.ConfigError(f"a server named '{name}' already exists")
+            else:
+                servers[name] = entry
+            self.save(servers)
+
+    def delete(self, name: str) -> None:
+        with self.lock:
+            servers = self.load()
+            if name not in servers:
+                raise KeyError(name)
+            del servers[name]
+            self.save(servers)
+
+
+# --------------------------------------------------------------------------- agentgateway
+
+
+class Gateway:
+    """Runs agentgateway as a child process."""
+
+    def __init__(self, servers_file: ServersFile):
+        self.servers_file = servers_file
+        self.lock = threading.RLock()
+        self.process: subprocess.Popen | None = None
+        self.logs: collections.deque = collections.deque(maxlen=400)
+        self.state = "stopped"  # running | stopped | idle | error
+        self.message = ""
+        self.started_at: float | None = None
+        self.applied_digest: str | None = None
+        self.api_keys: list[str] = []
+        self.key_mode = "generated"
+        self.crashes = 0
+        self.stopping = False
+        self.live_cache: tuple[float, dict[str, Any]] | None = None
+
+    def _log(self, line: str) -> None:
+        self.logs.append(f"{time.strftime('%H:%M:%S')} {line}")
+        print(line, flush=True)
+
+    def _build(self, options: dict[str, Any]) -> bool:
+        """Write the agentgateway configuration. False when nothing can run."""
+        servers = self.servers_file.load()
+        self.applied_digest = self.servers_file.digest()
+        if options.get("allow_unauthenticated") is True:
+            self.key_mode = "disabled"
+        elif any(isinstance(k, str) and k.strip() for k in options.get("api_keys") or []):
+            self.key_mode = "configured"
+        else:
+            self.key_mode = "generated"
+        self.api_keys = gc.resolve_api_keys(options, DATA_DIR, CONFIG_DIR)
+        enabled = [n for n, s in servers.items() if not (isinstance(s, dict) and s.get("disabled") is True)]
+        if not enabled:
+            self.state, self.message = "idle", "no enabled server"
+            self._log("[MCP Gateway] no enabled MCP server: add one from the web page")
+            return False
+        config = gc.build_config(options, servers, self.api_keys)
+        output = DATA_DIR / "agentgateway.yaml"
+        output.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
+        os.chmod(output, 0o600)
+        self._log(f"[MCP Gateway] {len(enabled)} MCP server(s): {', '.join(enabled)}")
+        return True
+
+    def start(self) -> None:
+        with self.lock:
+            self.stopping = False
+            options = load_options()
+            try:
+                if not self._build(options):
+                    return
+            except gc.ConfigError as err:
+                self.state, self.message = "error", str(err)
+                self._log(f"[MCP Gateway] configuration error: {err}")
+                return
+            try:
+                self.process = subprocess.Popen(
+                    [AGW_BIN, "-f", str(DATA_DIR / "agentgateway.yaml")],
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    text=True,
+                    bufsize=1,
+                    cwd=str(DATA_DIR),
+                )
+            except OSError as err:
+                self.state, self.message = "error", f"cannot start agentgateway: {err}"
+                self._log(f"[MCP Gateway] {self.message}")
+                return
+            self.state, self.message, self.started_at = "running", "", time.time()
+            self.live_cache = None
+            threading.Thread(target=self._watch, args=(self.process,), daemon=True).start()
+
+    def _watch(self, process: subprocess.Popen) -> None:
+        for line in process.stdout:
+            self._log(line.rstrip())
+        code = process.wait()
+        with self.lock:
+            if process is not self.process or self.stopping:
+                return
+            self.crashes += 1
+            delay = RESTART_BACKOFF[min(self.crashes - 1, len(RESTART_BACKOFF) - 1)]
+            self.state, self.message = "error", f"agentgateway exited with code {code}, restarting in {delay}s"
+            self._log(f"[MCP Gateway] {self.message}")
+        time.sleep(delay)
+        with self.lock:
+            if process is self.process and not self.stopping:
+                self.start()
+
+    def stop(self) -> None:
+        with self.lock:
+            self.stopping = True
+            process, self.process = self.process, None
+            self.state, self.started_at = "stopped", None
+        if process and process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                process.kill()
+
+    def restart(self) -> None:
+        with self.lock:
+            self.stop()
+            self.crashes = 0
+            self.start()
+
+    def dirty(self) -> bool:
+        try:
+            return self.servers_file.digest() != self.applied_digest
+        except OSError:
+            return True
+
+    def live(self) -> dict[str, Any]:
+        """Tools currently exposed by the running gateway, grouped by server."""
+        with self.lock:
+            if self.state != "running":
+                return {"ok": False, "servers": {}}
+            if self.live_cache and time.time() - self.live_cache[0] < 15:
+                return self.live_cache[1]
+            keys = list(self.api_keys)
+        spec = {"url": f"http://127.0.0.1:{gc.GATEWAY_PORT}/mcp"}
+        if keys:
+            spec["headers"] = {"Authorization": f"Bearer {keys[0]}"}
+        result = mcp_probe.probe(spec, timeout=60)
+        grouped: dict[str, int] = {}
+        for tool in result.get("tools", []):
+            prefix = tool["name"].split("_", 1)[0] if "_" in tool["name"] else ""
+            grouped[prefix] = grouped.get(prefix, 0) + 1
+        live = {"ok": result["ok"], "error": result.get("error"), "total": len(result.get("tools", [])), "servers": grouped}
+        with self.lock:
+            # A gateway that just started may still be spawning its servers.
+            if result["ok"] or (self.started_at and time.time() - self.started_at > 30):
+                self.live_cache = (time.time(), live)
+        return live
+
+    def regenerate_key(self) -> None:
+        key = secrets.token_urlsafe(32)
+        for path in (DATA_DIR / "api_key", CONFIG_DIR / "api_key.txt"):
+            path.write_text(key + "\n", encoding="utf-8")
+            os.chmod(path, 0o600)
+        self._log(f"[MCP Gateway] new API key generated (ends with ...{key[-4:]})")
+        self.restart()
+
+
+# --------------------------------------------------------------------------- HTTP API
+
+
+class ApiError(Exception):
+    def __init__(self, status: int, message: str):
+        super().__init__(message)
+        self.status = status
+
+
+def make_handler(servers_file: ServersFile, gateway: Gateway):
+    templates_path = APP_DIR / "templates.json"
+    index_path = APP_DIR / "web" / "index.html"
+
+    def state() -> dict[str, Any]:
+        options = load_options()
+        try:
+            servers, file_error = servers_file.load(), None
+        except gc.ConfigError as err:
+            servers, file_error = {}, str(err)
+        key = None
+        if gateway.key_mode == "generated" and gateway.api_keys:
+            key = gateway.api_keys[0]
+        return {
+            "version": VERSION,
+            "gateway": {
+                "state": gateway.state,
+                "message": gateway.message,
+                "startedAt": gateway.started_at,
+                "dirty": gateway.dirty(),
+            },
+            "servers": servers,
+            "fileError": file_error,
+            "serversFile": servers_file.name,
+            "auth": {"mode": gateway.key_mode, "key": key, "count": len(gateway.api_keys)},
+            "options": {
+                "prefixMode": options.get("prefix_mode", "always"),
+                "failureMode": options.get("failure_mode", "fail_open"),
+            },
+            "port": gc.GATEWAY_PORT,
+        }
+
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "MCPGateway"
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, fmt, *args):  # quiet access log
+            pass
+
+        def _allowed(self) -> bool:
+            return UI_ALLOW_ALL or self.client_address[0] in INGRESS_PEERS
+
+        def _send(self, status: int, body: bytes, content_type: str) -> None:
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _json(self, status: int, payload: Any) -> None:
+            self._send(status, json.dumps(payload, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
+
+        def _body(self) -> Any:
+            length = int(self.headers.get("Content-Length") or 0)
+            if length > MAX_BODY:
+                raise ApiError(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "request too large")
+            raw = self.rfile.read(length) if length else b""
+            if not raw:
+                return {}
+            try:
+                return json.loads(raw.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError) as err:
+                raise ApiError(HTTPStatus.BAD_REQUEST, f"invalid JSON body: {err}") from err
+
+        def _route(self, method: str) -> None:
+            if not self._allowed():
+                self._send(HTTPStatus.FORBIDDEN, b"Open this page from the Home Assistant sidebar.", "text/plain")
+                return
+            path = urlparse(self.path).path
+            # Ingress may keep a trailing prefix: only the last segments matter.
+            match = re.search(r"/api/(.*)$", path)
+            try:
+                if not match:
+                    if method != "GET":
+                        raise ApiError(HTTPStatus.METHOD_NOT_ALLOWED, "method not allowed")
+                    self._send(HTTPStatus.OK, index_path.read_bytes(), "text/html; charset=utf-8")
+                    return
+                self._api(method, match.group(1).strip("/"))
+            except ApiError as err:
+                self._json(err.status, {"error": str(err)})
+            except gc.ConfigError as err:
+                self._json(HTTPStatus.BAD_REQUEST, {"error": str(err)})
+            except Exception as err:  # keep the page usable, report the bug
+                log(f"internal error on {method} {path}: {err!r}")
+                self._json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": f"internal error: {err}"})
+
+        def _api(self, method: str, route: str) -> None:
+            parts = [unquote(p) for p in route.split("/")] if route else []
+            if method == "GET" and parts == ["state"]:
+                return self._json(HTTPStatus.OK, state())
+            if method == "GET" and parts == ["templates"]:
+                return self._send(HTTPStatus.OK, templates_path.read_bytes(), "application/json; charset=utf-8")
+            if method == "GET" and parts == ["live"]:
+                return self._json(HTTPStatus.OK, gateway.live())
+            if method == "GET" and parts == ["logs"]:
+                return self._json(HTTPStatus.OK, {"lines": list(gateway.logs)})
+            if method == "GET" and parts == ["raw"]:
+                return self._json(HTTPStatus.OK, {"text": servers_file.raw()})
+            if method == "PUT" and parts == ["raw"]:
+                servers_file.save_raw(str(self._body().get("text", "")))
+                return self._json(HTTPStatus.OK, state())
+            if method == "POST" and parts == ["probe"]:
+                body = self._body()
+                entry = body.get("entry")
+                if not isinstance(entry, dict):
+                    raise ApiError(HTTPStatus.BAD_REQUEST, "missing entry")
+                name = str(body.get("name") or "probe")
+                gc.build_target(name if NAME_RE.match(name) else "probe", entry)
+                return self._json(HTTPStatus.OK, mcp_probe.probe(entry, timeout=180, cwd=str(DATA_DIR)))
+            if method == "POST" and parts == ["apply"]:
+                gateway.restart()
+                return self._json(HTTPStatus.OK, state())
+            if method == "POST" and parts == ["api-key", "regenerate"]:
+                if gateway.key_mode != "generated":
+                    raise ApiError(HTTPStatus.CONFLICT, "keys are set in the add-on options")
+                gateway.regenerate_key()
+                return self._json(HTTPStatus.OK, state())
+            if len(parts) == 2 and parts[0] == "servers":
+                name = parts[1]
+                if method == "PUT":
+                    body = self._body()
+                    entry = body.get("entry")
+                    if not isinstance(entry, dict):
+                        raise ApiError(HTTPStatus.BAD_REQUEST, "missing entry")
+                    old_name = body.get("oldName")
+                    servers_file.upsert(name, entry, old_name if isinstance(old_name, str) else None)
+                    return self._json(HTTPStatus.OK, state())
+                if method == "DELETE":
+                    try:
+                        servers_file.delete(name)
+                    except KeyError as err:
+                        raise ApiError(HTTPStatus.NOT_FOUND, f"unknown server '{name}'") from err
+                    return self._json(HTTPStatus.OK, state())
+            raise ApiError(HTTPStatus.NOT_FOUND, "unknown API route")
+
+        def do_GET(self):
+            self._route("GET")
+
+        def do_POST(self):
+            self._route("POST")
+
+        def do_PUT(self):
+            self._route("PUT")
+
+        def do_DELETE(self):
+            self._route("DELETE")
+
+    return Handler
+
+
+def main() -> int:
+    options = load_options()
+    try:
+        servers_file = ServersFile(options)
+    except gc.ConfigError as err:
+        log(f"configuration error: {err}")
+        return 2
+    gateway = Gateway(servers_file)
+    gateway.start()
+
+    server = ThreadingHTTPServer(("0.0.0.0", UI_PORT), make_handler(servers_file, gateway))
+    server.daemon_threads = True
+    stop = threading.Event()
+
+    def shutdown(*_):
+        if not stop.is_set():
+            stop.set()
+            threading.Thread(target=server.shutdown, daemon=True).start()
+
+    signal.signal(signal.SIGTERM, shutdown)
+    signal.signal(signal.SIGINT, shutdown)
+    log(f"web page ready on the Ingress port {UI_PORT}")
+    server.serve_forever()
+    gateway.stop()
+    log("stopped")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

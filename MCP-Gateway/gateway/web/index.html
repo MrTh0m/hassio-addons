@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MCP Gateway</title>
+<style>
+:root {
+  --bg: #f4f5f7; --card: #ffffff; --text: #1c2430; --muted: #667085; --line: #e3e6eb;
+  --accent: #1f6feb; --accent-text: #ffffff; --ok: #1a7f37; --warn: #9a6700; --err: #cf222e;
+  --chip: #eef1f5; --input: #ffffff; --shadow: 0 1px 2px rgba(16,24,40,.06), 0 1px 3px rgba(16,24,40,.08);
+  --radius: 10px; font-size: 15px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #111418; --card: #1b2027; --text: #e6e9ee; --muted: #98a2b3; --line: #2c333d;
+    --accent: #4c8dff; --chip: #262d36; --input: #141920; --shadow: none;
+    --ok: #3fb950; --warn: #d29922; --err: #f85149;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.45; }
+main { max-width: 980px; margin: 0 auto; padding: 20px 16px 60px; }
+h1 { font-size: 1.45rem; margin: 0; }
+h2 { font-size: 1.05rem; margin: 0 0 12px; }
+h3 { font-size: .98rem; margin: 0 0 6px; }
+a { color: var(--accent); }
+.top { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+.top .grow { flex: 1; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; margin-bottom: 16px; box-shadow: var(--shadow); }
+.muted { color: var(--muted); }
+.small { font-size: .85rem; }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.spread { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+button, .btn { font: inherit; border: 1px solid var(--line); background: var(--card); color: var(--text); border-radius: 8px; padding: 6px 12px; cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+button.danger { color: var(--err); }
+button.link { border: none; background: none; color: var(--accent); padding: 2px 4px; }
+button:disabled { opacity: .5; cursor: default; }
+.pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 99px; background: var(--chip); font-size: .85rem; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.dot.ok { background: var(--ok); } .dot.warn { background: var(--warn); } .dot.err { background: var(--err); }
+.chip { display: inline-block; padding: 1px 8px; border-radius: 6px; background: var(--chip); font-size: .8rem; color: var(--muted); }
+.banner { border-radius: var(--radius); padding: 10px 14px; margin-bottom: 16px; display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.banner.warn { background: color-mix(in srgb, var(--warn) 14%, var(--card)); border: 1px solid color-mix(in srgb, var(--warn) 40%, transparent); }
+.banner.err { background: color-mix(in srgb, var(--err) 12%, var(--card)); border: 1px solid color-mix(in srgb, var(--err) 40%, transparent); }
+code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .86rem; }
+.copybox { display: flex; gap: 6px; align-items: center; background: var(--chip); border-radius: 8px; padding: 6px 8px; overflow: hidden; }
+.copybox code { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.grid2 { display: grid; grid-template-columns: 160px 1fr; gap: 8px 12px; align-items: center; }
+.server { border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; margin-top: 10px; display: flex; gap: 12px; align-items: flex-start; }
+.server.off { opacity: .6; }
+.server .body { flex: 1; min-width: 0; }
+.server .sub { color: var(--muted); font-size: .85rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.switch { position: relative; width: 38px; height: 22px; flex: none; margin-top: 2px; }
+.switch input { opacity: 0; width: 0; height: 0; }
+.switch span { position: absolute; inset: 0; background: var(--line); border-radius: 99px; cursor: pointer; transition: .15s; }
+.switch span::before { content: ""; position: absolute; width: 16px; height: 16px; left: 3px; top: 3px; background: #fff; border-radius: 50%; transition: .15s; }
+.switch input:checked + span { background: var(--accent); }
+.switch input:checked + span::before { transform: translateX(16px); }
+.empty { text-align: center; padding: 28px 10px; color: var(--muted); }
+pre.logs { background: var(--input); border: 1px solid var(--line); border-radius: 8px; padding: 10px; max-height: 320px; overflow: auto; font-size: .78rem; white-space: pre-wrap; word-break: break-all; margin: 10px 0 0; }
+dialog { border: 1px solid var(--line); border-radius: 14px; padding: 0; width: min(760px, 96vw); max-height: 92vh; background: var(--card); color: var(--text); }
+dialog::backdrop { background: rgba(0,0,0,.45); }
+.dlg-head { padding: 14px 18px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; }
+.dlg-body { padding: 16px 18px; overflow: auto; max-height: calc(92vh - 130px); }
+.dlg-foot { padding: 12px 18px; border-top: 1px solid var(--line); display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+.tabs { display: flex; gap: 4px; margin-bottom: 14px; border-bottom: 1px solid var(--line); }
+.tabs button { border: none; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 8px 12px; }
+.tabs button.active { border-bottom-color: var(--accent); color: var(--accent); }
+.tpl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.tpl { text-align: left; border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; background: var(--card); }
+.tpl:hover { border-color: var(--accent); }
+label.field { display: block; margin-bottom: 12px; }
+label.field > span { display: block; font-size: .85rem; font-weight: 600; margin-bottom: 4px; }
+label.field > small { display: block; color: var(--muted); margin-top: 3px; }
+input[type=text], input[type=url], input[type=password], select, textarea {
+  width: 100%; font: inherit; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--input); color: var(--text);
+}
+textarea { min-height: 80px; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .85rem; }
+textarea.big { min-height: 320px; }
+.kv { display: grid; grid-template-columns: 1fr 1.4fr auto auto; gap: 6px; margin-bottom: 6px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg button { border: none; border-radius: 0; }
+.seg button.active { background: var(--accent); color: var(--accent-text); }
+.tools { border: 1px solid var(--line); border-radius: 8px; max-height: 300px; overflow: auto; margin-top: 8px; }
+.tool { display: flex; gap: 8px; padding: 7px 10px; border-bottom: 1px solid var(--line); align-items: flex-start; }
+.tool:last-child { border-bottom: none; }
+.tool .d { color: var(--muted); font-size: .8rem; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.result { border-radius: 8px; padding: 10px; margin-top: 10px; font-size: .9rem; }
+.result.ok { background: color-mix(in srgb, var(--ok) 12%, var(--card)); }
+.result.err { background: color-mix(in srgb, var(--err) 12%, var(--card)); }
+.result pre { white-space: pre-wrap; font-size: .76rem; margin: 6px 0 0; max-height: 160px; overflow: auto; }
+.toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--text); color: var(--card); padding: 9px 16px; border-radius: 8px; font-size: .9rem; z-index: 99; }
+.spin { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: s .8s linear infinite; vertical-align: -2px; }
+@keyframes s { to { transform: rotate(360deg); } }
+@media (max-width: 600px) { .grid2 { grid-template-columns: 1fr; } .kv { grid-template-columns: 1fr 1fr auto; } .kv .eye { display: none; } }
+</style>
+</head>
+<body>
+<main id="app"><p class="muted"><span class="spin"></span></p></main>
+<dialog id="dlg"></dialog>
+<script>
+"use strict";
+const I18N = {
+  en: {
+    running: "Running", stopped: "Stopped", idle: "No active server", error: "Error",
+    apply: "Apply changes", applying: "Restarting…", pending: "Saved changes are not active yet.",
+    connection: "Connection", endpoint: "MCP endpoint (Streamable HTTP)", sse: "Legacy SSE endpoint",
+    apikey: "API key", header: "Header to send", regenerate: "New key", show: "Show", hide: "Hide", copy: "Copy", copied: "Copied",
+    keyConfigured: "%n key(s) set in the add-on options.", keyDisabled: "Authentication is disabled in the add-on options: anyone reaching the port can use every tool.",
+    regenConfirm: "Create a new key? Clients using the current one will stop working until you update them.",
+    connHelp: "Port 8780 is the default, change it in the add-on Network section. To use the gateway from claude.ai, publish it over HTTPS through your reverse proxy, then add a custom connector with this header in Request headers.",
+    servers: "MCP servers", add: "Add a server", noServers: "No server yet. Add one from the catalog, or paste a configuration copied from a README.",
+    local: "Local", remote: "Network", edit: "Edit", del: "Delete", delConfirm: "Delete the server \"%s\"?",
+    toolsLive: "%n tool(s) exposed", notLive: "not available, see the log", disabledS: "disabled",
+    filterAllow: "only %n pattern(s)", filterDeny: "%n pattern(s) hidden",
+    logs: "Log", refresh: "Refresh", rawEdit: "Edit the file directly", fileErr: "The servers file cannot be read:",
+    catalog: "Catalog", manual: "Manual", paste: "Paste JSON",
+    back: "Back", cancel: "Cancel", save: "Save", test: "Test", testing: "Testing… the first start of a local server can take a minute while it downloads.",
+    name: "Name", nameHelp: "Letters, digits and \"-\". It prefixes the tools: name_tool.",
+    kind: "Kind", kLocal: "Local (command)", kRemote: "Network (URL)",
+    command: "Command", args: "Arguments", argsHelp: "One per line.", env: "Environment variables", headers: "Headers",
+    addRow: "Add", key: "Name", value: "Value", url: "URL", transport: "Transport", insecure: "Accept a self-signed certificate",
+    tools: "Tools", fAll: "All", fAllow: "Only these", fDeny: "All except", patterns: "Tool names, one per line. * and ? wildcards.",
+    listTools: "List the tools", toolsHelp: "Untick the tools to hide. The filter is rewritten with exact names.",
+    all: "All", none: "None", ok: "Connected to %s: %n tool(s), %t s.", ko: "Failed:",
+    pasteHelp: "Paste a {\"mcpServers\": {…}} block, as found in most README files, or a single server object.",
+    pasteRead: "Read", pasteFound: "%n server(s) found:", addAll: "Add", pasteNone: "No server found in this JSON.",
+    created: "Server saved. Apply the changes to activate it.", deleted: "Server deleted.", applied: "Gateway restarted.",
+    required: "Required", homepage: "Documentation", rawHelp: "The whole servers file. It is checked before being saved.",
+    rawSaved: "File saved.", liveWait: "checking…"
+  },
+  fr: {
+    running: "En marche", stopped: "Arrêtée", idle: "Aucun serveur actif", error: "Erreur",
+    apply: "Appliquer", applying: "Redémarrage…", pending: "Des modifications enregistrées ne sont pas encore actives.",
+    connection: "Connexion", endpoint: "Endpoint MCP (Streamable HTTP)", sse: "Endpoint SSE (ancien)",
+    apikey: "Clé d'API", header: "En-tête à envoyer", regenerate: "Nouvelle clé", show: "Afficher", hide: "Masquer", copy: "Copier", copied: "Copié",
+    keyConfigured: "%n clé(s) définie(s) dans les options de l'add-on.", keyDisabled: "L'authentification est désactivée dans les options de l'add-on : toute personne qui atteint le port peut utiliser tous les outils.",
+    regenConfirm: "Créer une nouvelle clé ? Les clients qui utilisent l'actuelle ne fonctionneront plus tant que vous ne les aurez pas mis à jour.",
+    connHelp: "Le port 8780 est celui par défaut, il se change dans la section Réseau de l'add-on. Pour utiliser la passerelle depuis claude.ai, publiez-la en HTTPS via votre reverse proxy, puis ajoutez un connecteur personnalisé avec cet en-tête dans « Request headers ».",
+    servers: "Serveurs MCP", add: "Ajouter un serveur", noServers: "Aucun serveur pour l'instant. Ajoutez-en un depuis le catalogue, ou collez une configuration copiée d'un README.",
+    local: "Local", remote: "Réseau", edit: "Modifier", del: "Supprimer", delConfirm: "Supprimer le serveur « %s » ?",
+    toolsLive: "%n outil(s) exposé(s)", notLive: "indisponible, voir le journal", disabledS: "désactivé",
+    filterAllow: "seulement %n motif(s)", filterDeny: "%n motif(s) masqué(s)",
+    logs: "Journal", refresh: "Actualiser", rawEdit: "Éditer le fichier directement", fileErr: "Le fichier des serveurs est illisible :",
+    catalog: "Catalogue", manual: "Manuel", paste: "Coller du JSON",
+    back: "Retour", cancel: "Annuler", save: "Enregistrer", test: "Tester", testing: "Test en cours… le premier lancement d'un serveur local peut prendre une minute, le temps de le télécharger.",
+    name: "Nom", nameHelp: "Lettres, chiffres et « - ». Il préfixe les outils : nom_outil.",
+    kind: "Type", kLocal: "Local (commande)", kRemote: "Réseau (URL)",
+    command: "Commande", args: "Arguments", argsHelp: "Un par ligne.", env: "Variables d'environnement", headers: "En-têtes",
+    addRow: "Ajouter", key: "Nom", value: "Valeur", url: "URL", transport: "Transport", insecure: "Accepter un certificat auto-signé",
+    tools: "Outils", fAll: "Tous", fAllow: "Seulement ceux-ci", fDeny: "Tous sauf", patterns: "Noms d'outils, un par ligne. Jokers * et ?.",
+    listTools: "Lister les outils", toolsHelp: "Décochez les outils à masquer. Le filtre est réécrit avec les noms exacts.",
+    all: "Tous", none: "Aucun", ok: "Connecté à %s : %n outil(s), %t s.", ko: "Échec :",
+    pasteHelp: "Collez un bloc {\"mcpServers\": {…}}, comme dans la plupart des README, ou l'objet d'un seul serveur.",
+    pasteRead: "Lire", pasteFound: "%n serveur(s) trouvé(s) :", addAll: "Ajouter", pasteNone: "Aucun serveur trouvé dans ce JSON.",
+    created: "Serveur enregistré. Appliquez les modifications pour l'activer.", deleted: "Serveur supprimé.", applied: "Passerelle redémarrée.",
+    required: "Obligatoire", homepage: "Documentation", rawHelp: "Le fichier des serveurs en entier. Il est vérifié avant d'être enregistré.",
+    rawSaved: "Fichier enregistré.", liveWait: "vérification…"
+  }
+};
+const LANG = (navigator.language || "en").toLowerCase().startsWith("fr") ? "fr" : "en";
+document.documentElement.lang = LANG;
+const T = (k, vars = {}) => {
+  let s = I18N[LANG][k] ?? I18N.en[k] ?? k;
+  for (const [n, v] of Object.entries(vars)) s = s.replace("%" + n, v);
+  return s;
+};
+const L = (obj) => (obj && typeof obj === "object") ? (obj[LANG] ?? obj.en ?? "") : (obj ?? "");
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9-]{0,62}$/;
+const SECRET_RE = /(pass|secret|token|key|auth)/i;
+
+let S = null;          // state from the API
+let LIVE = null;       // tools exposed by the running gateway
+let TEMPLATES = [];
+let showKey = false;
+
+async function api(path, opts = {}) {
+  const res = await fetch("api/" + path, {
+    method: opts.method || "GET",
+    headers: opts.body ? { "Content-Type": "application/json" } : {},
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+  });
+  let data = null;
+  try { data = await res.json(); } catch { /* empty */ }
+  if (!res.ok) throw new Error((data && data.error) || res.statusText);
+  return data;
+}
+function toast(msg) {
+  const el = document.createElement("div");
+  el.className = "toast"; el.textContent = msg; document.body.appendChild(el);
+  setTimeout(() => el.remove(), 2600);
+}
+async function copy(text) {
+  try { await navigator.clipboard.writeText(text); }
+  catch {
+    const ta = document.createElement("textarea"); ta.value = text; document.body.appendChild(ta); ta.select();
+    document.execCommand("copy"); ta.remove();
+  }
+  toast(T("copied"));
+}
+
+async function refresh(withLive = true) {
+  S = await api("state");
+  render();
+  if (withLive) loadLive();
+}
+async function loadLive() {
+  if (!S || S.gateway.state !== "running") { LIVE = null; render(); return; }
+  LIVE = "loading"; render();
+  try { LIVE = await api("live"); } catch { LIVE = null; }
+  render();
+}
+
+// ------------------------------------------------------------------ main page
+
+function statusPill() {
+  const g = S.gateway;
+  const cls = { running: "ok", idle: "warn", error: "err" }[g.state] || "";
+  const title = g.message ? ` title="${esc(g.message)}"` : "";
+  return `<span class="pill"${title}><span class="dot ${cls}"></span>${esc(T(g.state))}</span>`;
+}
+
+function serverSummary(name, s) {
+  const remote = "url" in s;
+  const what = remote ? s.url : [s.command, ...(s.args || [])].join(" ");
+  const chips = [`<span class="chip">${remote ? T("remote") + " · " + (s.type === "sse" ? "SSE" : "HTTP") : T("local")}</span>`];
+  if (s.allowedTools?.length) chips.push(`<span class="chip">${esc(T("filterAllow", { n: s.allowedTools.length }))}</span>`);
+  if (s.deniedTools?.length) chips.push(`<span class="chip">${esc(T("filterDeny", { n: s.deniedTools.length }))}</span>`);
+  let live = "";
+  if (s.disabled) live = `<span class="muted small">${T("disabledS")}</span>`;
+  else if (LIVE === "loading") live = `<span class="muted small">${T("liveWait")}</span>`;
+  else if (LIVE && LIVE.ok && S.options.prefixMode === "always" && !S.gateway.dirty) {
+    const n = LIVE.servers[name] || 0;
+    live = n ? `<span class="pill"><span class="dot ok"></span>${esc(T("toolsLive", { n }))}</span>`
+             : `<span class="pill"><span class="dot err"></span>${esc(T("notLive"))}</span>`;
+  }
+  return `<div class="server ${s.disabled ? "off" : ""}">
+    <label class="switch"><input type="checkbox" data-toggle="${esc(name)}" ${s.disabled ? "" : "checked"}><span></span></label>
+    <div class="body">
+      <div class="spread"><h3 class="mono">${esc(name)}</h3>${live}</div>
+      <div class="sub mono" title="${esc(what)}">${esc(what)}</div>
+      <div class="row" style="margin-top:6px">${chips.join("")}</div>
+    </div>
+    <div class="row">
+      <button data-edit="${esc(name)}">${T("edit")}</button>
+      <button class="danger" data-del="${esc(name)}">${T("del")}</button>
+    </div>
+  </div>`;
+}
+
+function render() {
+  if (!S) return;
+  const g = S.gateway;
+  const base = `${location.protocol === "https:" ? "http:" : location.protocol}//${location.hostname}:${S.port}`;
+  const key = S.auth.key;
+  let auth = "";
+  if (S.auth.mode === "generated" && key) {
+    const shown = showKey ? key : "•".repeat(24) + key.slice(-4);
+    auth = `<div class="muted small">${T("apikey")}</div>
+      <div class="copybox"><code>${esc(shown)}</code>
+        <button class="link" id="eye">${showKey ? T("hide") : T("show")}</button>
+        <button class="link" data-copy="${esc(key)}">${T("copy")}</button>
+        <button class="link" id="regen">${T("regenerate")}</button></div>
+      <div class="muted small" style="margin-top:8px">${T("header")}</div>
+      <div class="copybox"><code>Authorization: Bearer ${esc(showKey ? key : "•••• " + key.slice(-4))}</code>
+        <button class="link" data-copy="${esc("Bearer " + key)}">${T("copy")}</button></div>`;
+  } else if (S.auth.mode === "configured") {
+    auth = `<p class="small">${esc(T("keyConfigured", { n: S.auth.count }))}</p>`;
+  } else if (S.auth.mode === "disabled") {
+    auth = `<div class="banner err small">${esc(T("keyDisabled"))}</div>`;
+  }
+  const names = Object.keys(S.servers);
+  document.getElementById("app").innerHTML = `
+    <div class="top">
+      <h1>MCP Gateway</h1>${statusPill()}<span class="grow"></span>
+      <span class="muted small">v${esc(S.version)}</span>
+      <button class="${g.dirty ? "primary" : ""}" id="apply">${T("apply")}</button>
+    </div>
+    ${g.dirty ? `<div class="banner warn"><span>${T("pending")}</span><button class="primary" id="apply2">${T("apply")}</button></div>` : ""}
+    ${g.state === "error" && g.message ? `<div class="banner err"><span>${esc(g.message)}</span></div>` : ""}
+    ${S.fileError ? `<div class="banner err"><span>${T("fileErr")} ${esc(S.fileError)}</span><button id="raw2">${T("rawEdit")}</button></div>` : ""}
+    <section class="card">
+      <h2>${T("connection")}</h2>
+      <div class="muted small">${T("endpoint")}</div>
+      <div class="copybox"><code>${esc(base)}/mcp</code><button class="link" data-copy="${esc(base + "/mcp")}">${T("copy")}</button></div>
+      <div class="muted small" style="margin-top:4px">${T("sse")} : <code>${esc(base)}/sse</code></div>
+      <div style="margin-top:12px">${auth}</div>
+      <p class="muted small" style="margin-bottom:0">${esc(T("connHelp"))}</p>
+    </section>
+    <section class="card">
+      <div class="spread"><h2 style="margin:0">${T("servers")}</h2><button class="primary" id="add">+ ${T("add")}</button></div>
+      ${names.length ? names.map((n) => serverSummary(n, S.servers[n])).join("") : `<div class="empty">${T("noServers")}</div>`}
+      <div class="row" style="margin-top:12px"><span class="muted small mono">${esc(S.serversFile)}</span><button class="link small" id="raw">${T("rawEdit")}</button></div>
+    </section>
+    <section class="card">
+      <details id="logbox"><summary><strong>${T("logs")}</strong></summary>
+        <div class="row" style="margin-top:8px"><button id="loadlogs">${T("refresh")}</button></div>
+        <pre class="logs" id="logs"></pre>
+      </details>
+    </section>`;
+  bindMain();
+}
+
+function bindMain() {
+  const on = (id, fn) => { const el = document.getElementById(id); if (el) el.onclick = fn; };
+  on("apply", applyChanges); on("apply2", applyChanges);
+  on("add", () => openAdd());
+  on("raw", openRaw); on("raw2", openRaw);
+  on("eye", () => { showKey = !showKey; render(); });
+  on("regen", async () => {
+    if (!confirm(T("regenConfirm"))) return;
+    S = await api("api-key/regenerate", { method: "POST" }); showKey = true; render(); loadLive();
+  });
+  on("loadlogs", loadLogs);
+  const lb = document.getElementById("logbox");
+  if (lb) lb.ontoggle = () => { if (lb.open) loadLogs(); };
+  document.querySelectorAll("[data-copy]").forEach((b) => b.onclick = () => copy(b.dataset.copy));
+  document.querySelectorAll("[data-edit]").forEach((b) => b.onclick = () => openEditor(b.dataset.edit, structuredClone(S.servers[b.dataset.edit])));
+  document.querySelectorAll("[data-del]").forEach((b) => b.onclick = async () => {
+    if (!confirm(T("delConfirm", { s: b.dataset.del }))) return;
+    try { S = await api("servers/" + encodeURIComponent(b.dataset.del), { method: "DELETE" }); render(); toast(T("deleted")); }
+    catch (e) { alert(e.message); }
+  });
+  document.querySelectorAll("[data-toggle]").forEach((c) => c.onchange = async () => {
+    const name = c.dataset.toggle; const entry = structuredClone(S.servers[name]);
+    if (c.checked) delete entry.disabled; else entry.disabled = true;
+    try { S = await api("servers/" + encodeURIComponent(name), { method: "PUT", body: { entry, oldName: name } }); render(); }
+    catch (e) { alert(e.message); c.checked = !c.checked; }
+  });
+}
+
+async function loadLogs() {
+  const pre = document.getElementById("logs"); if (!pre) return;
+  const data = await api("logs");
+  pre.textContent = data.lines.join("\n");
+  pre.scrollTop = pre.scrollHeight;
+}
+
+async function applyChanges() {
+  const btns = [document.getElementById("apply"), document.getElementById("apply2")].filter(Boolean);
+  btns.forEach((b) => { b.disabled = true; b.textContent = T("applying"); });
+  try { S = await api("apply", { method: "POST" }); toast(T("applied")); }
+  catch (e) { alert(e.message); }
+  render();
+  setTimeout(loadLive, 4000);
+}
+
+// ------------------------------------------------------------------ dialogs
+
+const dlg = document.getElementById("dlg");
+function openDialog(title, body, foot) {
+  dlg.innerHTML = `<div class="dlg-head"><strong>${esc(title)}</strong><button class="link" id="dx">✕</button></div>
+    <div class="dlg-body">${body}</div>${foot ? `<div class="dlg-foot">${foot}</div>` : ""}`;
+  dlg.querySelector("#dx").onclick = () => dlg.close();
+  if (!dlg.open) dlg.showModal();
+}
+
+async function openAdd(tab = "catalog") {
+  if (!TEMPLATES.length) TEMPLATES = (await api("templates")).templates;
+  const tabs = ["catalog", "manual", "paste"].map((t) => `<button data-tab="${t}" class="${t === tab ? "active" : ""}">${T(t)}</button>`).join("");
+  let body = `<div class="tabs">${tabs}</div>`;
+  if (tab === "catalog") {
+    body += `<div class="tpl-grid">${TEMPLATES.map((t) => `<button class="tpl" data-tpl="${esc(t.id)}">
+      <h3>${esc(t.name)}</h3><div class="muted small">${esc(L(t.description))}</div></button>`).join("")}</div>`;
+  } else if (tab === "paste") {
+    body += `<p class="muted small">${esc(T("pasteHelp"))}</p><textarea id="pastetxt" class="big" spellcheck="false"></textarea>
+      <div class="row" style="margin-top:8px"><button id="pasteread">${T("pasteRead")}</button></div><div id="pasteout"></div>`;
+  }
+  openDialog(T("add"), body, "");
+  dlg.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => {
+    if (b.dataset.tab === "manual") openEditor(null, { command: "", args: [] });
+    else openAdd(b.dataset.tab);
+  });
+  dlg.querySelectorAll("[data-tpl]").forEach((b) => b.onclick = () => openTemplate(TEMPLATES.find((t) => t.id === b.dataset.tpl)));
+  const pr = dlg.querySelector("#pasteread");
+  if (pr) pr.onclick = readPaste;
+}
+
+function uniqueName(base) {
+  let name = (base || "server").replace(/_/g, "-").replace(/[^A-Za-z0-9-]/g, "").replace(/^-+/, "") || "server";
+  let n = name, i = 2;
+  while (S.servers[n]) n = `${name}-${i++}`;
+  return n;
+}
+
+function readPaste() {
+  const out = dlg.querySelector("#pasteout");
+  let doc;
+  try { doc = JSON.parse(dlg.querySelector("#pastetxt").value); }
+  catch (e) { out.innerHTML = `<div class="result err">${esc(e.message)}</div>`; return; }
+  let servers = doc && (doc.mcpServers || doc.servers);
+  if (!servers && doc && (doc.command || doc.url)) servers = { server: doc };
+  if (!servers && doc && typeof doc === "object") {
+    const vals = Object.values(doc);
+    if (vals.length && vals.every((v) => v && typeof v === "object" && (v.command || v.url))) servers = doc;
+  }
+  if (!servers || !Object.keys(servers).length) { out.innerHTML = `<div class="result err">${T("pasteNone")}</div>`; return; }
+  const items = Object.entries(servers).map(([n, v]) => {
+    const entry = structuredClone(v);
+    if (entry.serverUrl && !entry.url) { entry.url = entry.serverUrl; delete entry.serverUrl; }
+    if (entry.type === "stdio") delete entry.type;
+    if (entry.type === "streamable-http" || entry.type === "streamableHttp") entry.type = "http";
+    return [uniqueName(n), entry];
+  });
+  out.innerHTML = `<p class="small" style="margin-top:12px">${T("pasteFound", { n: items.length })}</p>` +
+    items.map(([n, e], i) => `<div class="server"><div class="body"><h3 class="mono">${esc(n)}</h3>
+      <div class="sub mono">${esc(e.url || [e.command, ...(e.args || [])].join(" "))}</div></div>
+      <button class="primary" data-pick="${i}">${T("addAll")}</button></div>`).join("");
+  out.querySelectorAll("[data-pick]").forEach((b) => b.onclick = () => openEditor(null, items[+b.dataset.pick][1], items[+b.dataset.pick][0]));
+}
+
+function openTemplate(t) {
+  const fields = t.fields.map((f) => {
+    const id = "tf_" + f.id;
+    let input;
+    if (f.type === "bool") input = `<label class="row"><input type="checkbox" id="${id}" ${f.default ? "checked" : ""}> ${esc(L(f.label))}</label>`;
+    else input = `<input type="${f.type === "password" ? "password" : f.type === "url" ? "url" : "text"}" id="${id}"
+      value="${esc(f.default ?? "")}" placeholder="${esc(f.placeholder ?? "")}" autocomplete="off">`;
+    return f.type === "bool" ? `<div class="field" style="margin-bottom:12px">${input}</div>`
+      : `<label class="field"><span>${esc(L(f.label))}${f.required ? " *" : ""}</span>${input}${f.help ? `<small>${esc(L(f.help))}</small>` : ""}</label>`;
+  }).join("");
+  const body = `<p class="muted">${esc(L(t.description))} <a href="${esc(t.homepage)}" target="_blank" rel="noopener">${T("homepage")}</a></p>
+    <label class="field"><span>${T("name")} *</span><input type="text" id="tf__name" value="${esc(uniqueName(t.defaultName))}"><small>${esc(T("nameHelp"))}</small></label>
+    ${fields}`;
+  openDialog(t.name, body, `<button id="tback">${T("back")}</button><button class="primary" id="tnext">${T("save")}…</button>`);
+  dlg.querySelector("#tback").onclick = () => openAdd("catalog");
+  dlg.querySelector("#tnext").onclick = () => {
+    const values = {};
+    for (const f of t.fields) {
+      const el = dlg.querySelector("#tf_" + f.id);
+      values[f.id] = f.type === "bool" ? String(el.checked) : el.value.trim();
+      if (f.required && !values[f.id]) { el.focus(); toast(T("required") + " : " + L(f.label)); return; }
+    }
+    const fill = (v) => typeof v === "string" ? v.replace(/\{\{(\w+)\}\}/g, (_, k) => values[k] ?? "")
+      : Array.isArray(v) ? v.map(fill) : (v && typeof v === "object") ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fill(x)])) : v;
+    openEditor(null, fill(structuredClone(t.entry)), dlg.querySelector("#tf__name").value.trim());
+  };
+}
+
+function openRaw() {
+  api("raw").then(({ text }) => {
+    openDialog(S.serversFile, `<p class="muted small">${esc(T("rawHelp"))}</p><textarea id="rawtxt" class="big" spellcheck="false">${esc(text)}</textarea><div id="rawerr"></div>`,
+      `<button id="rc">${T("cancel")}</button><button class="primary" id="rs">${T("save")}</button>`);
+    dlg.querySelector("#rc").onclick = () => dlg.close();
+    dlg.querySelector("#rs").onclick = async () => {
+      try { S = await api("raw", { method: "PUT", body: { text: dlg.querySelector("#rawtxt").value } }); dlg.close(); render(); toast(T("rawSaved")); }
+      catch (e) { dlg.querySelector("#rawerr").innerHTML = `<div class="result err">${esc(e.message)}</div>`; }
+    };
+  });
+}
+
+// ------------------------------------------------------------------ server editor
+
+function globRe(patterns) {
+  const parts = patterns.map((p) => p.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, "."));
+  return new RegExp("^(" + parts.join("|") + ")$");
+}
+function visibleTool(entry, tool) {
+  if (entry.allowedTools?.length && !globRe(entry.allowedTools).test(tool)) return false;
+  if (entry.deniedTools?.length && globRe(entry.deniedTools).test(tool)) return false;
+  return true;
+}
+
+function kvRows(id, obj) {
+  const rows = Object.entries(obj || {}).map(([k, v]) => kvRow(k, v)).join("");
+  return `<div id="${id}">${rows}</div><button class="link small" data-addkv="${id}">+ ${T("addRow")}</button>`;
+}
+function kvRow(k = "", v = "") {
+  const secret = SECRET_RE.test(k);
+  return `<div class="kv"><input type="text" class="k mono" value="${esc(k)}" placeholder="${T("key")}">
+    <input type="${secret ? "password" : "text"}" class="v mono" value="${esc(v)}" placeholder="${T("value")}" autocomplete="off">
+    <button class="link eye" title="${T("show")}">👁</button><button class="link danger" title="${T("del")}">✕</button></div>`;
+}
+function bindKv(root) {
+  root.querySelectorAll("[data-addkv]").forEach((b) => b.onclick = () => {
+    root.querySelector("#" + b.dataset.addkv).insertAdjacentHTML("beforeend", kvRow()); bindKv(root);
+  });
+  root.querySelectorAll(".kv").forEach((row) => {
+    const [eye, del] = row.querySelectorAll("button");
+    eye.onclick = () => { const v = row.querySelector(".v"); v.type = v.type === "password" ? "text" : "password"; };
+    del.onclick = () => row.remove();
+  });
+}
+function readKv(root, id) {
+  const out = {};
+  root.querySelectorAll(`#${id} .kv`).forEach((r) => {
+    const k = r.querySelector(".k").value.trim(); if (k) out[k] = r.querySelector(".v").value;
+  });
+  return out;
+}
+
+function openEditor(oldName, entry, suggested) {
+  const isNew = oldName === null;
+  let kind = "url" in entry ? "remote" : "local";
+  let mode = entry.allowedTools?.length ? "allow" : entry.deniedTools?.length ? "deny" : "all";
+  let probed = null;
+  const name = isNew ? (suggested || uniqueName("server")) : oldName;
+
+  const body = `
+    <label class="field"><span>${T("name")} *</span><input type="text" id="e_name" value="${esc(name)}"><small>${esc(T("nameHelp"))}</small></label>
+    <div class="field" style="margin-bottom:14px"><div class="seg" id="e_kind">
+      <button data-k="local">${T("kLocal")}</button><button data-k="remote">${T("kRemote")}</button></div></div>
+    <div id="e_local">
+      <label class="field"><span>${T("command")} *</span><input type="text" id="e_cmd" class="mono" value="${esc(entry.command || "")}" placeholder="npx, uvx…"></label>
+      <label class="field"><span>${T("args")}</span><textarea id="e_args" spellcheck="false">${esc((entry.args || []).join("\n"))}</textarea><small>${T("argsHelp")}</small></label>
+      <div class="field"><span style="font-weight:600;font-size:.85rem">${T("env")}</span>${kvRows("e_env", entry.env)}</div>
+    </div>
+    <div id="e_remote">
+      <label class="field"><span>${T("url")} *</span><input type="url" id="e_url" class="mono" value="${esc(entry.url || "")}" placeholder="http://192.168.1.10:8765/mcp"></label>
+      <label class="field"><span>${T("transport")}</span><select id="e_type"><option value="http">Streamable HTTP</option><option value="sse">SSE</option></select></label>
+      <div class="field"><span style="font-weight:600;font-size:.85rem">${T("headers")}</span>${kvRows("e_headers", entry.headers)}</div>
+      <label class="row" style="margin:10px 0 14px"><input type="checkbox" id="e_insecure" ${entry.insecureTls ? "checked" : ""}> ${T("insecure")}</label>
+    </div>
+    <div class="field"><span style="font-weight:600;font-size:.85rem">${T("tools")}</span>
+      <div class="row" style="margin:6px 0"><div class="seg" id="e_mode">
+        <button data-m="all">${T("fAll")}</button><button data-m="allow">${T("fAllow")}</button><button data-m="deny">${T("fDeny")}</button></div>
+        <button id="e_list">${T("listTools")}</button></div>
+      <textarea id="e_patterns" class="mono" spellcheck="false">${esc((mode === "allow" ? entry.allowedTools : entry.deniedTools || []).join("\n"))}</textarea>
+      <small class="muted">${T("patterns")}</small>
+      <div id="e_result"></div>
+      <div id="e_tools"></div>
+    </div>`;
+  openDialog(isNew ? T("add") : oldName, body,
+    `<button id="e_test">${T("test")}</button><span style="flex:1"></span><button id="e_cancel">${T("cancel")}</button><button class="primary" id="e_save">${T("save")}</button>`);
+  const $ = (id) => dlg.querySelector("#" + id);
+  $("e_type").value = entry.type === "sse" ? "sse" : "http";
+  bindKv(dlg);
+
+  const syncKind = () => {
+    dlg.querySelectorAll("#e_kind button").forEach((b) => b.classList.toggle("active", b.dataset.k === kind));
+    $("e_local").style.display = kind === "local" ? "" : "none";
+    $("e_remote").style.display = kind === "remote" ? "" : "none";
+  };
+  const syncMode = () => {
+    dlg.querySelectorAll("#e_mode button").forEach((b) => b.classList.toggle("active", b.dataset.m === mode));
+    $("e_patterns").style.display = mode === "all" ? "none" : "";
+    $("e_patterns").nextElementSibling.style.display = mode === "all" ? "none" : "";
+  };
+  dlg.querySelectorAll("#e_kind button").forEach((b) => b.onclick = () => { kind = b.dataset.k; syncKind(); });
+  dlg.querySelectorAll("#e_mode button").forEach((b) => b.onclick = () => { mode = b.dataset.m; syncMode(); renderTools(); });
+  $("e_patterns").oninput = () => renderTools();
+  syncKind(); syncMode();
+
+  function collect() {
+    const out = {};
+    const prev = entry;
+    if (prev.disabled) out.disabled = true;
+    if (kind === "local") {
+      out.command = $("e_cmd").value.trim();
+      const args = $("e_args").value.split("\n").map((a) => a.trim()).filter(Boolean);
+      if (args.length) out.args = args;
+      const env = readKv(dlg, "e_env"); if (Object.keys(env).length) out.env = env;
+    } else {
+      out.url = $("e_url").value.trim();
+      out.type = $("e_type").value;
+      const headers = readKv(dlg, "e_headers"); if (Object.keys(headers).length) out.headers = headers;
+      if ($("e_insecure").checked) out.insecureTls = true;
+    }
+    const patterns = $("e_patterns").value.split("\n").map((p) => p.trim()).filter(Boolean);
+    if (mode === "allow" && patterns.length) out.allowedTools = patterns;
+    if (mode === "deny" && patterns.length) out.deniedTools = patterns;
+    return out;
+  }
+
+  function renderTools() {
+    const box = $("e_tools");
+    if (!probed || !probed.ok) { box.innerHTML = ""; return; }
+    const current = collect();
+    box.innerHTML = `<div class="row" style="margin-top:10px"><small class="muted" style="flex:1">${T("toolsHelp")}</small>
+      <button class="link small" id="t_all">${T("all")}</button><button class="link small" id="t_none">${T("none")}</button></div>
+      <div class="tools">${probed.tools.map((t) => `<label class="tool"><input type="checkbox" data-tool="${esc(t.name)}" ${visibleTool(current, t.name) ? "checked" : ""}>
+        <div><div class="mono">${esc(t.name)}</div><div class="d">${esc(t.description)}</div></div></label>`).join("")}</div>`;
+    const write = () => {
+      const boxes = [...box.querySelectorAll("[data-tool]")];
+      const on = boxes.filter((c) => c.checked).map((c) => c.dataset.tool);
+      const off = boxes.filter((c) => !c.checked).map((c) => c.dataset.tool);
+      if (!off.length) { mode = "all"; $("e_patterns").value = ""; }
+      else if (on.length && on.length < off.length) { mode = "allow"; $("e_patterns").value = on.join("\n"); }
+      else { mode = "deny"; $("e_patterns").value = off.join("\n"); }
+      syncMode();
+    };
+    box.querySelectorAll("[data-tool]").forEach((c) => c.onchange = write);
+    $("t_all").onclick = () => { box.querySelectorAll("[data-tool]").forEach((c) => c.checked = true); write(); };
+    $("t_none").onclick = () => { box.querySelectorAll("[data-tool]").forEach((c) => c.checked = false); write(); };
+  }
+
+  async function runProbe() {
+    const res = $("e_result");
+    const btns = [$("e_test"), $("e_list")];
+    btns.forEach((b) => b.disabled = true);
+    res.innerHTML = `<div class="result"><span class="spin"></span> ${T("testing")}</div>`;
+    try {
+      const entryNow = collect(); delete entryNow.disabled;
+      probed = await api("probe", { method: "POST", body: { name: $("e_name").value.trim(), entry: entryNow } });
+      if (probed.ok) {
+        const srv = probed.serverInfo?.name || $("e_name").value;
+        res.innerHTML = `<div class="result ok">✓ ${esc(T("ok", { s: srv, n: probed.tools.length, t: probed.elapsed }))}</div>`;
+      } else {
+        res.innerHTML = `<div class="result err"><strong>${T("ko")}</strong> ${esc(probed.error)}${probed.stderr?.length ? `<pre>${esc(probed.stderr.join("\n"))}</pre>` : ""}</div>`;
+      }
+    } catch (e) {
+      probed = null; res.innerHTML = `<div class="result err"><strong>${T("ko")}</strong> ${esc(e.message)}</div>`;
+    }
+    btns.forEach((b) => b.disabled = false);
+    renderTools();
+  }
+  $("e_test").onclick = runProbe;
+  $("e_list").onclick = runProbe;
+  $("e_cancel").onclick = () => dlg.close();
+  $("e_save").onclick = async () => {
+    const newName = $("e_name").value.trim();
+    if (!NAME_RE.test(newName)) { toast(T("nameHelp")); $("e_name").focus(); return; }
+    try {
+      S = await api("servers/" + encodeURIComponent(newName), { method: "PUT", body: { entry: collect(), oldName: isNew ? null : oldName } });
+      dlg.close(); render(); toast(T("created"));
+    } catch (e) {
+      $("e_result").innerHTML = `<div class="result err">${esc(e.message)}</div>`;
+    }
+  };
+}
+
+refresh().catch((e) => { document.getElementById("app").innerHTML = `<div class="banner err">${esc(e.message)}</div>`; });
+setInterval(() => { if (!dlg.open) refresh(false).catch(() => {}); }, 20000);
+</script>
+</body>
+</html>

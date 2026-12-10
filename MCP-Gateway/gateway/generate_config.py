@@ -176,6 +176,30 @@ def build_rule(name: str, spec: dict[str, Any]) -> str | None:
     return rule if (allowed or denied) else None
 
 
+def validate_entry(name: str, spec: Any) -> None:
+    """Raise ConfigError when a single mcp_servers.json entry is invalid."""
+    build_target(name, spec)
+    build_rule(name, spec)
+
+
+def servers_file_name(options: dict[str, Any]) -> str:
+    name = options.get("servers_file") or "mcp_servers.json"
+    if "/" in name or name.startswith("."):
+        raise ConfigError("servers_file must be a plain file name inside the add-on config folder")
+    return name
+
+
+def ensure_files(config_dir: Path, servers_name: str) -> Path:
+    """Write the example file, and an empty servers file on first start."""
+    example = config_dir / "mcp_servers.example.json"
+    example.write_text(json.dumps(SERVERS_TEMPLATE, indent=2) + "\n", encoding="utf-8")
+    servers_path = config_dir / servers_name
+    if not servers_path.exists():
+        servers_path.write_text(json.dumps({"mcpServers": {}}, indent=2) + "\n", encoding="utf-8")
+        log(f"created an empty {servers_name}: add servers from the web page or in that file")
+    return servers_path
+
+
 def load_servers(path: Path) -> dict[str, Any]:
     try:
         document = json.loads(path.read_text(encoding="utf-8"))
@@ -282,19 +306,8 @@ def main() -> int:
         options_file = data_dir / "options.json"
         options = json.loads(options_file.read_text(encoding="utf-8")) if options_file.exists() else {}
 
-        servers_name = options.get("servers_file") or "mcp_servers.json"
-        if "/" in servers_name or servers_name.startswith("."):
-            raise ConfigError("servers_file must be a plain file name inside the add-on config folder")
-        servers_path = config_dir / servers_name
-        example = config_dir / "mcp_servers.example.json"
-        example.write_text(json.dumps(SERVERS_TEMPLATE, indent=2) + "\n", encoding="utf-8")
-        if not servers_path.exists():
-            servers_path.write_text(json.dumps(SERVERS_TEMPLATE, indent=2) + "\n", encoding="utf-8")
-            raise ConfigError(
-                f"{servers_name} was missing and has been created with disabled examples: "
-                "edit it in the add-on config folder (addon_configs), then restart"
-            )
-
+        servers_name = servers_file_name(options)
+        servers_path = ensure_files(config_dir, servers_name)
         servers = load_servers(servers_path)
         api_keys = resolve_api_keys(options, data_dir, config_dir)
         config = build_config(options, servers, api_keys)

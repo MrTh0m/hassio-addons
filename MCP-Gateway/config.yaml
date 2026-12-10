@@ -1,5 +1,5 @@
 name: "MCP Gateway"
-version: "0.1.0"
+version: "0.2.0"
 slug: "mcp_gateway"
 image: "ghcr.io/mrth0m/mcp-gateway"
 description: >-
@@ -13,10 +13,20 @@ arch:
 startup: application
 boot: auto
 
+# Management page in the sidebar. Ingress traffic only: the page is not
+# published on a host port, so it is protected by the Home Assistant login.
+ingress: true
+ingress_port: 8099
+panel_icon: mdi:hub-outline
+panel_title: "MCP Gateway"
+
 # Servers file (mcp_servers.json) and the generated api_key.txt live in the
 # add-on config folder: /addon_configs/<repo>_mcp_gateway on the host.
+# share and media are for local servers working on files (Filesystem template).
 map:
   - addon_config:rw
+  - share:rw
+  - media:ro
 
 ports:
   8780/tcp: 8780

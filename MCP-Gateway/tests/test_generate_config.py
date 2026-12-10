@@ -121,14 +121,14 @@ def test_main_creates_template_then_runs(tmp_path, monkeypatch):
     monkeypatch.setenv("MCPGW_CONFIG_DIR", str(conf))
     (data / "options.json").write_text(json.dumps({"api_keys": [], "servers_file": "mcp_servers.json"}))
 
-    # First start: template written, configuration error.
+    # First start: empty servers file and example written, nothing to run.
     assert gc.main() == 2
-    template = json.loads((conf / "mcp_servers.json").read_text())
-    assert all(s["disabled"] for s in template["mcpServers"].values())
+    assert json.loads((conf / "mcp_servers.json").read_text()) == {"mcpServers": {}}
+    example = json.loads((conf / "mcp_servers.example.json").read_text())
+    assert all(s["disabled"] for s in example["mcpServers"].values())
 
-    # Enable one server: the key is generated once and kept.
-    template["mcpServers"]["everything"]["disabled"] = False
-    (conf / "mcp_servers.json").write_text(json.dumps(template))
+    # Add one server: the key is generated once and kept.
+    (conf / "mcp_servers.json").write_text(json.dumps({"mcpServers": {"everything": {"command": "npx"}}}))
     assert gc.main() == 0
     key = (data / "api_key").read_text().strip()
     assert len(key) >= 32

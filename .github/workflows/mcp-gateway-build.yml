@@ -8,7 +8,8 @@ name: Build & publish MCP-Gateway
 #   - tests unitaires du générateur de configuration, validés contre le
 #     schéma JSON officiel d'agentgateway (même version que le Dockerfile) ;
 #   - smoke test de bout en bout : l'image amd64 est lancée avec deux
-#     serveurs MCP stdio, et on vérifie clé d'API, agrégation et filtres.
+#     serveurs MCP stdio, et on vérifie clé d'API, agrégation et filtres,
+#     puis l'API de la page web avec de vrais serveurs du catalogue.
 
 on:
   push:
@@ -66,10 +67,14 @@ jobs:
           echo '{"api_keys":["smoke-test-key-0123456789"],"servers_file":"mcp_servers.json","log_level":"info"}' \
             > /tmp/mcpgw/data/options.json
           cp "$APP_DIR/tests/smoke_servers.json" /tmp/mcpgw/config/mcp_servers.json
-          docker run -d --name mcpgw -p 8780:8780 \
+          # MCPGW_UI_ALLOW_ALL : la page n'accepte normalement que le proxy
+          # Ingress du Supervisor, absent ici.
+          docker run -d --name mcpgw -p 8780:8780 -p 8099:8099 -e MCPGW_UI_ALLOW_ALL=1 \
             -v /tmp/mcpgw/data:/data -v /tmp/mcpgw/config:/config mcp-gateway:smoke
-      - name: Vérifications MCP
-        run: python3 "$APP_DIR/tests/smoke_test.py" http://127.0.0.1:8780 smoke-test-key-0123456789 300
+      - name: Vérifications MCP et API de la page web
+        run: |
+          python3 "$APP_DIR/tests/smoke_test.py" http://127.0.0.1:8780 smoke-test-key-0123456789 300 \
+            http://127.0.0.1:8099
       - name: Journal du conteneur
         if: always()
         run: docker logs mcpgw 2>&1 | tail -200

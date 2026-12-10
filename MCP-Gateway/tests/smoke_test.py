@@ -5,7 +5,11 @@ Expects the servers of tests/smoke_servers.json: two copies of
 @modelcontextprotocol/server-everything, "full" without filter and "filtered"
 limited to its "echo" tool.
 
-Usage: smoke_test.py <base_url> <api_key> [timeout_seconds]
+With a web page URL, it then drives the management API like the page does:
+servers from the catalog (Time, Fetch, Memory) are tested with /api/probe,
+saved, applied, and must show up in the gateway.
+
+Usage: smoke_test.py <base_url> <api_key> [timeout_seconds] [ui_url]
 """
 
 import json
@@ -16,7 +20,9 @@ import urllib.request
 
 BASE, KEY = sys.argv[1].rstrip("/"), sys.argv[2]
 TIMEOUT = int(sys.argv[3]) if len(sys.argv) > 3 else 240
+UI = sys.argv[4].rstrip("/") if len(sys.argv) > 4 else None
 ENDPOINT = BASE + "/mcp"
+CATALOG_CHECKS = {"time": {"timezone": "Europe/Paris"}, "fetch": {}, "memory": {}}
 PROTOCOL = "2025-06-18"
 
 
@@ -123,7 +129,72 @@ def main():
 
     _, _, prompts = post({"jsonrpc": "2.0", "id": 5, "method": "prompts/list"}, session=session)
     check(len(prompts.get("result", {}).get("prompts", [])) > 0, "prompts stay available with tool filters")
+
+    if UI:
+        web_api_checks()
     print("Smoke test passed")
+
+
+def ui_call(method, path, body=None, timeout=240):
+    data = json.dumps(body).encode() if body is not None else None
+    request = urllib.request.Request(f"{UI}/api/{path}", data, {"Content-Type": "application/json"}, method=method)
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            return response.status, json.loads(response.read())
+    except urllib.error.HTTPError as err:
+        return err.code, json.loads(err.read() or b"{}")
+
+
+def fill(value, values):
+    if isinstance(value, str):
+        for key, val in values.items():
+            value = value.replace("{{" + key + "}}", val)
+        return value
+    if isinstance(value, list):
+        return [fill(v, values) for v in value]
+    if isinstance(value, dict):
+        return {k: fill(v, values) for k, v in value.items()}
+    return value
+
+
+def web_api_checks():
+    status, state = ui_call("GET", "state")
+    check(status == 200 and state["gateway"]["state"] == "running", "web API answers, gateway running")
+    _, templates = ui_call("GET", "templates")
+    by_id = {t["id"]: t for t in templates["templates"]}
+
+    for template_id, values in CATALOG_CHECKS.items():
+        template = by_id[template_id]
+        entry = fill(template["entry"], values)
+        _, probed = ui_call("POST", "probe", {"name": template_id, "entry": entry})
+        detail = probed.get("error") or f"{len(probed['tools'])} tools in {probed['elapsed']}s"
+        check(probed.get("ok") and probed["tools"], f"catalog '{template_id}' probe ({detail})")
+        status, state = ui_call("PUT", f"servers/{template['defaultName']}", {"entry": entry, "oldName": None})
+        check(status == 200, f"catalog '{template_id}' saved")
+
+    check(state["gateway"]["dirty"], "pending changes are reported")
+    status, state = ui_call("POST", "apply")
+    check(status == 200 and state["gateway"]["state"] == "running", "apply restarts the gateway")
+
+    deadline = time.time() + TIMEOUT
+    while True:
+        status, session, result = initialize()
+        if status == 200 and isinstance(result, dict) and "result" in result:
+            post({"jsonrpc": "2.0", "method": "notifications/initialized"}, session=session)
+            _, _, listed = post({"jsonrpc": "2.0", "id": 6, "method": "tools/list"}, session=session)
+            names = {tool["name"].split("_", 1)[0] for tool in listed.get("result", {}).get("tools", [])}
+            missing = {t["defaultName"] for t in (by_id[i] for i in CATALOG_CHECKS)} - names
+            if not missing:
+                break
+        else:
+            missing = {"gateway"}
+        if time.time() > deadline:
+            check(False, f"catalog servers exposed by the gateway (missing: {sorted(missing)})")
+        time.sleep(5)
+    check(True, "catalog servers exposed by the gateway after apply")
+
+    _, live = ui_call("GET", "live")
+    check(live.get("ok") and live["servers"].get("time", 0) > 0, "live tool count per server")
 
 
 if __name__ == "__main__":

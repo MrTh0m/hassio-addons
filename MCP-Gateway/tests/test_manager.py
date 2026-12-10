@@ -1,0 +1,253 @@
+"""Tests for the manager (web API, servers file, agentgateway supervision) and the probe.
+
+agentgateway itself is replaced by a small script; the end-to-end behaviour
+with the real binary is covered by smoke_test.py in CI.
+"""
+
+import importlib
+import json
+import socket
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import pytest
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / "gateway"))
+
+FAKE_SERVER = [sys.executable, str(HERE / "fake_mcp_server.py")]
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+@pytest.fixture
+def app(tmp_path, monkeypatch):
+    data, conf = tmp_path / "data", tmp_path / "config"
+    data.mkdir()
+    conf.mkdir()
+    fake_agw = tmp_path / "agentgateway"
+    fake_agw.write_text("#!/bin/sh\necho fake agentgateway started with \"$@\"\nexec sleep 300\n")
+    fake_agw.chmod(0o755)
+    (data / "options.json").write_text(json.dumps({"api_keys": [], "servers_file": "mcp_servers.json"}))
+    monkeypatch.setenv("MCPGW_DATA_DIR", str(data))
+    monkeypatch.setenv("MCPGW_CONFIG_DIR", str(conf))
+    monkeypatch.setenv("MCPGW_AGENTGATEWAY_BIN", str(fake_agw))
+    import manager
+    importlib.reload(manager)
+
+    servers_file = manager.ServersFile(manager.load_options())
+    gateway = manager.Gateway(servers_file)
+    gateway.start()
+    server = ThreadingHTTPServer(("127.0.0.1", free_port()), manager.make_handler(servers_file, gateway))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_address[1]}/"
+
+    def call(method, path, body=None):
+        data_bytes = json.dumps(body).encode() if body is not None else None
+        req = urllib.request.Request(base + path, data_bytes, {"Content-Type": "application/json"}, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=30) as res:
+                raw = res.read()
+                return res.status, (json.loads(raw) if path.startswith("api/") else raw.decode())
+        except urllib.error.HTTPError as err:
+            return err.code, json.loads(err.read() or b"{}")
+
+    call.gateway, call.data, call.conf, call.manager = gateway, data, conf, manager
+    yield call
+    server.shutdown()
+    gateway.stop()
+
+
+def test_first_start_is_idle_with_empty_file(app):
+    status, state = app("GET", "api/state")
+    assert status == 200
+    assert state["servers"] == {}
+    assert state["gateway"]["state"] == "idle"
+    assert json.loads((app.conf / "mcp_servers.json").read_text()) == {"mcpServers": {}}
+    assert (app.conf / "mcp_servers.example.json").exists()
+
+
+def test_index_page_is_served(app):
+    status, html = app("GET", "")
+    assert status == 200 and "<title>MCP Gateway</title>" in html
+
+
+def test_add_apply_edit_rename_delete(app):
+    entry = {"command": "uvx", "args": ["x"], "deniedTools": ["delete_*"]}
+    status, state = app("PUT", "api/servers/nas", {"entry": entry, "oldName": None})
+    assert status == 200 and state["servers"]["nas"] == entry
+    assert state["gateway"]["dirty"] is True
+
+    status, state = app("POST", "api/apply")
+    assert state["gateway"]["state"] == "running" and state["gateway"]["dirty"] is False
+    generated = json.loads((app.data / "agentgateway.yaml").read_text())
+    assert generated["mcp"]["targets"][0]["name"] == "nas"
+    assert state["auth"]["mode"] == "generated" and len(state["auth"]["key"]) >= 32
+
+    # Duplicate name refused, rename keeps the position.
+    app("PUT", "api/servers/ha", {"entry": {"url": "http://h/mcp"}, "oldName": None})
+    status, err = app("PUT", "api/servers/nas", {"entry": {"url": "http://x/mcp"}, "oldName": None})
+    assert status == 400 and "already exists" in err["error"]
+    status, state = app("PUT", "api/servers/synology", {"entry": entry, "oldName": "nas"})
+    assert list(state["servers"]) == ["synology", "ha"]
+
+    status, state = app("DELETE", "api/servers/ha")
+    assert list(state["servers"]) == ["synology"]
+    assert app("DELETE", "api/servers/ha")[0] == 404
+
+
+def test_invalid_entries_are_refused(app):
+    status, err = app("PUT", "api/servers/bad_name", {"entry": {"command": "x"}, "oldName": None})
+    assert status == 400 and "no '_'" in err["error"]
+    status, err = app("PUT", "api/servers/a", {"entry": {"url": "ftp://h"}, "oldName": None})
+    assert status == 400
+
+
+def test_raw_edit_is_validated(app):
+    status, err = app("PUT", "api/raw", {"text": "{not json"})
+    assert status == 400 and "invalid JSON" in err["error"]
+    status, err = app("PUT", "api/raw", {"text": json.dumps({"mcpServers": {"x_y": {"command": "a"}}})})
+    assert status == 400
+    text = json.dumps({"mcpServers": {"a": {"command": "a"}}}, indent=2)
+    status, state = app("PUT", "api/raw", {"text": text})
+    assert status == 200 and "a" in state["servers"]
+    assert app("GET", "api/raw")[1]["text"].strip() == text
+
+
+def test_broken_file_is_reported_not_fatal(app):
+    (app.conf / "mcp_servers.json").write_text("{oops")
+    status, state = app("GET", "api/state")
+    assert status == 200 and "not valid JSON" in state["fileError"]
+
+
+def test_regenerate_key(app):
+    app("PUT", "api/servers/a", {"entry": {"command": "a"}, "oldName": None})
+    _, state = app("POST", "api/apply")
+    old = state["auth"]["key"]
+    _, state = app("POST", "api/api-key/regenerate")
+    assert state["auth"]["key"] != old
+    assert (app.conf / "api_key.txt").read_text().strip() == state["auth"]["key"]
+    generated = json.loads((app.data / "agentgateway.yaml").read_text())
+    assert generated["mcp"]["policies"]["apiKey"]["keys"] == [{"key": state["auth"]["key"]}]
+
+
+def test_crashed_gateway_is_restarted(app, tmp_path):
+    crash = tmp_path / "crash.sh"
+    crash.write_text("#!/bin/sh\necho boom\nexit 7\n")
+    crash.chmod(0o755)
+    app.manager.AGW_BIN = str(crash)
+    app.manager.RESTART_BACKOFF = [0.2]
+    app("PUT", "api/servers/a", {"entry": {"command": "a"}, "oldName": None})
+    app("POST", "api/apply")
+    time.sleep(1.0)
+    assert app.gateway.crashes >= 2
+    assert any("code 7" in line for line in app.gateway.logs)
+
+
+def test_templates_are_valid(app):
+    _, templates = app("GET", "api/templates")
+    gc = app.manager.gc
+    for template in templates["templates"]:
+        values = {f["id"]: ("true" if f["type"] == "bool" else "http://h:1/x" if f["type"] == "url" else "value")
+                  for f in template["fields"]}
+
+        def fill(v):
+            if isinstance(v, str):
+                for k, val in values.items():
+                    v = v.replace("{{" + k + "}}", val)
+                assert "{{" not in v, f"{template['id']}: unknown placeholder in {v}"
+                return v
+            if isinstance(v, list):
+                return [fill(x) for x in v]
+            if isinstance(v, dict):
+                return {k: fill(x) for k, x in v.items()}
+            return v
+
+        gc.validate_entry(template["defaultName"], fill(template["entry"]))
+        assert template["description"]["fr"] and template["description"]["en"]
+
+
+def test_probe_endpoint_stdio(app):
+    entry = {"command": FAKE_SERVER[0], "args": FAKE_SERVER[1:]}
+    status, result = app("POST", "api/probe", {"name": "fake", "entry": entry})
+    assert status == 200 and result["ok"], result
+    assert [t["name"] for t in result["tools"]] == ["echo", "list_items", "delete_item"]
+    assert result["serverInfo"]["name"] == "fake"
+
+
+# --------------------------------------------------------------------------- probe
+
+
+def test_probe_stdio_failure_returns_stderr():
+    import mcp_probe
+    result = mcp_probe.probe({"command": FAKE_SERVER[0], "args": [*FAKE_SERVER[1:], "--crash"]}, timeout=10)
+    assert not result["ok"]
+    assert "exited" in result["error"]
+    assert "missing FAKE_TOKEN" in "\n".join(result["stderr"])
+
+
+def test_probe_missing_command():
+    import mcp_probe
+    result = mcp_probe.probe({"command": "definitely-not-a-command"}, timeout=5)
+    assert not result["ok"] and "cannot start" in result["error"]
+
+
+class FakeHttpMcp(BaseHTTPRequestHandler):
+    """Streamable HTTP server answering in SSE, requiring a bearer token."""
+
+    def log_message(self, *args):
+        pass
+
+    def do_POST(self):
+        if self.headers.get("Authorization") != "Bearer secret":
+            self.send_response(401)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        message = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if "id" not in message:
+            self.send_response(202)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        if message["method"] == "initialize":
+            result = {"serverInfo": {"name": "http-fake"}, "capabilities": {}, "protocolVersion": "2025-06-18"}
+        else:
+            result = {"tools": [{"name": "a"}, {"name": "b", "description": "B"}]}
+        body = f"event: message\ndata: {json.dumps({'jsonrpc': '2.0', 'id': message['id'], 'result': result})}\n\n".encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Mcp-Session-Id", "s1")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_DELETE(self):
+        self.send_response(204)
+        self.end_headers()
+
+
+def test_probe_http_with_sse_answers():
+    import mcp_probe
+    server = ThreadingHTTPServer(("127.0.0.1", 0), FakeHttpMcp)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{server.server_address[1]}/mcp"
+    try:
+        ok = mcp_probe.probe({"url": url, "headers": {"Authorization": "Bearer secret"}}, timeout=10)
+        assert ok["ok"], ok
+        assert [t["name"] for t in ok["tools"]] == ["a", "b"]
+        refused = mcp_probe.probe({"url": url}, timeout=10)
+        assert not refused["ok"] and "401" in refused["error"]
+    finally:
+        server.shutdown()
+    unreachable = mcp_probe.probe({"url": f"http://127.0.0.1:{free_port()}/mcp"}, timeout=5)
+    assert not unreachable["ok"] and "cannot reach" in unreachable["error"]

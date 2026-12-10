@@ -33,6 +33,8 @@ RUN apt-get update \
 COPY --from=agentgateway /app/agentgateway /usr/local/bin/agentgateway
 RUN agentgateway --version
 
+ENV MCPGW_VERSION="${BUILD_VERSION}"
+
 COPY gateway/ /opt/mcp-gateway/
 COPY run.sh /run.sh
 RUN chmod a+x /run.sh

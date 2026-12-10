@@ -11,10 +11,9 @@ export npm_config_cache=/data/cache/npm
 export npm_config_update_notifier=false
 mkdir -p /data/cache /config
 
-if ! python3 /opt/mcp-gateway/generate_config.py; then
-    echo "[MCP Gateway] Not started, fix the configuration above then restart the add-on." >&2
-    exit 1
-fi
+cd /data
 
+# The manager serves the web page (Ingress), owns mcp_servers.json and runs
+# agentgateway as a child process.
 echo "[MCP Gateway] Endpoint: http://<home-assistant-ip>:<port>/mcp (Streamable HTTP), /sse (SSE)"
-exec agentgateway -f /data/agentgateway.yaml
+exec python3 /opt/mcp-gateway/manager.py

@@ -24,18 +24,64 @@ MCP client ── HTTPS + API key ──► reverse proxy ──► MCP Gateway 
 
 ## Quick start
 
-1. Install and start the add-on once. It stops right away and creates
-   `mcp_servers.json` (with disabled examples) in its config folder:
-   `/addon_configs/<repository>_mcp_gateway/`. Open it with the File editor or
-   Studio Code Server add-on, or over Samba (`addon_configs` share).
-2. Describe your servers in that file (see below), then start the add-on again.
-3. Read the API key: it is printed in the log on first start and saved in
-   `api_key.txt` in the same folder. You can also set your own keys in the
-   add-on options.
-4. Point your MCP client at `http://<home-assistant>:8780/mcp` with the header
-   `Authorization: Bearer <key>`.
+1. Install and start the add-on, then open **MCP Gateway** in the sidebar
+   (or the **Open web UI** button of the add-on).
+2. Click **Add a server** and pick one in the catalog (Synology, Home
+   Assistant, Fetch, GitHub...), fill in its few fields, or paste a
+   configuration copied from a README.
+3. Click **Test** to check that the server starts and to see its tools, untick
+   the ones you do not want, then **Save** and **Apply**.
+4. Copy the endpoint and the `Authorization` header shown in the
+   **Connection** card into your MCP client.
+
+## The web page
+
+Everything is managed from the page in the sidebar. It is served through
+Home Assistant (Ingress): only users logged in to Home Assistant can open it,
+and it is not published on any port.
+
+- **Status**: running, idle (no enabled server) or error, with the reason.
+  Each server shows how many tools the running gateway exposes for it.
+- **Connection**: endpoint URL, API key (show, copy, create a new one) and the
+  exact header to send.
+- **Servers**: enable or disable with the switch, edit, delete. Changes are
+  saved at once but only become active when you click **Apply**, which
+  restarts the gateway in a few seconds. A banner reminds you of pending
+  changes.
+- **Add a server**:
+  - **Catalog**: ready-made servers. You only fill in addresses and
+    credentials; safe tool filters are set where it matters (for Synology,
+    deletions and admin changes are hidden).
+  - **Manual**: a form for a local command or a network URL.
+  - **Paste JSON**: a `{"mcpServers": {...}}` block as found in most READMEs.
+- **Edit a server**: command, arguments, environment variables, or URL,
+  transport and headers. Secrets are masked. **Test** connects to the server
+  exactly as the gateway will and lists its tools with their description:
+  untick the ones to hide.
+- **Log**: the last lines of the gateway log.
+- **Edit the file directly**: the raw `mcp_servers.json`, checked before it is
+  saved.
+
+### Catalog
+
+| Template | Kind | Notes |
+|---|---|---|
+| Synology NAS | local (`uvx mcp-server-synology`) | DSM 7. Use a dedicated DSM account. |
+| Home Assistant (built-in MCP server) | network | Needs the Model Context Protocol integration and a long-lived token. |
+| Home Assistant (ha-mcp) | network | The URL with its secret path given by ha-mcp. |
+| Fetch | local | Fetches web pages as Markdown. |
+| Time | local | Current time and time zones. |
+| Filesystem | local | One folder: `/share` (read-write) or `/media` (read-only) are mapped. |
+| Memory | local | Knowledge graph stored in the add-on data. |
+| GitHub | network | GitHub's hosted server, with a personal access token. |
+| Everything (test) | local | Sample tools, to check a client. |
 
 ## Servers file
+
+The page reads and writes `mcp_servers.json` in the add-on config folder
+(`/addon_configs/<repository>_mcp_gateway/`, reachable with Studio Code
+Server, File editor or the Samba `addon_configs` share). You can also edit it
+by hand: the page reloads it every time, then use **Apply**.
 
 The format is the `mcpServers` object used by Claude Desktop and most MCP
 server READMEs, so you can usually paste their examples as they are.
@@ -87,7 +133,8 @@ Notes:
 - **Local servers**: `npx` (Node.js 24), `uvx` (Python) and `git` are available
   in the add-on. Packages are cached in `/data`, so only the first start
   downloads them. The add-on cannot run servers that need Docker.
-- The file is read at startup: **restart the add-on** after a change.
+- After editing the file by hand, click **Apply** on the page (or restart the
+  add-on).
 
 ## Options
 
@@ -101,8 +148,9 @@ Notes:
 | `sse_keep_alive_seconds` | `30` | Keep-alive on long streams, so a reverse proxy keeps them open. `0` disables. |
 | `log_level` | `info` | `trace`, `debug`, `info`, `warn` or `error`. |
 
-To replace the generated key, delete `api_key.txt` **and** set new keys in
-`api_keys`, or remove the add-on data by reinstalling it.
+To replace the generated key, use **New key** in the Connection card of the
+web page. Keys set in `api_keys` are managed in the add-on options only, and
+are never shown on the page.
 
 ## Using it from Claude (claude.ai, desktop and mobile apps)
 
@@ -161,8 +209,10 @@ server {
 
 ## Troubleshooting
 
-- **The add-on stops at startup**: the log starts with `configuration error`
-  and says what to fix in the servers file or the options.
+- **Status "Error"**: the reason is shown on the page and in the log
+  (`configuration error ...`). Fix the server concerned, then **Apply**.
+- **Use Test first**: it starts the server alone and shows its own error
+  output, which is the quickest way to find a wrong password or URL.
 - **A server is missing from the tool list**: with `fail_open`, a server that
   fails to start or to answer is skipped. Its error is in the log. Set
   `log_level` to `debug` for details.
