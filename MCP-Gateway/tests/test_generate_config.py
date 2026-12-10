@@ -84,6 +84,7 @@ def test_tool_filters_generate_rules():
     "name,spec,message",
     [
         ("my_server", {"command": "x"}, "no '_'"),
+        ("DSM", {"command": "x"}, "lowercase"),
         ("a", {}, "either 'command'"),
         ("a", {"command": "x", "url": "http://h"}, "either 'command'"),
         ("a", {"url": "ftp://h"}, "http:// or https://"),

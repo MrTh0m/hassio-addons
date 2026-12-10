@@ -25,8 +25,10 @@ GATEWAY_PORT = 8780
 LOG_PREFIX = "[MCP Gateway]"
 
 # agentgateway prefixes each tool as "<server>_<tool>" and splits on the first
-# underscore to route a call back, so a server name must not contain "_".
-SERVER_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,62}$")
+# underscore to route a call back, so a server name must not contain "_". It
+# also requires a Gateway API SectionName: lowercase only, or it refuses to
+# start at all.
+SERVER_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 HEADER_NAME_RE = re.compile(r"^[A-Za-z0-9!#$%&'*+.^_`|~-]+$")
 REMOTE_TYPES = {
     "http": "mcp",
@@ -109,7 +111,7 @@ def _str_map(server: str, field: str, value: Any) -> dict[str, str]:
 def build_target(name: str, spec: Any) -> dict[str, Any]:
     if not SERVER_NAME_RE.match(name):
         raise ConfigError(
-            f"server name '{name}' is invalid: use letters, digits and '-' only "
+            f"server name '{name}' is invalid: use lowercase letters, digits and '-' only "
             "(no '_', it separates the server name from the tool name)"
         )
     if not isinstance(spec, dict):

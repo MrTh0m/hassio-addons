@@ -119,7 +119,7 @@ const I18N = {
     logs: "Log", refresh: "Refresh", rawEdit: "Edit the file directly", fileErr: "The servers file cannot be read:",
     catalog: "Catalog", manual: "Manual", paste: "Paste JSON",
     back: "Back", cancel: "Cancel", save: "Save", test: "Test", testing: "Testing… the first start of a local server can take a minute while it downloads.",
-    name: "Name", nameHelp: "Letters, digits and \"-\". It prefixes the tools: name_tool.",
+    name: "Name", nameHelp: "Lowercase letters, digits and \"-\". It prefixes the tools: name_tool.",
     kind: "Kind", kLocal: "Local (command)", kRemote: "Network (URL)",
     command: "Command", args: "Arguments", argsHelp: "One per line.", env: "Environment variables", headers: "Headers",
     addRow: "Add", key: "Name", value: "Value", url: "URL", transport: "Transport", insecure: "Accept a self-signed certificate",
@@ -148,7 +148,7 @@ const I18N = {
     logs: "Journal", refresh: "Actualiser", rawEdit: "Éditer le fichier directement", fileErr: "Le fichier des serveurs est illisible :",
     catalog: "Catalogue", manual: "Manuel", paste: "Coller du JSON",
     back: "Retour", cancel: "Annuler", save: "Enregistrer", test: "Tester", testing: "Test en cours… le premier lancement d'un serveur local peut prendre une minute, le temps de le télécharger.",
-    name: "Nom", nameHelp: "Lettres, chiffres et « - ». Il préfixe les outils : nom_outil.",
+    name: "Nom", nameHelp: "Lettres minuscules, chiffres et « - ». Il préfixe les outils : nom_outil.",
     kind: "Type", kLocal: "Local (commande)", kRemote: "Réseau (URL)",
     command: "Commande", args: "Arguments", argsHelp: "Un par ligne.", env: "Variables d'environnement", headers: "En-têtes",
     addRow: "Ajouter", key: "Nom", value: "Valeur", url: "URL", transport: "Transport", insecure: "Accepter un certificat auto-signé",
@@ -172,7 +172,7 @@ const T = (k, vars = {}) => {
 };
 const L = (obj) => (obj && typeof obj === "object") ? (obj[LANG] ?? obj.en ?? "") : (obj ?? "");
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9-]{0,62}$/;
+const NAME_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const SECRET_RE = /(pass|secret|token|key|auth)/i;
 
 let S = null;          // state from the API
@@ -386,7 +386,7 @@ async function openAdd(tab = "catalog") {
 }
 
 function uniqueName(base) {
-  let name = (base || "server").replace(/_/g, "-").replace(/[^A-Za-z0-9-]/g, "").replace(/^-+/, "") || "server";
+  let name = (base || "server").toLowerCase().replace(/_/g, "-").replace(/[^a-z0-9-]/g, "").replace(/^-+/, "") || "server";
   let n = name, i = 2;
   while (S.servers[n]) n = `${name}-${i++}`;
   return n;
@@ -534,6 +534,7 @@ function openEditor(oldName, entry, suggested) {
     `<button id="e_test">${T("test")}</button><span style="flex:1"></span><button id="e_cancel">${T("cancel")}</button><button class="primary" id="e_save">${T("save")}</button>`);
   const $ = (id) => dlg.querySelector("#" + id);
   $("e_type").value = entry.type === "sse" ? "sse" : "http";
+  $("e_name").oninput = () => { const el = $("e_name"); const v = el.value.toLowerCase().replace(/_/g, "-"); if (v !== el.value) el.value = v; };
   bindKv(dlg);
 
   const syncKind = () => {

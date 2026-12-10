@@ -72,6 +72,21 @@ def app(tmp_path, monkeypatch):
     gateway.hub.stop()
 
 
+def test_capital_names_are_migrated(tmp_path, monkeypatch):
+    data, conf = tmp_path / "data", tmp_path / "config"
+    data.mkdir()
+    conf.mkdir()
+    (conf / "mcp_servers.json").write_text(json.dumps({"mcpServers": {
+        "time": {"command": "a"}, "DSM": {"url": "http://h/mcp"}, "Ha": {"command": "b"}, "ha": {"command": "c"}}}))
+    monkeypatch.setenv("MCPGW_DATA_DIR", str(data))
+    monkeypatch.setenv("MCPGW_CONFIG_DIR", str(conf))
+    import manager
+    importlib.reload(manager)
+    servers = manager.ServersFile({}).load()
+    # Order kept; "Ha" stays as is because "ha" already exists (reported as an error later).
+    assert list(servers) == ["time", "dsm", "Ha", "ha"]
+
+
 def test_first_start_is_idle_with_empty_file(app):
     status, state = app("GET", "api/state")
     assert status == 200
