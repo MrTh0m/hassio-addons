@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.1
+
+- The MCP port answers even when no server is enabled or the configuration is
+  wrong: HTTP 503 with a message saying what to do, instead of a closed port
+  that looks like a network problem.
+- The generated API key is no longer written in full in the log, only its last
+  4 characters. The whole key stays on the add-on page and in `api_key.txt`.
+
 ## 0.2.0
 
 - Management page in the Home Assistant sidebar (Ingress), in English and

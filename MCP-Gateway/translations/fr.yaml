@@ -4,14 +4,14 @@ configuration:
     description: >-
       Fichier JSON listant les serveurs MCP, dans le dossier de configuration
       de l'add-on (addon_configs). Même format "mcpServers" que Claude
-      Desktop. Créé avec des exemples désactivés au premier démarrage.
+      Desktop. Se gère normalement depuis la page de l'add-on.
   api_keys:
     name: Clés d'API
     description: >-
       Clés acceptées sous la forme "Authorization: Bearer <clé>" (16
       caractères minimum). Laisser vide pour utiliser une clé générée,
-      enregistrée dans api_key.txt du dossier de configuration de l'add-on
-      et affichée dans le journal au premier démarrage.
+      affichée sur la page de l'add-on et enregistrée dans api_key.txt du
+      dossier de configuration de l'add-on.
   allow_unauthenticated:
     name: Autoriser l'accès sans authentification
     description: >-

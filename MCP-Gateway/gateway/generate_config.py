@@ -286,12 +286,14 @@ def resolve_api_keys(options: dict[str, Any], data_dir: Path, config_dir: Path) 
     key_file = data_dir / "api_key"
     if key_file.exists():
         key = key_file.read_text(encoding="utf-8").strip()
-        log(f"using the generated API key (ends with ...{key[-4:]}), see api_key.txt")
+        log(f"using the generated API key (ends with ...{key[-4:]}): see the add-on page or api_key.txt")
     else:
         key = secrets.token_urlsafe(32)
         key_file.write_text(key + "\n", encoding="utf-8")
         os.chmod(key_file, 0o600)
-        log(f"generated API key: {key}")
+        # Never the whole key in the log: it is shown on the add-on page
+        # (behind the Home Assistant login) and saved in api_key.txt.
+        log(f"generated a new API key (ends with ...{key[-4:]}): see the add-on page or api_key.txt")
     shown = config_dir / "api_key.txt"
     shown.write_text(key + "\n", encoding="utf-8")
     os.chmod(shown, 0o600)

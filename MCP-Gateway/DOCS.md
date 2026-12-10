@@ -218,5 +218,7 @@ server {
   `log_level` to `debug` for details.
 - **A local server is slow on first start**: `npx`/`uvx` are downloading it.
   Later starts use the cache.
+- **The client gets 503**: the gateway is not serving yet. The message says
+  why, usually that no server is enabled: add one on the page and **Apply**.
 - **The client gets 401**: the `Authorization` header is missing, or it does
   not start with `Bearer ` followed by one of the keys.
