@@ -69,6 +69,26 @@ class ServersFile:
         self.lock = threading.RLock()
         self.name = gc.servers_file_name(options)
         self.path = gc.ensure_files(CONFIG_DIR, self.name)
+        self._lowercase_names()
+
+    def _lowercase_names(self) -> None:
+        """Rename servers saved with capitals by older versions ("DSM" -> "dsm").
+
+        agentgateway refuses them and would not start at all.
+        """
+        try:
+            servers = gc.load_servers(self.path)
+        except gc.ConfigError:
+            return
+        renamed = {}
+        for name in servers:
+            lower = name.lower()
+            if lower != name and lower not in servers and lower not in renamed.values():
+                renamed[name] = lower
+        if renamed:
+            self.save({renamed.get(k, k): v for k, v in servers.items()})
+            for old, new in renamed.items():
+                log(f"server '{old}' renamed to '{new}' (names must be lowercase)")
 
     def raw(self) -> str:
         return self.path.read_text(encoding="utf-8")

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.3
+
+- Server names must be lowercase: agentgateway refuses capitals and did not
+  start at all, taking every server down. The page now lowercases names as you
+  type, the validation refuses capitals, and names saved with capitals by
+  earlier versions are renamed automatically at startup ("DSM" becomes "dsm").
+
 ## 0.2.2
 
 - Local servers (npx, uvx...) now run once and are shared by every client,

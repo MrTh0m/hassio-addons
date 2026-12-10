@@ -126,7 +126,7 @@ server READMEs, so you can usually paste their examples as they are.
 
 Notes:
 
-- **Server names** use letters, digits and `-` only. `_` is reserved: it joins
+- **Server names** use lowercase letters, digits and `-` only. `_` is reserved: it joins
   the server name and the tool name.
 - **Tool filters** use the tool names of the server itself, without prefix.
   Hidden tools are also refused if a client calls them anyway. Use them: a
