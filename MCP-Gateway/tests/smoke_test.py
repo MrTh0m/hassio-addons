@@ -197,6 +197,17 @@ def web_api_checks():
         time.sleep(5)
     check(True, "catalog servers exposed by the gateway after apply")
 
+    # Local servers run once and are shared: a brand new session must not
+    # wait for npx/uvx to start them again.
+    durations = []
+    for _ in range(3):
+        started = time.time()
+        status, session, _ = initialize()
+        post({"jsonrpc": "2.0", "method": "notifications/initialized"}, session=session)
+        post({"jsonrpc": "2.0", "id": 7, "method": "tools/list"}, session=session)
+        durations.append(time.time() - started)
+    check(max(durations) < 3, "new sessions are fast: " + ", ".join(f"{d:.2f}s" for d in durations))
+
     _, live = ui_call("GET", "live")
     check(live.get("ok") and live["servers"].get("time", 0) > 0, "live tool count per server")
 

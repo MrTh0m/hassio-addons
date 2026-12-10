@@ -127,6 +127,8 @@ def build_target(name: str, spec: Any) -> dict[str, Any]:
         for field in ("headers", "insecureTls"):
             if field in spec:
                 raise ConfigError(f"server '{name}': '{field}' only applies to remote servers")
+        if "isolated" in spec and not isinstance(spec["isolated"], bool):
+            raise ConfigError(f"server '{name}': 'isolated' must be true or false")
         stdio: dict[str, Any] = {"cmd": command}
         args = _str_list(name, "args", spec.get("args"))
         env = _str_map(name, "env", spec.get("env"))
@@ -213,14 +215,24 @@ def load_servers(path: Path) -> dict[str, Any]:
     return servers
 
 
-def build_config(options: dict[str, Any], servers: dict[str, Any], api_keys: list[str]) -> dict[str, Any]:
+def build_config(
+    options: dict[str, Any],
+    servers: dict[str, Any],
+    api_keys: list[str],
+    local_urls: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """local_urls: local servers already running behind a shared bridge
+    (stdio_hub), reached over HTTP instead of being started per session."""
     targets = []
     rules = []
     filtered = False
     for name, spec in servers.items():
         if isinstance(spec, dict) and spec.get("disabled") is True:
             continue
-        targets.append(build_target(name, spec))
+        target = build_target(name, spec)
+        if local_urls and name in local_urls:
+            target = {"name": name, "mcp": {"host": local_urls[name]}}
+        targets.append(target)
         rule = build_rule(name, spec)
         filtered = filtered or rule is not None
         rules.append(rule or f"mcp.tool.target == {cel_string(name)}")

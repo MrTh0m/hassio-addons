@@ -12,19 +12,53 @@
       },
       "defaultName": "synology",
       "fields": [
-        {"id": "url", "type": "url", "required": true, "placeholder": "https://192.168.1.10:5001",
-         "label": {"en": "DSM address", "fr": "Adresse de DSM"}},
-        {"id": "username", "type": "text", "required": true,
-         "label": {"en": "DSM user", "fr": "Utilisateur DSM"},
-         "help": {"en": "Prefer a dedicated account with only the rights it needs.", "fr": "Préférez un compte dédié avec seulement les droits nécessaires."}},
-        {"id": "password", "type": "password", "required": true,
-         "label": {"en": "Password", "fr": "Mot de passe"}},
-        {"id": "verify_ssl", "type": "bool", "default": false,
-         "label": {"en": "Check the NAS certificate", "fr": "Vérifier le certificat du NAS"}}
+        {
+          "id": "url",
+          "type": "url",
+          "required": true,
+          "placeholder": "https://192.168.1.10:5001",
+          "label": {
+            "en": "DSM address",
+            "fr": "Adresse de DSM"
+          }
+        },
+        {
+          "id": "username",
+          "type": "text",
+          "required": true,
+          "label": {
+            "en": "DSM user",
+            "fr": "Utilisateur DSM"
+          },
+          "help": {
+            "en": "Prefer a dedicated account with only the rights it needs.",
+            "fr": "Préférez un compte dédié avec seulement les droits nécessaires."
+          }
+        },
+        {
+          "id": "password",
+          "type": "password",
+          "required": true,
+          "label": {
+            "en": "Password",
+            "fr": "Mot de passe"
+          }
+        },
+        {
+          "id": "verify_ssl",
+          "type": "bool",
+          "default": false,
+          "label": {
+            "en": "Check the NAS certificate",
+            "fr": "Vérifier le certificat du NAS"
+          }
+        }
       ],
       "entry": {
         "command": "uvx",
-        "args": ["mcp-server-synology"],
+        "args": [
+          "mcp-server-synology"
+        ],
         "env": {
           "SYNOLOGY_URL": "{{url}}",
           "SYNOLOGY_USERNAME": "{{username}}",
@@ -34,10 +68,14 @@
           "MCP_AUDIT_LOG": "/data/synology-audit.jsonl"
         },
         "deniedTools": [
-          "*delete*", "*prune*",
-          "synology_lun_create", "synology_target_*",
-          "synology_nfs_enable", "synology_nfs_set_permission",
-          "synology_reverse_proxy_create", "synology_reverse_proxy_update"
+          "*delete*",
+          "*prune*",
+          "synology_lun_create",
+          "synology_target_*",
+          "synology_nfs_enable",
+          "synology_nfs_set_permission",
+          "synology_reverse_proxy_create",
+          "synology_reverse_proxy_update"
         ]
       }
     },
@@ -52,17 +90,40 @@
       },
       "defaultName": "homeassistant",
       "fields": [
-        {"id": "url", "type": "url", "required": true, "default": "http://homeassistant:8123/api/mcp",
-         "label": {"en": "Endpoint", "fr": "Endpoint"},
-         "help": {"en": "Keep the default for the Home Assistant running this add-on.", "fr": "Gardez la valeur par défaut pour le Home Assistant qui fait tourner cet add-on."}},
-        {"id": "token", "type": "password", "required": true,
-         "label": {"en": "Long-lived access token", "fr": "Jeton d'accès longue durée"},
-         "help": {"en": "Profile > Security > Long-lived access tokens.", "fr": "Profil > Sécurité > Jetons d'accès longue durée."}}
+        {
+          "id": "url",
+          "type": "url",
+          "required": true,
+          "default": "http://homeassistant:8123/api/mcp",
+          "label": {
+            "en": "Endpoint",
+            "fr": "Endpoint"
+          },
+          "help": {
+            "en": "Keep the default for the Home Assistant running this add-on.",
+            "fr": "Gardez la valeur par défaut pour le Home Assistant qui fait tourner cet add-on."
+          }
+        },
+        {
+          "id": "token",
+          "type": "password",
+          "required": true,
+          "label": {
+            "en": "Long-lived access token",
+            "fr": "Jeton d'accès longue durée"
+          },
+          "help": {
+            "en": "Profile > Security > Long-lived access tokens.",
+            "fr": "Profil > Sécurité > Jetons d'accès longue durée."
+          }
+        }
       ],
       "entry": {
         "url": "{{url}}",
         "type": "http",
-        "headers": {"Authorization": "Bearer {{token}}"}
+        "headers": {
+          "Authorization": "Bearer {{token}}"
+        }
       }
     },
     {
@@ -74,11 +135,22 @@
         "en": "The community ha-mcp server (automations, dashboards, history, logs...), reached over the network. Use the URL with its secret path given by ha-mcp.",
         "fr": "Le serveur communautaire ha-mcp (automatisations, tableaux de bord, historique, journaux...), joint par le réseau. Utilisez l'URL avec son chemin secret donnée par ha-mcp."
       },
-      "defaultName": "ha",
+      "defaultName": "maison",
       "fields": [
-        {"id": "url", "type": "url", "required": true, "placeholder": "http://192.168.1.20:9583/private_xxxxxxxx",
-         "label": {"en": "ha-mcp URL", "fr": "URL de ha-mcp"},
-         "help": {"en": "Shown in the ha-mcp app log, or on the Configure screen of the ha-mcp integration.", "fr": "Affichée dans le journal de l'app ha-mcp, ou dans l'écran Configurer de l'intégration ha-mcp."}}
+        {
+          "id": "url",
+          "type": "url",
+          "required": true,
+          "placeholder": "http://192.168.1.20:9584/private_xxxxxxxx",
+          "label": {
+            "en": "ha-mcp URL",
+            "fr": "URL de ha-mcp"
+          },
+          "help": {
+            "en": "The direct URL with its secret path. Integration: Configure screen of HA-MCP, with Network access set to Local network (port 9584). App: shown in the app log (port 9583). Add /readonly at the end for a read-only connection.",
+            "fr": "L'URL directe avec son chemin secret. Intégration : écran Configurer de HA-MCP, avec Network access sur Local network (port 9584). App : affichée dans le journal de l'app (port 9583). Ajoutez /readonly à la fin pour une connexion en lecture seule."
+          }
+        }
       ],
       "entry": {
         "url": "{{url}}",
@@ -98,7 +170,9 @@
       "fields": [],
       "entry": {
         "command": "uvx",
-        "args": ["mcp-server-fetch"]
+        "args": [
+          "mcp-server-fetch"
+        ]
       }
     },
     {
@@ -112,12 +186,24 @@
       },
       "defaultName": "time",
       "fields": [
-        {"id": "timezone", "type": "text", "required": true, "default": "Europe/Paris",
-         "label": {"en": "Local time zone", "fr": "Fuseau horaire local"}}
+        {
+          "id": "timezone",
+          "type": "text",
+          "required": true,
+          "default": "Europe/Paris",
+          "label": {
+            "en": "Local time zone",
+            "fr": "Fuseau horaire local"
+          }
+        }
       ],
       "entry": {
         "command": "uvx",
-        "args": ["mcp-server-time", "--local-timezone", "{{timezone}}"]
+        "args": [
+          "mcp-server-time",
+          "--local-timezone",
+          "{{timezone}}"
+        ]
       }
     },
     {
@@ -131,12 +217,24 @@
       },
       "defaultName": "files",
       "fields": [
-        {"id": "path", "type": "text", "required": true, "default": "/share",
-         "label": {"en": "Allowed folder", "fr": "Dossier autorisé"}}
+        {
+          "id": "path",
+          "type": "text",
+          "required": true,
+          "default": "/share",
+          "label": {
+            "en": "Allowed folder",
+            "fr": "Dossier autorisé"
+          }
+        }
       ],
       "entry": {
         "command": "npx",
-        "args": ["-y", "@modelcontextprotocol/server-filesystem", "{{path}}"]
+        "args": [
+          "-y",
+          "@modelcontextprotocol/server-filesystem",
+          "{{path}}"
+        ]
       }
     },
     {
@@ -152,8 +250,13 @@
       "fields": [],
       "entry": {
         "command": "npx",
-        "args": ["-y", "@modelcontextprotocol/server-memory"],
-        "env": {"MEMORY_FILE_PATH": "/data/memory.jsonl"}
+        "args": [
+          "-y",
+          "@modelcontextprotocol/server-memory"
+        ],
+        "env": {
+          "MEMORY_FILE_PATH": "/data/memory.jsonl"
+        }
       }
     },
     {
@@ -167,14 +270,26 @@
       },
       "defaultName": "github",
       "fields": [
-        {"id": "token", "type": "password", "required": true,
-         "label": {"en": "Personal access token", "fr": "Jeton d'accès personnel"},
-         "help": {"en": "GitHub > Settings > Developer settings > Personal access tokens. Give it only the scopes you need.", "fr": "GitHub > Settings > Developer settings > Personal access tokens. Ne lui donnez que les droits nécessaires."}}
+        {
+          "id": "token",
+          "type": "password",
+          "required": true,
+          "label": {
+            "en": "Personal access token",
+            "fr": "Jeton d'accès personnel"
+          },
+          "help": {
+            "en": "GitHub > Settings > Developer settings > Personal access tokens. Give it only the scopes you need.",
+            "fr": "GitHub > Settings > Developer settings > Personal access tokens. Ne lui donnez que les droits nécessaires."
+          }
+        }
       ],
       "entry": {
         "url": "https://api.githubcopilot.com/mcp/",
         "type": "http",
-        "headers": {"Authorization": "Bearer {{token}}"}
+        "headers": {
+          "Authorization": "Bearer {{token}}"
+        }
       }
     },
     {
@@ -190,7 +305,10 @@
       "fields": [],
       "entry": {
         "command": "npx",
-        "args": ["-y", "@modelcontextprotocol/server-everything"]
+        "args": [
+          "-y",
+          "@modelcontextprotocol/server-everything"
+        ]
       }
     }
   ]
