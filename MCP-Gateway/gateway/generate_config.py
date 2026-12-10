@@ -1,0 +1,313 @@
+#!/usr/bin/env python3
+"""Build the agentgateway configuration from the add-on options.
+
+Inputs:
+  * /data/options.json          add-on options written by the Supervisor
+  * /config/<servers_file>      MCP servers, in the usual {"mcpServers": {...}} format
+Outputs:
+  * /data/agentgateway.yaml     agentgateway configuration (JSON is valid YAML)
+  * /data/api_key, /config/api_key.txt   generated API key, when none is configured
+
+Standard library only, so the image needs no extra Python package.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import secrets
+import sys
+from pathlib import Path
+from typing import Any
+
+GATEWAY_PORT = 8780
+LOG_PREFIX = "[MCP Gateway]"
+
+# agentgateway prefixes each tool as "<server>_<tool>" and splits on the first
+# underscore to route a call back, so a server name must not contain "_".
+SERVER_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,62}$")
+HEADER_NAME_RE = re.compile(r"^[A-Za-z0-9!#$%&'*+.^_`|~-]+$")
+REMOTE_TYPES = {
+    "http": "mcp",
+    "streamable-http": "mcp",
+    "streamablehttp": "mcp",
+    "streamable_http": "mcp",
+    "sse": "sse",
+}
+PREFIX_MODES = {"always": "always", "conditional": "conditional"}
+FAILURE_MODES = {"fail_open": "failOpen", "fail_closed": "failClosed"}
+LOG_LEVELS = {"trace", "debug", "info", "warn", "error"}
+
+SERVERS_TEMPLATE = {
+    "mcpServers": {
+        "everything": {
+            "disabled": True,
+            "command": "npx",
+            "args": ["-y", "@modelcontextprotocol/server-everything"],
+        },
+        "remote-example": {
+            "disabled": True,
+            "url": "http://192.168.1.10:8765/mcp",
+            "headers": {"Authorization": "Bearer change-me"},
+            "deniedTools": ["delete_*"],
+        },
+    }
+}
+
+
+class ConfigError(Exception):
+    """Invalid user configuration, reported without a traceback."""
+
+
+def log(message: str) -> None:
+    print(f"{LOG_PREFIX} {message}", file=sys.stderr, flush=True)
+
+
+def glob_to_regex(patterns: list[str]) -> str:
+    """Turn tool name globs (*, ?) into one anchored RE2 alternation."""
+    parts = []
+    for pattern in patterns:
+        out = []
+        for char in pattern:
+            if char == "*":
+                out.append(".*")
+            elif char == "?":
+                out.append(".")
+            else:
+                out.append(re.escape(char))
+        parts.append("".join(out))
+    return "^(" + "|".join(parts) + ")$"
+
+
+def cel_string(value: str) -> str:
+    """Quote a value as a CEL string literal (JSON escaping is valid CEL)."""
+    return json.dumps(value)
+
+
+def _str_list(server: str, field: str, value: Any) -> list[str]:
+    if value is None:
+        return []
+    if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+        raise ConfigError(f"server '{server}': '{field}' must be a list of strings")
+    return value
+
+
+def _str_map(server: str, field: str, value: Any) -> dict[str, str]:
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise ConfigError(f"server '{server}': '{field}' must be an object")
+    out = {}
+    for key, val in value.items():
+        if not isinstance(val, (str, int, float, bool)):
+            raise ConfigError(f"server '{server}': '{field}.{key}' must be a string")
+        out[str(key)] = str(val).lower() if isinstance(val, bool) else str(val)
+    return out
+
+
+def build_target(name: str, spec: Any) -> dict[str, Any]:
+    if not SERVER_NAME_RE.match(name):
+        raise ConfigError(
+            f"server name '{name}' is invalid: use letters, digits and '-' only "
+            "(no '_', it separates the server name from the tool name)"
+        )
+    if not isinstance(spec, dict):
+        raise ConfigError(f"server '{name}': definition must be an object")
+
+    has_command = "command" in spec
+    has_url = "url" in spec
+    if has_command == has_url:
+        raise ConfigError(f"server '{name}': set either 'command' (local) or 'url' (remote)")
+
+    if has_command:
+        command = spec["command"]
+        if not isinstance(command, str) or not command.strip():
+            raise ConfigError(f"server '{name}': 'command' must be a non-empty string")
+        for field in ("headers", "insecureTls"):
+            if field in spec:
+                raise ConfigError(f"server '{name}': '{field}' only applies to remote servers")
+        stdio: dict[str, Any] = {"cmd": command}
+        args = _str_list(name, "args", spec.get("args"))
+        env = _str_map(name, "env", spec.get("env"))
+        if args:
+            stdio["args"] = args
+        if env:
+            stdio["env"] = env
+        return {"name": name, "stdio": stdio}
+
+    url = spec["url"]
+    if not isinstance(url, str) or not re.match(r"^https?://", url):
+        raise ConfigError(f"server '{name}': 'url' must start with http:// or https://")
+    kind = REMOTE_TYPES.get(str(spec.get("type", "http")).lower())
+    if kind is None:
+        raise ConfigError(
+            f"server '{name}': unknown type '{spec.get('type')}' (use 'http' or 'sse')"
+        )
+    if "env" in spec or "args" in spec:
+        raise ConfigError(f"server '{name}': 'args' and 'env' only apply to local servers")
+
+    target: dict[str, Any] = {"name": name, kind: {"host": url}}
+    policies: dict[str, Any] = {}
+    headers = _str_map(name, "headers", spec.get("headers"))
+    for header in headers:
+        if not HEADER_NAME_RE.match(header):
+            raise ConfigError(f"server '{name}': invalid header name '{header}'")
+    if headers:
+        policies["requestHeaderModifier"] = {"set": headers}
+    if spec.get("insecureTls") is True:
+        policies["backendTLS"] = {"insecure": True}
+    if policies:
+        target["policies"] = policies
+    return target
+
+
+def build_rule(name: str, spec: dict[str, Any]) -> str | None:
+    """CEL rule allowing this server's tools, or None when it has no filter."""
+    allowed = _str_list(name, "allowedTools", spec.get("allowedTools"))
+    denied = _str_list(name, "deniedTools", spec.get("deniedTools"))
+    if "allowedTools" in spec and not allowed:
+        raise ConfigError(f"server '{name}': 'allowedTools' is empty, remove it or list tools")
+    rule = f"mcp.tool.target == {cel_string(name)}"
+    if allowed:
+        rule += f" && mcp.tool.name.matches({cel_string(glob_to_regex(allowed))})"
+    if denied:
+        rule += f" && !mcp.tool.name.matches({cel_string(glob_to_regex(denied))})"
+    return rule if (allowed or denied) else None
+
+
+def load_servers(path: Path) -> dict[str, Any]:
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as err:
+        raise ConfigError(f"{path} is not valid JSON: {err}") from err
+    if not isinstance(document, dict):
+        raise ConfigError(f"{path} must contain a JSON object")
+    servers = document.get("mcpServers", document.get("servers"))
+    if not isinstance(servers, dict):
+        raise ConfigError(f'{path} must contain an object named "mcpServers"')
+    return servers
+
+
+def build_config(options: dict[str, Any], servers: dict[str, Any], api_keys: list[str]) -> dict[str, Any]:
+    targets = []
+    rules = []
+    filtered = False
+    for name, spec in servers.items():
+        if isinstance(spec, dict) and spec.get("disabled") is True:
+            continue
+        targets.append(build_target(name, spec))
+        rule = build_rule(name, spec)
+        filtered = filtered or rule is not None
+        rules.append(rule or f"mcp.tool.target == {cel_string(name)}")
+    if not targets:
+        raise ConfigError("no enabled MCP server, add at least one in the servers file")
+
+    level = str(options.get("log_level", "info")).lower()
+    if level not in LOG_LEVELS:
+        raise ConfigError(f"log_level '{level}' is invalid")
+
+    policies: dict[str, Any] = {
+        # Browser based MCP clients (MCP Inspector) need CORS. Requests still
+        # need the API key, so allowing any origin exposes nothing more.
+        "cors": {
+            "allowOrigins": ["*"],
+            "allowHeaders": ["*"],
+            "exposeHeaders": ["Mcp-Session-Id"],
+        },
+    }
+    if api_keys:
+        # "optional" is agentgateway's default and lets anonymous requests
+        # through: strict is mandatory here.
+        policies["apiKey"] = {"mode": "strict", "keys": [{"key": k} for k in api_keys]}
+    if filtered:
+        # With rules, everything not matched is denied: keep prompts and
+        # resources reachable, the filters only target tools.
+        policies["mcpAuthorization"] = {"rules": ["!has(mcp.tool)", *rules]}
+
+    mcp: dict[str, Any] = {
+        "targets": targets,
+        "prefixMode": PREFIX_MODES.get(options.get("prefix_mode", "always"), "always"),
+        "failureMode": FAILURE_MODES.get(options.get("failure_mode", "fail_open"), "failOpen"),
+        "policies": policies,
+    }
+    keep_alive = options.get("sse_keep_alive_seconds", 30)
+    if isinstance(keep_alive, int) and keep_alive > 0:
+        mcp["sseKeepAlive"] = f"{keep_alive}s"
+
+    return {
+        "config": {
+            "logging": {"level": level},
+            # Admin UI and stats stay inside the container.
+            "adminAddr": "127.0.0.1:15000",
+            "statsAddr": "127.0.0.1:15020",
+            "readinessAddr": "127.0.0.1:15021",
+        },
+        "gateways": {"default": {"port": GATEWAY_PORT}},
+        "mcp": mcp,
+    }
+
+
+def resolve_api_keys(options: dict[str, Any], data_dir: Path, config_dir: Path) -> list[str]:
+    if options.get("allow_unauthenticated") is True:
+        log("WARNING: authentication is disabled, anyone who reaches the port can use every tool")
+        return []
+    configured = [k for k in (options.get("api_keys") or []) if isinstance(k, str) and k.strip()]
+    for key in configured:
+        if len(key) < 16:
+            raise ConfigError("each API key must be at least 16 characters long")
+    if configured:
+        return [k.strip() for k in configured]
+
+    key_file = data_dir / "api_key"
+    if key_file.exists():
+        key = key_file.read_text(encoding="utf-8").strip()
+        log(f"using the generated API key (ends with ...{key[-4:]}), see api_key.txt")
+    else:
+        key = secrets.token_urlsafe(32)
+        key_file.write_text(key + "\n", encoding="utf-8")
+        os.chmod(key_file, 0o600)
+        log(f"generated API key: {key}")
+    shown = config_dir / "api_key.txt"
+    shown.write_text(key + "\n", encoding="utf-8")
+    os.chmod(shown, 0o600)
+    return [key]
+
+
+def main() -> int:
+    data_dir = Path(os.environ.get("MCPGW_DATA_DIR", "/data"))
+    config_dir = Path(os.environ.get("MCPGW_CONFIG_DIR", "/config"))
+    output = Path(os.environ.get("MCPGW_OUTPUT", data_dir / "agentgateway.yaml"))
+    try:
+        options_file = data_dir / "options.json"
+        options = json.loads(options_file.read_text(encoding="utf-8")) if options_file.exists() else {}
+
+        servers_name = options.get("servers_file") or "mcp_servers.json"
+        if "/" in servers_name or servers_name.startswith("."):
+            raise ConfigError("servers_file must be a plain file name inside the add-on config folder")
+        servers_path = config_dir / servers_name
+        example = config_dir / "mcp_servers.example.json"
+        example.write_text(json.dumps(SERVERS_TEMPLATE, indent=2) + "\n", encoding="utf-8")
+        if not servers_path.exists():
+            servers_path.write_text(json.dumps(SERVERS_TEMPLATE, indent=2) + "\n", encoding="utf-8")
+            raise ConfigError(
+                f"{servers_name} was missing and has been created with disabled examples: "
+                "edit it in the add-on config folder (addon_configs), then restart"
+            )
+
+        servers = load_servers(servers_path)
+        api_keys = resolve_api_keys(options, data_dir, config_dir)
+        config = build_config(options, servers, api_keys)
+    except ConfigError as err:
+        log(f"configuration error: {err}")
+        return 2
+
+    output.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
+    os.chmod(output, 0o600)
+    names = ", ".join(t["name"] for t in config["mcp"]["targets"])
+    log(f"{len(config['mcp']['targets'])} MCP server(s): {names}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

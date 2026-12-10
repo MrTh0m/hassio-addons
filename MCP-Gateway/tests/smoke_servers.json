@@ -1,0 +1,17 @@
+{
+  "mcpServers": {
+    "full": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-everything@2.4.1"]
+    },
+    "filtered": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-everything@2.4.1"],
+      "allowedTools": ["echo"]
+    },
+    "off": {
+      "disabled": true,
+      "url": "http://127.0.0.1:1/mcp"
+    }
+  }
+}

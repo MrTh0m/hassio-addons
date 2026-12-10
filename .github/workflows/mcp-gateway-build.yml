@@ -1,0 +1,146 @@
+name: Build & publish MCP-Gateway
+
+# Teste puis construit l'image multi-arch (amd64 + aarch64) de l'add-on
+# MCP-Gateway et la publie sur GHCR (uniquement depuis dev), sur le même
+# modèle que ocpp-server-build.yml.
+#
+# Avant la publication :
+#   - tests unitaires du générateur de configuration, validés contre le
+#     schéma JSON officiel d'agentgateway (même version que le Dockerfile) ;
+#   - smoke test de bout en bout : l'image amd64 est lancée avec deux
+#     serveurs MCP stdio, et on vérifie clé d'API, agrégation et filtres.
+
+on:
+  push:
+    branches: [main, dev, "feat/mcp-gateway"]
+    paths:
+      - "MCP-Gateway/**"
+      - ".github/workflows/mcp-gateway-build.yml"
+  pull_request:
+    paths:
+      - "MCP-Gateway/**"
+  workflow_dispatch: {}
+
+env:
+  ARCHITECTURES: '["amd64", "aarch64"]'
+  IMAGE_NAME: mcp-gateway
+  APP_DIR: MCP-Gateway
+  # Doit être en minuscules pour un nom d'image OCI (voir ocpp-server-build.yml).
+  REGISTRY_PREFIX: ghcr.io/mrth0m
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Tests unitaires
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Schéma agentgateway de la version embarquée
+        run: |
+          version=$(sed -n 's/^ARG AGENTGATEWAY_VERSION=//p' "$APP_DIR/Dockerfile")
+          curl -fsSL "https://raw.githubusercontent.com/agentgateway/agentgateway/${version}/schema/config.json" \
+            -o /tmp/agentgateway-schema.json
+      - run: pip install pytest jsonschema
+      - name: pytest
+        working-directory: ${{ env.APP_DIR }}
+        env:
+          AGENTGATEWAY_SCHEMA: /tmp/agentgateway-schema.json
+        run: python -m pytest -v tests
+
+  smoke:
+    name: Smoke test (amd64)
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build
+        run: docker build --build-arg BUILD_ARCH=amd64 --build-arg BUILD_VERSION=smoke -t mcp-gateway:smoke "$APP_DIR"
+      - name: Démarrer la passerelle
+        run: |
+          mkdir -p /tmp/mcpgw/data /tmp/mcpgw/config
+          echo '{"api_keys":["smoke-test-key-0123456789"],"servers_file":"mcp_servers.json","log_level":"info"}' \
+            > /tmp/mcpgw/data/options.json
+          cp "$APP_DIR/tests/smoke_servers.json" /tmp/mcpgw/config/mcp_servers.json
+          docker run -d --name mcpgw -p 8780:8780 \
+            -v /tmp/mcpgw/data:/data -v /tmp/mcpgw/config:/config mcp-gateway:smoke
+      - name: Vérifications MCP
+        run: python3 "$APP_DIR/tests/smoke_test.py" http://127.0.0.1:8780 smoke-test-key-0123456789 300
+      - name: Journal du conteneur
+        if: always()
+        run: docker logs mcpgw 2>&1 | tail -200
+
+  version:
+    name: Lire la version de l'add-on
+    needs: smoke
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+      - id: version
+        run: echo "version=$(yq -r .version ${{ env.APP_DIR }}/config.yaml)" >> "$GITHUB_OUTPUT"
+
+  init:
+    name: Préparer la matrice de build
+    needs: version
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Get build matrix
+        id: matrix
+        uses: home-assistant/builder/actions/prepare-multi-arch-matrix@2026.06.0
+        with:
+          architectures: ${{ env.ARCHITECTURES }}
+          image-name: ${{ env.IMAGE_NAME }}
+          registry-prefix: ${{ env.REGISTRY_PREFIX }}
+
+  build:
+    name: Build ${{ matrix.arch }}
+    needs: [version, init]
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read # checkout
+      id-token: write # signature Cosign (token OIDC)
+      packages: write # push vers GHCR (seulement depuis dev, voir push ci-dessous)
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.init.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build image
+        uses: home-assistant/builder/actions/build-image@2026.06.0
+        with:
+          arch: ${{ matrix.arch }}
+          container-registry-password: ${{ secrets.GITHUB_TOKEN }}
+          image: ${{ matrix.image }}
+          image-tags: |
+            ${{ needs.version.outputs.version }}
+          push: ${{ github.ref_name == 'dev' }}
+          version: ${{ needs.version.outputs.version }}
+          context: ${{ env.APP_DIR }}
+
+  manifest:
+    name: Publier le manifeste multi-arch
+    needs: [version, init, build]
+    if: github.ref_name == 'dev'
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write # signature Cosign (token OIDC)
+      packages: write # push du manifeste vers GHCR
+    steps:
+      - name: Publish multi-arch manifest
+        uses: home-assistant/builder/actions/publish-multi-arch-manifest@2026.06.0
+        with:
+          architectures: ${{ env.ARCHITECTURES }}
+          container-registry-password: ${{ secrets.GITHUB_TOKEN }}
+          image-name: ${{ env.IMAGE_NAME }}
+          image-tags: |
+            ${{ needs.version.outputs.version }}
+          registry-prefix: ${{ env.REGISTRY_PREFIX }}
