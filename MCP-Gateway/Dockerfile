@@ -2,12 +2,13 @@
 # remote (HTTP/SSE) MCP servers, built on agentgateway.
 #
 # The agentgateway binary comes from the official multi-arch image (glibc,
-# built on Debian trixie), hence the trixie base below. Bump the version here
-# and in CHANGELOG.md together.
+# built on Debian trixie), hence a trixie base below. That base is the
+# official Node.js 24 image: Debian's own nodejs (20) is too old for many
+# recent MCP servers. Bump versions here and in CHANGELOG.md together.
 ARG AGENTGATEWAY_VERSION=v1.8.1
 FROM ghcr.io/agentgateway/agentgateway:${AGENTGATEWAY_VERSION} AS agentgateway
 
-FROM debian:trixie-slim
+FROM node:24-trixie-slim
 
 ARG BUILD_VERSION
 ARG BUILD_ARCH
@@ -24,8 +25,6 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         ca-certificates \
         git \
-        nodejs \
-        npm \
         python3 \
         python3-pip \
     && pip install --break-system-packages --no-cache-dir "uv==${UV_VERSION}" \

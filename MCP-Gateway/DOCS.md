@@ -84,7 +84,7 @@ Notes:
 - **Tool filters** use the tool names of the server itself, without prefix.
   Hidden tools are also refused if a client calls them anyway. Use them: a
   client works better with a few dozen tools than with a few hundred.
-- **Local servers**: `npx` (Node.js), `uvx` (Python) and `git` are available
+- **Local servers**: `npx` (Node.js 24), `uvx` (Python) and `git` are available
   in the add-on. Packages are cached in `/data`, so only the first start
   downloads them. The add-on cannot run servers that need Docker.
 - The file is read at startup: **restart the add-on** after a change.

@@ -9,4 +9,5 @@
   none is set.
 - Per server tool filters (`allowedTools`, `deniedTools`), headers for remote
   servers, self-signed certificate support.
-- `npx`, `uvx` and `git` available for local servers, with a persistent cache.
+- `npx` (Node.js 24), `uvx` and `git` available for local servers, with a
+  persistent cache.
