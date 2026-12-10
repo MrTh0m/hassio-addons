@@ -1,0 +1,38 @@
+configuration:
+  servers_file:
+    name: Servers file
+    description: >-
+      JSON file listing the MCP servers, in the add-on config folder
+      (addon_configs). Same "mcpServers" format as Claude Desktop. Created
+      with disabled examples on first start.
+  api_keys:
+    name: API keys
+    description: >-
+      Keys accepted as "Authorization: Bearer <key>" (16 characters minimum).
+      Leave empty to use a generated key, saved in api_key.txt in the add-on
+      config folder and shown in the log on first start.
+  allow_unauthenticated:
+    name: Allow unauthenticated access
+    description: >-
+      Disables the API key. Only for a gateway reachable from a trusted network
+      or behind a proxy that authenticates by itself.
+  prefix_mode:
+    name: Tool name prefix
+    description: >-
+      always: every tool is named <server>_<tool>. conditional: prefix only
+      when two servers expose the same tool name.
+  failure_mode:
+    name: Unavailable servers
+    description: >-
+      fail_open: a server that is down is skipped and the others keep working.
+      fail_closed: every request fails while one server is down.
+  sse_keep_alive_seconds:
+    name: SSE keep-alive (seconds)
+    description: >-
+      Interval of keep-alive messages on long-lived streams, so that a reverse
+      proxy does not cut idle connections. 0 disables them.
+  log_level:
+    name: Log level
+    description: Verbosity of the gateway log.
+network:
+  8780/tcp: MCP endpoint (/mcp Streamable HTTP, /sse SSE)

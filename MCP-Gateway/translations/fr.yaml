@@ -1,0 +1,40 @@
+configuration:
+  servers_file:
+    name: Fichier des serveurs
+    description: >-
+      Fichier JSON listant les serveurs MCP, dans le dossier de configuration
+      de l'add-on (addon_configs). Même format "mcpServers" que Claude
+      Desktop. Créé avec des exemples désactivés au premier démarrage.
+  api_keys:
+    name: Clés d'API
+    description: >-
+      Clés acceptées sous la forme "Authorization: Bearer <clé>" (16
+      caractères minimum). Laisser vide pour utiliser une clé générée,
+      enregistrée dans api_key.txt du dossier de configuration de l'add-on
+      et affichée dans le journal au premier démarrage.
+  allow_unauthenticated:
+    name: Autoriser l'accès sans authentification
+    description: >-
+      Désactive la clé d'API. Uniquement pour une passerelle joignable depuis
+      un réseau de confiance ou derrière un proxy qui authentifie lui-même.
+  prefix_mode:
+    name: Préfixe des noms d'outils
+    description: >-
+      always : chaque outil est nommé <serveur>_<outil>. conditional : préfixe
+      seulement quand deux serveurs exposent un outil du même nom.
+  failure_mode:
+    name: Serveurs indisponibles
+    description: >-
+      fail_open : un serveur en panne est ignoré et les autres continuent de
+      fonctionner. fail_closed : toutes les requêtes échouent tant qu'un
+      serveur est en panne.
+  sse_keep_alive_seconds:
+    name: Keep-alive SSE (secondes)
+    description: >-
+      Intervalle des messages de maintien sur les flux longs, pour qu'un
+      reverse proxy ne coupe pas les connexions inactives. 0 les désactive.
+  log_level:
+    name: Niveau de journalisation
+    description: Niveau de détail du journal de la passerelle.
+network:
+  8780/tcp: Endpoint MCP (/mcp Streamable HTTP, /sse SSE)

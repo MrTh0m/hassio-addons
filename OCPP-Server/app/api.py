@@ -254,6 +254,27 @@ def set_queue_watch_settings(body: QueueWatchSettings, user=Depends(require_admi
     return {"auto_reset": queue_watch.auto_reset_enabled()}
 
 
+class StartRetrySettings(BaseModel):
+    max_retries: int
+
+
+@router.get("/settings/start-retry")
+def get_start_retry_settings(user=Depends(require_admin)):
+    """Nombre de relances automatiques d'une charge coupée par la borne
+    quelques secondes après son démarrage (voir csms_local.ABORTED_START_MAX_S).
+    0 désactive la relance."""
+    from .csms_local import start_retry_max, START_RETRY_MAX, START_RETRY_MAX_LIMIT
+    return {"max_retries": start_retry_max(), "default": START_RETRY_MAX, "limit": START_RETRY_MAX_LIMIT}
+
+
+@router.put("/settings/start-retry")
+def set_start_retry_settings(body: StartRetrySettings, user=Depends(require_admin)):
+    from .csms_local import set_start_retry_max, START_RETRY_MAX_LIMIT
+    if body.max_retries < 0 or body.max_retries > START_RETRY_MAX_LIMIT:
+        raise HTTPException(status_code=400, detail=f"Valeur attendue entre 0 et {START_RETRY_MAX_LIMIT}")
+    return {"max_retries": set_start_retry_max(body.max_retries)}
+
+
 class ServerRestartBody(BaseModel):
     force: bool = False
 
@@ -1101,6 +1122,9 @@ def _serialize_session(s: Transaction, db: Session, prev_odometer: Optional[floa
         # "reconciled" | "finishing" : clôturée par le serveur faute de
         # StopTransaction, données de fin possiblement incomplètes.
         "close_reason": s.close_reason,
+        # Nombre de tentatives de démarrage regroupées dans cette charge
+        # (plus de 1 : un démarrage avorté a été relancé puis fusionné).
+        "start_attempts": getattr(s, "start_attempts", None) or 1,
     }
 
 
@@ -1736,10 +1760,8 @@ async def create_vehicle(body: VehicleCreate, db: Session = Depends(get_db), use
     # Valeurs par défaut immédiates (pas d'attente d'une reconnexion MQTT) :
     # un véhicule tout juste créé n'a évidemment pas de session active. Sans
     # ça, HA affiche « Inconnu » sur ces capteurs jusqu'à la première charge.
-    await mqtt_bridge.publish_vehicle_state(
-        vehicle.id, is_charging="OFF", charging_at="Aucune",
-        session_energy_wh=0, session_cost=0, session_duration_min=0,
-    )
+    await mqtt_bridge.publish_vehicle_session_idle(vehicle.id)
+    await mqtt_bridge.refresh_vehicle_selects()
     return {"id": vehicle.id}
 
 
@@ -1772,6 +1794,7 @@ async def update_vehicle(
     # un éventuel renommage, et battery_capacity_kwh peut avoir changé.
     await mqtt_bridge.publish_vehicle_discovery(vehicle.id, vehicle.name)
     await mqtt_bridge.publish_vehicle_state(vehicle.id, battery_capacity_kwh=vehicle.battery_capacity_kwh)
+    await mqtt_bridge.refresh_vehicle_selects()
     return {"status": "ok"}
 
 
@@ -1796,6 +1819,7 @@ async def delete_vehicle(vehicle_id: int, db: Session = Depends(get_db), user=De
     # pour retirer son idTag.
     for cid in affected_chargers:
         await sync_local_auth_list(cid)
+    await mqtt_bridge.refresh_vehicle_selects()
     return {"status": "ok"}
 
 
@@ -1817,6 +1841,7 @@ async def reactivate_vehicle(vehicle_id: int, db: Session = Depends(get_db), use
     # no-op côté _authorized_id_tags_for_charger jusqu'à sa resaisie.
     for cid in _vehicle_charger_ids(db, vehicle_id):
         await sync_local_auth_list(cid)
+    await mqtt_bridge.refresh_vehicle_selects()
     return {"status": "ok"}
 
 
@@ -1865,6 +1890,7 @@ async def hard_delete_vehicle(vehicle_id: int, db: Session = Depends(get_db), us
     await mqtt_bridge.unpublish_vehicle_discovery(vehicle_id)
     for cid in affected_chargers:
         await sync_local_auth_list(cid)
+    await mqtt_bridge.refresh_vehicle_selects()
     return {"status": "ok", "deleted_sessions": len(txn_ids), "kept_sessions": kept_sessions}
 
 
@@ -2711,3 +2737,151 @@ def delete_user(user_id: int, db: Session = Depends(get_db), user=Depends(requir
     u.deleted_at = datetime.utcnow()
     db.commit()
     return {"status": "ok"}
+
+
+# ---------------------------------------------------------------------------
+# Notifications par utilisateur (voir notifications.py)
+# ---------------------------------------------------------------------------
+
+from . import notifications as _notif
+from .models import NotificationSetting, PushSubscription
+
+
+def _require_uid(user: dict) -> int:
+    uid = get_user_id(user)
+    if uid is None:
+        raise HTTPException(status_code=400, detail="Compte sans identifiant : reconnectez-vous")
+    return uid
+
+
+@router.get("/notifications/settings")
+def get_notification_settings(db: Session = Depends(get_db), user=Depends(get_current_user)):
+    uid = _require_uid(user)
+    st = _notif.get_settings(db, uid)
+    _, public_key = _notif.vapid_keys(db)
+    devices = db.query(PushSubscription).filter(PushSubscription.user_id == uid).count()
+    db.commit()
+    admin = user.get("role") == "admin"
+    return {
+        "categories": [c for c in _notif.CATEGORIES if c in _notif.categories_of(st)],
+        "available_categories": [{"key": k, "label": v} for k, v in _notif.CATEGORIES.items()],
+        "push_enabled": st.push_enabled is not False,
+        "push_devices": devices,
+        "vapid_public_key": public_key,
+        # Canal Home Assistant réservé aux administrateurs.
+        "ha_allowed": admin,
+        "ha_available": admin and _notif.supervisor_available(),
+        "ha_services": _notif.ha_services_of(st) if admin else [],
+    }
+
+
+class NotificationSettingsBody(BaseModel):
+    categories: list[str]
+    push_enabled: bool = True
+    ha_services: Optional[list[str]] = None
+    ha_service: Optional[str] = None  # ancien format (un seul service), accepté
+
+
+@router.put("/notifications/settings")
+def set_notification_settings(body: NotificationSettingsBody, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    uid = _require_uid(user)
+    unknown = [c for c in body.categories if c not in _notif.CATEGORIES]
+    if unknown:
+        raise HTTPException(status_code=400, detail=f"Catégorie inconnue : {', '.join(unknown)}")
+    raw = body.ha_services if body.ha_services is not None else ([body.ha_service] if body.ha_service else [])
+    services = []
+    for s in raw:
+        s = (s or "").strip().removeprefix("notify.")
+        if not s:
+            continue
+        if not all(ch.isalnum() or ch == "_" for ch in s):
+            raise HTTPException(status_code=400, detail=f"Nom de service notify invalide : {s}")
+        if s not in services:
+            services.append(s)
+    st = _notif.get_settings(db, uid)
+    st.categories = ",".join(c for c in _notif.CATEGORIES if c in body.categories)
+    st.push_enabled = body.push_enabled
+    if user.get("role") == "admin":
+        st.ha_service = ",".join(services) or None
+    elif services:
+        raise HTTPException(status_code=403, detail="Notifications Home Assistant réservées aux administrateurs")
+    else:
+        st.ha_service = None
+    db.commit()
+    return get_notification_settings(db, user)
+
+
+class PushSubscriptionBody(BaseModel):
+    endpoint: str
+    keys: dict
+    user_agent: Optional[str] = None
+
+
+@router.post("/notifications/push/subscribe")
+def push_subscribe(body: PushSubscriptionBody, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    uid = _require_uid(user)
+    p256dh, auth = body.keys.get("p256dh"), body.keys.get("auth")
+    if not body.endpoint.startswith("https://") or not p256dh or not auth:
+        raise HTTPException(status_code=400, detail="Abonnement push invalide")
+    row = db.query(PushSubscription).filter(PushSubscription.endpoint == body.endpoint).first()
+    if row is None:
+        row = PushSubscription(endpoint=body.endpoint, user_id=uid, p256dh=p256dh, auth=auth)
+        db.add(row)
+    # Même appareil repris par un autre compte : il change de propriétaire.
+    row.user_id, row.p256dh, row.auth = uid, p256dh, auth
+    row.user_agent = (body.user_agent or "")[:300] or None
+    db.commit()
+    return {"ok": True, "push_devices": db.query(PushSubscription).filter(PushSubscription.user_id == uid).count()}
+
+
+class PushUnsubscribeBody(BaseModel):
+    endpoint: str
+
+
+@router.post("/notifications/push/unsubscribe")
+def push_unsubscribe(body: PushUnsubscribeBody, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    uid = _require_uid(user)
+    db.query(PushSubscription).filter(
+        PushSubscription.endpoint == body.endpoint, PushSubscription.user_id == uid,
+    ).delete(synchronize_session=False)
+    db.commit()
+    return {"ok": True, "push_devices": db.query(PushSubscription).filter(PushSubscription.user_id == uid).count()}
+
+
+@router.get("/notifications/ha-services")
+async def ha_notify_services(user=Depends(require_admin)):
+    """Services notify de Home Assistant, pour le choix dans les réglages."""
+    if not _notif.supervisor_available():
+        return {"available": False, "services": [],
+                "detail": "API Home Assistant indisponible (serveur lancé hors add-on, ou option homeassistant_api absente)"}
+    try:
+        services = await asyncio.to_thread(_notif.list_ha_notify_services)
+    except Exception as exc:
+        return {"available": False, "services": [], "detail": f"Lecture des services impossible : {exc}"}
+    return {"available": True, "services": services}
+
+
+@router.get("/settings/plugged-idle")
+def get_plugged_idle_setting(user=Depends(require_admin)):
+    """Délai avant l'alerte « véhicule branché sans charge »."""
+    return {"minutes": _notif.plugged_idle_minutes(), "default": _notif.PLUGGED_IDLE_DEFAULT_MIN,
+            "choices": list(_notif.PLUGGED_IDLE_CHOICES)}
+
+
+class PluggedIdleBody(BaseModel):
+    minutes: int
+
+
+@router.put("/settings/plugged-idle")
+def set_plugged_idle_setting(body: PluggedIdleBody, user=Depends(require_admin)):
+    if body.minutes not in _notif.PLUGGED_IDLE_CHOICES:
+        raise HTTPException(status_code=400, detail=f"Valeurs possibles : {', '.join(map(str, _notif.PLUGGED_IDLE_CHOICES))} min")
+    return {"minutes": _notif.set_plugged_idle_minutes(body.minutes)}
+
+
+@router.post("/notifications/test")
+async def notification_test(user=Depends(get_current_user)):
+    """Envoie une notification de test à l'utilisateur connecté, sur tous ses
+    canaux, et renvoie le bilan par canal."""
+    uid = _require_uid(user)
+    return await _notif._dispatch("test", None, None, None, uid, {})

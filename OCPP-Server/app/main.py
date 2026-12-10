@@ -21,6 +21,7 @@ from .scheduler import run_scheduler
 from . import mqtt_bridge
 from . import server_logs
 from . import queue_watch
+from . import notifications
 from .sse import sse_stream
 from .auth import get_current_user, oauth2_scheme
 from fastapi import Depends
@@ -142,15 +143,37 @@ def _reconcile_stale_transactions():
         db.close()
 
 
+# Seuil au-delà duquel un gel de la boucle asyncio est signalé dans les logs
+# serveur. Tout le trafic OCPP passe par cette boucle : gelée plus de
+# quelques secondes, la borne ne reçoit plus de réponse et finit par se
+# déconnecter (incident du 14/11 vers 00:05, gel de plusieurs minutes).
+LOOP_LAG_WARN_S = 3.0
+
+
+async def _loop_watchdog(interval: float = 1.0):
+    """Mesure le retard de la boucle asyncio et le signale (WARNING) quand il
+    dépasse LOOP_LAG_WARN_S, avec sa durée : sans cette trace, un gel du
+    serveur ne se voyait qu'à ses conséquences (borne déconnectée)."""
+    loop = asyncio.get_running_loop()
+    while True:
+        before = loop.time()
+        await asyncio.sleep(interval)
+        lag = loop.time() - before - interval
+        if lag > LOOP_LAG_WARN_S:
+            logger.warning("Serveur gelé pendant %.1f s (boucle asyncio bloquée) : "
+                           "les bornes n'ont reçu aucune réponse pendant ce temps", lag)
+
+
 @app.on_event("startup")
 async def on_startup():
     init_db()
     _reconcile_stale_transactions()
     asyncio.create_task(mqtt_bridge.run_mqtt_bridge())
     asyncio.create_task(run_scheduler())
+    asyncio.create_task(_loop_watchdog())
 
 
-APP_VERSION = "0.19.41"
+APP_VERSION = "0.19.47"
 
 
 @app.get("/healthz")
@@ -222,8 +245,12 @@ async def ocpp_endpoint(websocket: WebSocket, charge_point_id: str):
                 logger.error("Borne %s en mode relais sans relay_url configurée", charge_point_id)
                 await websocket.close()
                 return
-            await run_relay(charge_point_id, relay_url, websocket, subprotocol,
-                            incoming_headers=websocket.headers)
+            await mqtt_bridge.publish_online(charge_point_id, True)
+            try:
+                await run_relay(charge_point_id, relay_url, websocket, subprotocol,
+                                incoming_headers=websocket.headers)
+            finally:
+                await mqtt_bridge.publish_online(charge_point_id, False)
         else:
             connection = StarletteWebSocketAdapter(websocket)
             cp = LocalChargePoint(charge_point_id, connection)
@@ -245,6 +272,8 @@ async def ocpp_endpoint(websocket: WebSocket, charge_point_id: str):
                     pass
             CONNECTED_CHARGERS[charge_point_id] = cp
             queue_watch.note_connect(charge_point_id)
+            notifications.charger_connected(charge_point_id)
+            await mqtt_bridge.publish_online(charge_point_id, True)
             try:
                 asyncio.create_task(_refresh_connector_statuses(cp, charge_point_id))
                 await cp.start()
@@ -257,6 +286,8 @@ async def ocpp_endpoint(websocket: WebSocket, charge_point_id: str):
                     CONNECTED_CHARGERS.pop(charge_point_id, None)
                     from .sse import sse_notify
                     sse_notify("charger_disconnected", {"charger_id": charge_point_id})
+                    notifications.charger_disconnected(charge_point_id)
+                    await mqtt_bridge.publish_online(charge_point_id, False)
     except (ConnectionError, WebSocketDisconnect):
         logger.info("Borne %s déconnectée", charge_point_id)
     except Exception:

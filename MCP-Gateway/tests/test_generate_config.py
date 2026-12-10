@@ -1,0 +1,166 @@
+"""Tests for gateway/generate_config.py.
+
+Run from the add-on folder: python -m pytest tests
+Set AGENTGATEWAY_SCHEMA to agentgateway's schema/config.json to also validate
+the generated configuration against the upstream JSON schema.
+"""
+
+import json
+import os
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "gateway"))
+
+import generate_config as gc  # noqa: E402
+
+KEY = "k" * 32
+
+
+def build(servers, **options):
+    return gc.build_config(options, servers, [KEY])
+
+
+def test_stdio_and_remote_targets():
+    config = build(
+        {
+            "nas": {"command": "uvx", "args": ["mcp-server-synology"], "env": {"VERIFY": False}},
+            "ha": {"url": "http://192.168.0.42:9583/mcp", "headers": {"Authorization": "Bearer x"}},
+            "old": {"url": "https://example.com/sse", "type": "sse", "insecureTls": True},
+        }
+    )
+    targets = config["mcp"]["targets"]
+    assert targets[0] == {
+        "name": "nas",
+        "stdio": {"cmd": "uvx", "args": ["mcp-server-synology"], "env": {"VERIFY": "false"}},
+    }
+    assert targets[1]["mcp"] == {"host": "http://192.168.0.42:9583/mcp"}
+    assert targets[1]["policies"]["requestHeaderModifier"]["set"] == {"Authorization": "Bearer x"}
+    assert targets[2]["sse"] == {"host": "https://example.com/sse"}
+    assert targets[2]["policies"]["backendTLS"] == {"insecure": True}
+
+
+def test_api_key_is_strict():
+    policies = build({"a": {"command": "x"}})["mcp"]["policies"]
+    assert policies["apiKey"] == {"mode": "strict", "keys": [{"key": KEY}]}
+    assert "mcpAuthorization" not in policies
+
+
+def test_no_api_key_when_unauthenticated():
+    config = gc.build_config({}, {"a": {"command": "x"}}, [])
+    assert "apiKey" not in config["mcp"]["policies"]
+
+
+def test_disabled_servers_are_skipped():
+    config = build({"a": {"command": "x"}, "b": {"command": "y", "disabled": True}})
+    assert [t["name"] for t in config["mcp"]["targets"]] == ["a"]
+
+
+def test_all_disabled_is_an_error():
+    with pytest.raises(gc.ConfigError, match="no enabled"):
+        build({"a": {"command": "x", "disabled": True}})
+
+
+def test_tool_filters_generate_rules():
+    config = build(
+        {
+            "nas": {"command": "x", "allowedTools": ["list_*", "get_info"], "deniedTools": ["list_secret"]},
+            "ha": {"url": "http://h/mcp"},
+        }
+    )
+    rules = config["mcp"]["policies"]["mcpAuthorization"]["rules"]
+    assert rules[0] == "!has(mcp.tool)"
+    assert rules[1] == (
+        'mcp.tool.target == "nas" && mcp.tool.name.matches("^(list_.*|get_info)$")'
+        ' && !mcp.tool.name.matches("^(list_secret)$")'
+    )
+    # Servers without filters keep all their tools.
+    assert rules[2] == 'mcp.tool.target == "ha"'
+
+
+@pytest.mark.parametrize(
+    "name,spec,message",
+    [
+        ("my_server", {"command": "x"}, "no '_'"),
+        ("a", {}, "either 'command'"),
+        ("a", {"command": "x", "url": "http://h"}, "either 'command'"),
+        ("a", {"url": "ftp://h"}, "http:// or https://"),
+        ("a", {"url": "http://h", "type": "websocket"}, "unknown type"),
+        ("a", {"url": "http://h", "env": {"A": "1"}}, "only apply to local"),
+        ("a", {"command": "x", "headers": {"A": "1"}}, "only applies to remote"),
+        ("a", {"command": "x", "args": "--flag"}, "list of strings"),
+        ("a", {"url": "http://h", "headers": {"Bad Header": "1"}}, "invalid header"),
+        ("a", {"command": "x", "allowedTools": []}, "is empty"),
+    ],
+)
+def test_invalid_servers(name, spec, message):
+    with pytest.raises(gc.ConfigError, match=message):
+        build({name: spec})
+
+
+def test_options_mapping():
+    config = build({"a": {"command": "x"}}, prefix_mode="conditional", failure_mode="fail_closed",
+                   log_level="debug", sse_keep_alive_seconds=0)
+    assert config["mcp"]["prefixMode"] == "conditional"
+    assert config["mcp"]["failureMode"] == "failClosed"
+    assert config["config"]["logging"]["level"] == "debug"
+    assert "sseKeepAlive" not in config["mcp"]
+
+
+def test_glob_escaping():
+    assert gc.glob_to_regex(["a.b*", "c?"]) == r"^(a\.b.*|c.)$"
+
+
+def test_main_creates_template_then_runs(tmp_path, monkeypatch):
+    data, conf = tmp_path / "data", tmp_path / "config"
+    data.mkdir()
+    conf.mkdir()
+    monkeypatch.setenv("MCPGW_DATA_DIR", str(data))
+    monkeypatch.setenv("MCPGW_CONFIG_DIR", str(conf))
+    (data / "options.json").write_text(json.dumps({"api_keys": [], "servers_file": "mcp_servers.json"}))
+
+    # First start: empty servers file and example written, nothing to run.
+    assert gc.main() == 2
+    assert json.loads((conf / "mcp_servers.json").read_text()) == {"mcpServers": {}}
+    example = json.loads((conf / "mcp_servers.example.json").read_text())
+    assert all(s["disabled"] for s in example["mcpServers"].values())
+
+    # Add one server: the key is generated once and kept.
+    (conf / "mcp_servers.json").write_text(json.dumps({"mcpServers": {"everything": {"command": "npx"}}}))
+    assert gc.main() == 0
+    key = (data / "api_key").read_text().strip()
+    assert len(key) >= 32
+    assert (conf / "api_key.txt").read_text().strip() == key
+    assert gc.main() == 0
+    assert (data / "api_key").read_text().strip() == key
+    generated = json.loads((data / "agentgateway.yaml").read_text())
+    assert generated["mcp"]["policies"]["apiKey"]["keys"] == [{"key": key}]
+    assert oct((data / "agentgateway.yaml").stat().st_mode & 0o777) == "0o600"
+
+
+def test_short_configured_key_rejected(tmp_path):
+    with pytest.raises(gc.ConfigError, match="16 characters"):
+        gc.resolve_api_keys({"api_keys": ["short"]}, tmp_path, tmp_path)
+
+
+def test_servers_file_must_stay_in_config_dir(tmp_path, monkeypatch):
+    monkeypatch.setenv("MCPGW_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("MCPGW_CONFIG_DIR", str(tmp_path))
+    (tmp_path / "options.json").write_text(json.dumps({"servers_file": "../etc/passwd"}))
+    assert gc.main() == 2
+
+
+@pytest.mark.skipif(not os.environ.get("AGENTGATEWAY_SCHEMA"), reason="AGENTGATEWAY_SCHEMA not set")
+def test_matches_agentgateway_schema():
+    jsonschema = pytest.importorskip("jsonschema")
+    schema = json.loads(Path(os.environ["AGENTGATEWAY_SCHEMA"]).read_text())
+    config = build(
+        {
+            "nas": {"command": "uvx", "args": ["x"], "env": {"A": "1"}, "deniedTools": ["delete_*"]},
+            "ha": {"url": "http://h:9583/mcp", "headers": {"Authorization": "Bearer x"}},
+            "old": {"url": "https://h/sse", "type": "sse", "insecureTls": True},
+        }
+    )
+    jsonschema.validate(config, schema)

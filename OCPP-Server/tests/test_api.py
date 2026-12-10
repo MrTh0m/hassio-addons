@@ -496,3 +496,106 @@ def test_dump_accepts_range_and_contains_readme(client, auth, qw_db):
     assert "LISEZMOI.txt" in names and "file-borne.json" in names
     r = client.get("/api/diagnostics/dump?since=2026-10-12T22:00:00Z&until=2026-10-13T01:00:00Z", headers=auth)
     assert r.status_code == 200
+
+
+# ---------------------------------------------------------------------------
+# Réglage des relances après un démarrage avorté (0.19.44)
+# ---------------------------------------------------------------------------
+
+def test_start_retry_setting_roundtrip(client, auth, monkeypatch):
+    import app.csms_local as _csms
+    monkeypatch.setattr(_csms, "SessionLocal", TestingSession)
+    r = client.get("/api/settings/start-retry", headers=auth)
+    assert r.status_code == 200
+    assert r.json() == {"max_retries": 3, "default": 3, "limit": 5}
+    r = client.put("/api/settings/start-retry", headers=auth, json={"max_retries": 1})
+    assert r.status_code == 200 and r.json()["max_retries"] == 1
+    assert client.get("/api/settings/start-retry", headers=auth).json()["max_retries"] == 1
+    assert client.put("/api/settings/start-retry", headers=auth, json={"max_retries": 6}).status_code == 400
+    assert client.put("/api/settings/start-retry", headers=auth, json={"max_retries": -1}).status_code == 400
+
+
+def test_start_retry_setting_requires_admin(client):
+    assert client.get("/api/settings/start-retry").status_code == 401
+    assert client.put("/api/settings/start-retry", json={"max_retries": 1}).status_code == 401
+
+
+# ---------------------------------------------------------------------------
+# Notifications par utilisateur (0.19.45)
+# ---------------------------------------------------------------------------
+
+def test_notification_settings_roundtrip(client, auth, monkeypatch):
+    monkeypatch.delenv("SUPERVISOR_TOKEN", raising=False)
+    r = client.get("/api/notifications/settings", headers=auth)
+    assert r.status_code == 200
+    d = r.json()
+    assert d["categories"] == ["charge", "idle", "interrupted", "charger", "unauthorized"]
+    assert d["push_devices"] == 0 and len(d["vapid_public_key"]) >= 86
+    assert d["ha_available"] is False and d["ha_allowed"] is True
+    r = client.put("/api/notifications/settings", headers=auth,
+                   json={"categories": ["charger"], "push_enabled": True,
+                         "ha_services": ["notify.mobile_app_pixel", "mobile_app_ipad", "mobile_app_pixel", ""]})
+    assert r.status_code == 200
+    assert r.json()["categories"] == ["charger"]
+    assert r.json()["ha_services"] == ["mobile_app_pixel", "mobile_app_ipad"]
+    # Ancien format (un seul service) toujours accepté.
+    r = client.put("/api/notifications/settings", headers=auth, json={"categories": [], "ha_service": "notify.famille"})
+    assert r.json()["ha_services"] == ["famille"]
+    r = client.put("/api/notifications/settings", headers=auth, json={"categories": [], "ha_services": []})
+    assert r.json()["ha_services"] == []
+    assert client.put("/api/notifications/settings", headers=auth, json={"categories": ["nope"]}).status_code == 400
+    assert client.put("/api/notifications/settings", headers=auth,
+                      json={"categories": [], "ha_services": ["ok", "x/../y"]}).status_code == 400
+    ha = client.get("/api/notifications/ha-services", headers=auth).json()
+    assert ha["available"] is False
+
+
+def test_push_subscribe_unsubscribe(client, auth):
+    sub = {"endpoint": "https://fcm.googleapis.com/fcm/send/abc", "keys": {"p256dh": "k", "auth": "a"}}
+    r = client.post("/api/notifications/push/subscribe", headers=auth, json=sub)
+    assert r.status_code == 200 and r.json()["push_devices"] == 1
+    assert client.post("/api/notifications/push/subscribe", headers=auth, json=sub).json()["push_devices"] == 1
+    assert client.post("/api/notifications/push/subscribe", headers=auth,
+                       json={"endpoint": "http://x", "keys": {}}).status_code == 400
+    r = client.post("/api/notifications/push/unsubscribe", headers=auth, json={"endpoint": sub["endpoint"]})
+    assert r.json()["push_devices"] == 0
+
+
+def test_notification_test_route(client, auth, monkeypatch):
+    import app.notifications as notif
+    calls = []
+    monkeypatch.setattr(notif, "_send_push", lambda info, payload, pem: calls.append(info["endpoint"]))
+    client.post("/api/notifications/push/subscribe", headers=auth,
+                json={"endpoint": "https://push.example/1", "keys": {"p256dh": "k", "auth": "a"}})
+    r = client.post("/api/notifications/test", headers=auth)
+    assert r.status_code == 200 and r.json()["push"] == 1
+    assert calls == ["https://push.example/1"]
+
+
+def test_notification_routes_require_login(client):
+    assert client.get("/api/notifications/settings").status_code == 401
+    assert client.post("/api/notifications/test").status_code == 401
+
+
+def test_home_assistant_notifications_admin_only(client, auth):
+    """Un utilisateur non administrateur n'a pas accès au canal Home Assistant."""
+    from app.models import User, UserRole
+    from app.auth import hash_password
+    db = TestingSession()
+    db.add(User(username="bob", password_hash=hash_password("bobpass"), role=UserRole.user))
+    db.commit(); db.close()
+    tok = client.post("/api/auth/login", data={"username": "bob", "password": "bobpass"}).json()["access_token"]
+    bob = {"Authorization": f"Bearer {tok}"}
+    d = client.get("/api/notifications/settings", headers=bob).json()
+    assert d["ha_allowed"] is False and d["ha_services"] == []
+    assert client.get("/api/notifications/ha-services", headers=bob).status_code == 403
+    assert client.put("/api/notifications/settings", headers=bob,
+                      json={"categories": ["charge"], "ha_services": ["mobile_app_x"]}).status_code == 403
+    assert client.put("/api/notifications/settings", headers=bob, json={"categories": ["charge"]}).status_code == 200
+
+
+def test_plugged_idle_setting(client, auth):
+    assert client.get("/api/settings/plugged-idle", headers=auth).json()["minutes"] == 15
+    assert client.put("/api/settings/plugged-idle", headers=auth, json={"minutes": 30}).json()["minutes"] == 30
+    assert client.get("/api/settings/plugged-idle", headers=auth).json()["minutes"] == 30
+    assert client.put("/api/settings/plugged-idle", headers=auth, json={"minutes": 7}).status_code == 400

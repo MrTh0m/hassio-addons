@@ -2,7 +2,7 @@ import enum
 from datetime import datetime
 
 from sqlalchemy import (
-    Column, String, Integer, Float, Boolean, DateTime, ForeignKey, Enum, UniqueConstraint, Text
+    Column, String, Integer, Float, Boolean, DateTime, ForeignKey, Enum, UniqueConstraint, Text, Index
 )
 from sqlalchemy.orm import declarative_base, relationship
 
@@ -186,6 +186,19 @@ class Transaction(Base):
     # StopTransaction de la borne arrive (par exemple rejoué après un reset).
     close_reason = Column(String, nullable=True)
 
+    # Moment où le véhicule a cessé de consommer alors que la session reste
+    # ouverte (batterie pleine, limite atteinte) : voir
+    # notifications.evaluate_charge_progress. None tant que la charge continue.
+    charge_completed_at = Column(DateTime, nullable=True)
+
+    # Nombre de tentatives de démarrage regroupées dans cette charge. Vaut 1
+    # en temps normal. Quand la borne coupe une transaction quelques secondes
+    # après son démarrage (reason EVDisconnected, voir
+    # csms_local.ABORTED_START_MAX_S) et que la charge est relancée, la
+    # tentative avortée est fusionnée dans la suivante au lieu de rester une
+    # session à 0 Wh dans l'historique : ce compteur en garde la trace.
+    start_attempts = Column(Integer, default=1, nullable=True)
+
     is_external = Column(Boolean, default=False)
     location_label = Column(String, nullable=True)
 
@@ -223,6 +236,14 @@ class Transaction(Base):
 
 class MeterValue(Base):
     __tablename__ = "meter_values"
+    # Sans index, chaque MeterValues reçu (toutes les 30 s en charge) et
+    # chaque calcul de coût ou de statistiques parcourait toute la table
+    # (145 000 lignes en novembre 2026), dans la boucle du serveur. Créés sur
+    # une base existante par db._ensure_indexes().
+    __table_args__ = (
+        Index("ix_meter_values_txn", "transaction_id"),
+        Index("ix_meter_values_charger_conn_ts", "charger_id", "connector_id", "timestamp"),
+    )
 
     id = Column(Integer, primary_key=True, autoincrement=True)
     charger_id = Column(String, ForeignKey("chargers.id"), nullable=False)
@@ -333,6 +354,37 @@ class ChargeConditionType(str, enum.Enum):
     off_peak = "off_peak"
     start_after = "start_after"
     ready_by = "ready_by"
+
+
+class NotificationSetting(Base):
+    """Réglages de notification d'un utilisateur (voir notifications.py)."""
+    __tablename__ = "notification_settings"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(Integer, ForeignKey("users.id"), unique=True, nullable=False)
+    # Catégories reçues, séparées par des virgules : charge, interrupted,
+    # charger, unauthorized (voir notifications.CATEGORIES).
+    categories = Column(String, nullable=True)
+    # Notifications push sur les appareils abonnés (PushSubscription).
+    push_enabled = Column(Boolean, default=True, nullable=True)
+    # Services notify de Home Assistant (ex. "mobile_app_pixel"), séparés par
+    # des virgules (plusieurs depuis 0.19.46), vide = aucun.
+    ha_service = Column(String, nullable=True)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class PushSubscription(Base):
+    """Abonnement push Web d'un appareil (navigateur ou PWA installée)."""
+    __tablename__ = "push_subscriptions"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    endpoint = Column(String, unique=True, nullable=False)
+    p256dh = Column(String, nullable=False)
+    auth = Column(String, nullable=False)
+    user_agent = Column(String, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    last_success_at = Column(DateTime, nullable=True)
 
 
 class ChargeCondition(Base):

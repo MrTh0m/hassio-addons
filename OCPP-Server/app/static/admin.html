@@ -153,6 +153,26 @@
   .section-title { font-size: .8rem; text-transform: uppercase; letter-spacing: .06em; color: var(--text-muted); font-weight: 650; margin: 1.15rem 0 .5rem; display:flex; align-items:center; justify-content:space-between; gap:.6rem; }
   .section-title:first-child { margin-top: .2rem; }
   .section-title .st-action { text-transform: none; letter-spacing: 0; }
+  /* Encart « Chiffres clés » : vue compacte dépliable */
+  /* Réglages : zones repliables (settingsSection) */
+  .set-sec-head { cursor: pointer; user-select: none; }
+  .set-sec-head .set-sec-name { display: inline-flex; align-items: center; gap: .35rem; }
+  .set-sec-head .set-sec-chev { width: .9em; height: .9em; transition: transform .15s; transform: rotate(0deg); flex: none; }
+  .set-sec.open > .set-sec-head .set-sec-chev { transform: rotate(90deg); }
+  .set-sec-head .set-sec-hint { font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--text-muted); margin-left: .4rem; font-size: .75rem; }
+  .set-sec:not(.open) > .set-sec-body { display: none; }
+  .set-sec-body { margin-bottom: .4rem; }
+  /* Notifications : canaux puis types */
+  .notif-step + .notif-step { margin-top: .9rem; padding-top: .7rem; border-top: 1px solid var(--border); }
+  .notif-channel { margin-top: .55rem; padding-left: .6rem; border-left: 2px solid var(--border); }
+  .summary-toggle svg { transition: transform .15s; transform: rotate(90deg); }
+  .summary-toggle[aria-expanded="true"] svg { transform: rotate(-90deg); }
+  .summary-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; margin-bottom: .3rem; }
+  .summary-head .summary-toggle { padding: .15rem .5rem; flex: none; }
+  .summary-compact { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .9rem; cursor: pointer; }
+  .summary-compact .sc-item { white-space: nowrap; }
+  .summary-compact .sc-item b { font-size: 1.05rem; }
+  .summary-compact .sc-delta { font-size: .75rem; color: var(--text-muted); margin-left: .2rem; }
 
   /* --- Badges / puces de statut --- */
   .badge {
@@ -1271,12 +1291,54 @@ function renderHomeSummary(sum) {
   const keys = Object.keys(PERIOD_METRICS).filter(k => !PERIOD_METRICS[k].needsKm || hasKm);
   const months = periodRows(monthly, "month"), years = periodRows(monthly, "year");
   const cy = years[years.length - 1], mf = periodFocus(months, "month"), cm = mf.row;
-  el.innerHTML = `
-    <div class="tiny muted" style="margin-bottom:.3rem">${mf.idle ? `Dernier mois avec des charges · ${esc(cm.label)}` : `Ce mois-ci · ${esc(cm.label)}`} <span>· écart vs mois précédent</span></div>
+  const open = homeSummaryOpen();
+  const periodLabel = mf.idle ? `Dernier mois avec des charges · ${esc(cm.label)}` : `Ce mois-ci · ${esc(cm.label)}`;
+  // Bouton Détails / Réduire dans le cadre, sur la ligne de la période.
+  const head = extra => `<div class="summary-head">
+      <span class="tiny muted">${periodLabel}${extra || ""}</span>
+      <button type="button" class="btn btn-sm btn-ghost summary-toggle" id="home-summary-toggle" aria-controls="home-summary"
+        aria-expanded="${open ? "true" : "false"}" onclick="event.stopPropagation(); toggleHomeSummary()">
+        <span>${open ? "Réduire" : "Détails"}</span><svg style="width:1em;height:1em"><use href="#i-chevron"/></svg></button></div>`;
+  if (open) {
+    el.innerHTML = `
+    ${head(" <span>· écart vs mois précédent</span>")}
     ${periodStatsGrid(cm, keys, "Écart par rapport au mois précédent")}
     <div class="tiny muted" style="margin:.8rem 0 .3rem">Année ${esc(cy.label)}${cy.partial ? " (à date)" : ""} <span>· écart vs ${cy.partial ? "même période de l'an dernier" : "année précédente"}</span></div>
     ${periodStatsGrid(cy, keys, "Écart par rapport à l'année précédente")}`;
+  } else {
+    // Vue réduite : le mois seulement, trois grandeurs et l'écart en %
+    // (le détail et l'année restent à un clic).
+    const pctDelta = k => {
+      const p = cm.prev ? cm.prev[k] : null, c = cm.vals[k];
+      if (p == null || !(p > 0)) return "";
+      const d = (c - p) / p * 100;
+      if (Math.abs(d) < 0.5) return "";
+      return `<span class="sc-delta">${d > 0 ? "▲ +" : "▼ -"}${Math.abs(d).toFixed(0)} %</span>`;
+    };
+    const items = ["charge_count", "energy_kwh", "cost"].map(k =>
+      `<span class="sc-item" title="${esc(PERIOD_METRICS[k].label)} (écart vs mois précédent)"><b>${PERIOD_METRICS[k].fmt(cm.vals[k])}</b>${k === "charge_count" ? (cm.vals[k] > 1 ? " charges" : " charge") : ""}${pctDelta(k)}</span>`).join("");
+    el.innerHTML = `${head()}<div class="summary-compact" onclick="toggleHomeSummary()" title="Afficher le détail">${items}</div>`;
+  }
+  lastHomeSummary = sum;
   wrap.style.display = "";
+}
+
+/* État déplié/réduit de l'encart, mémorisé par appareil. Par défaut : réduit
+   sur téléphone, déplié sur grand écran. */
+let lastHomeSummary = null;
+const HOME_SUMMARY_KEY = "ocpp_home_summary_open";
+function homeSummaryOpen() {
+  try {
+    const v = localStorage.getItem(HOME_SUMMARY_KEY);
+    if (v === "1") return true;
+    if (v === "0") return false;
+  } catch (e) {}
+  return !window.matchMedia("(max-width: 720px)").matches;
+}
+function toggleHomeSummary() {
+  const next = !homeSummaryOpen();
+  try { localStorage.setItem(HOME_SUMMARY_KEY, next ? "1" : "0"); } catch (e) {}
+  if (lastHomeSummary) renderHomeSummary(lastHomeSummary);
 }
 
 /* Résume les conditions de programmation applicables à un connecteur donné
@@ -2727,7 +2789,7 @@ function renderHistory() {
       const canEditSession = isAdmin() || (currentUser.vehicle_ids && s.vehicle_id && currentUser.vehicle_ids.includes(s.vehicle_id));
       return `<tr>
       <td data-label="Borne">${bornCell}</td><td data-label="Conn.">${s.connector_id ?? "–"}</td><td data-label="Véhicule">${esc(s.vehicle_name || "–")}${s.vehicle_deleted ? ' <span class="badge off" style="padding:.05rem .35rem">suppr.</span>' : ""}</td>
-      <td data-label="Début">${formatDateTime(s.start_time)}</td><td data-label="Fin">${endCell}${s.close_reason ? ` <span class="badge warn" style="padding:.05rem .35rem" title="Session clôturée par le serveur faute de fin reçue de la borne : les données de fin (énergie, coût) peuvent être incomplètes. Elles sont corrigées automatiquement si les relevés arrivent en retard.">auto</span>` : ""}</td><td data-label="Charge">${chargeDur}</td><td data-label="Branché" class="muted">${pluggedDur}</td>
+      <td data-label="Début">${formatDateTime(s.start_time)}${s.start_attempts > 1 ? ` <span class="badge" style="padding:.05rem .35rem" title="La borne a coupé la charge quelques secondes après le démarrage (véhicule vu comme débranché). Le serveur l'a relancée et a regroupé les tentatives en une seule charge.">${s.start_attempts} essais</span>` : ""}</td><td data-label="Fin">${endCell}${s.close_reason ? ` <span class="badge warn" style="padding:.05rem .35rem" title="Session clôturée par le serveur faute de fin reçue de la borne : les données de fin (énergie, coût) peuvent être incomplètes. Elles sont corrigées automatiquement si les relevés arrivent en retard.">auto</span>` : ""}</td><td data-label="Charge">${chargeDur}</td><td data-label="Branché" class="muted">${pluggedDur}</td>
       <td data-label="kWh">${kWh(s.energy_wh)}</td><td data-label="P. max">${kW(s.power_max_w)}</td><td data-label="Coût">${eur(s.cost)}</td><td data-label="Tarif">${esc(s.tariff_plan_name || "–")}</td>
       <td data-label="km">${num(s.odometer_km)}</td><td data-label="km parc.">${num(s.km_since_last)}</td><td data-label="kWh/100">${s.kwh_per_100km != null ? s.kwh_per_100km : "–"}</td>
       <td data-label="% init.">${num(s.battery_percent_start)}</td><td data-label="% fin">${num(s.battery_percent_end)}${est}</td>
@@ -2881,6 +2943,39 @@ async function createExternalCharge() {
 // sauvegarde (export) et restauration (import) des données. Prévu pour
 // accueillir la future gestion des profils utilisateurs (attribution de
 // véhicules à un profil, permissions par geste).
+/* Zones repliables des Réglages : état mémorisé par appareil, toutes
+   réduites par défaut pour une fenêtre compacte. */
+const SETTINGS_OPEN_KEY = "ocpp_settings_open";
+function settingsOpenMap() {
+  try { return JSON.parse(localStorage.getItem(SETTINGS_OPEN_KEY) || "{}") || {}; } catch (e) { return {}; }
+}
+function settingsSection(key, title, body, opts = {}) {
+  const open = settingsOpenMap()[key] === true;
+  return `
+    <div class="set-sec${open ? " open" : ""}" data-sec="${key}">
+      <div class="section-title set-sec-head" role="button" tabindex="0" aria-expanded="${open}" style="${opts.titleStyle || ""}"
+        onclick="toggleSettingsSection('${key}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleSettingsSection('${key}')}">
+        <span class="set-sec-name"><svg class="set-sec-chev"><use href="#i-chevron"/></svg>${title}<span class="set-sec-hint" id="set-sec-hint-${key}">${opts.hint ? `· ${opts.hint}` : ""}</span></span>
+        ${opts.action || ""}
+      </div>
+      <div class="set-sec-body">${body}</div>
+    </div>`;
+}
+function toggleSettingsSection(key) {
+  const el = document.querySelector(`.set-sec[data-sec="${key}"]`);
+  if (!el) return;
+  const open = !el.classList.contains("open");
+  el.classList.toggle("open", open);
+  el.querySelector(".set-sec-head").setAttribute("aria-expanded", open);
+  const map = settingsOpenMap();
+  map[key] = open;
+  try { localStorage.setItem(SETTINGS_OPEN_KEY, JSON.stringify(map)); } catch (e) {}
+}
+function setSettingsHint(key, text) {
+  const el = document.getElementById(`set-sec-hint-${key}`);
+  if (el) el.textContent = text ? `· ${text}` : "";
+}
+
 async function openSettingsModal() {
   openModalConnector = null;
   const adminOnly = isAdmin();
@@ -2895,8 +2990,7 @@ async function openSettingsModal() {
   }
 
   // Sections communes
-  let passwordSection = `
-    <div class="section-title" style="margin-top:0">Mon compte</div>
+  let passwordSection = settingsSection("account", "Mon compte", `
     <p class="small" style="margin:0 0 .6rem">
       <span class="badge ${isAdmin() ? "ok" : "accent"}">${esc(currentUser.role || "")}</span>
       <b style="margin-left:.4rem">${esc(currentUser.username || "")}</b>
@@ -2910,32 +3004,31 @@ async function openSettingsModal() {
         <button class="btn btn-sm btn-primary" onclick="changeMyPassword()" ${isBuiltinAdmin ? "disabled" : ""}>Modifier</button>
       </div>
       ${isBuiltinAdmin ? `<p class="tiny muted" style="margin:.5rem 0 0">Géré par la configuration de l'add-on Home Assistant (option « admin_password »).</p>` : ""}
-    </div>`;
+    </div>`, { hint: esc(currentUser.username || ""), titleStyle: "margin-top:0" });
+
+  const notifSection = settingsSection("notifications", "Notifications",
+    `<div class="card form-card" id="notif-card"><div class="tiny muted">Chargement…</div></div>`);
 
   let dataSection = "";
   if (hasPerm("can_export_import")) {
-    dataSection = `
-    <div class="section-title">Données (sauvegarde)</div>
+    dataSection = settingsSection("data", "Données (sauvegarde)", `
     <p class="small muted" style="margin:.1rem 0 .8rem">Exportez l'intégralité des données et de la configuration dans un fichier JSON, ou réimportez une sauvegarde. Le mot de passe administrateur n'est pas inclus dans l'export.</p>
     <div class="cluster">
       <button class="btn btn-sm" onclick="exportData()"><svg><use href="#i-download"/></svg>Exporter (JSON)</button>
       <button class="btn btn-sm" onclick="document.getElementById('import-file').click()"><svg><use href="#i-upload"/></svg>Importer…</button>
-    </div>`;
+    </div>`);
   }
 
   let usersSection = "";
   if (adminOnly) {
-    usersSection = `
-    <div class="section-title">Utilisateurs
-      <button class="btn btn-sm st-action" onclick="openCreateUserModal()"><svg><use href="#i-plus"/></svg>Ajouter</button>
-    </div>
-    <div id="settings-users-list"><div class="empty small">Chargement…</div></div>`;
+    usersSection = settingsSection("users", "Utilisateurs",
+      `<div id="settings-users-list"><div class="empty small">Chargement…</div></div>`,
+      { action: `<button class="btn btn-sm st-action" onclick="event.stopPropagation(); openCreateUserModal()"><svg><use href="#i-plus"/></svg>Ajouter</button>` });
   }
 
   let advancedSection = "";
   if (adminOnly) {
-    advancedSection = `
-    <div class="section-title">Avancé</div>
+    advancedSection = settingsSection("advanced", "Avancé", `
     <div class="card form-card">
       <label class="cluster center" style="gap:.5rem; cursor:pointer">
         <input type="checkbox" id="set-debug-mode" ${currentUser.debug_mode ? "checked" : ""} onchange="toggleDebugMode(this.checked)">
@@ -2962,31 +3055,245 @@ async function openSettingsModal() {
       </label>
       <p class="tiny muted" style="margin:.4rem 0 0">Désactivé par défaut. Quand il est activé, le serveur redémarre la borne (reset logiciel) uniquement si aucune charge n'est en cours sur elle, et au plus une fois toutes les 30 minutes. Sans cette option, le défaut est seulement signalé à tous les utilisateurs.</p>
     </div>
+    <div class="card form-card" style="margin-top:.6rem">
+      <label class="field"><span>Relances automatiques d'une charge coupée au démarrage</span>
+        <select id="set-start-retry" disabled onchange="saveStartRetry(this.value)" style="width:220px">
+          ${[0, 1, 2, 3, 4, 5].map(n => `<option value="${n}">${n === 0 ? "Aucune (désactivé)" : n + (n === 1 ? " relance" : " relances")}${n === 3 ? " (par défaut)" : ""}</option>`).join("")}
+        </select>
+      </label>
+      <p class="tiny muted" style="margin:.4rem 0 0">Quand la borne coupe la charge quelques secondes après son démarrage en croyant le véhicule débranché (fréquent avec un véhicule en veille), le serveur la relance avec le même véhicule, jusqu'à ce nombre de fois. Les tentatives sont regroupées en une seule charge dans l'historique, y compris quand la charge est relancée à la main dans les 2 minutes (même avec la relance désactivée).</p>
+    </div>
+    <div class="card form-card" style="margin-top:.6rem">
+      <label class="field"><span>Alerte « véhicule branché sans charge » après</span>
+        <select id="set-plugged-idle" disabled onchange="savePluggedIdle(this.value)" style="width:220px">
+          ${[10, 15, 30, 60].map(n => `<option value="${n}">${n} min${n === 15 ? " (par défaut)" : ""}</option>`).join("")}
+        </select>
+      </label>
+      <p class="tiny muted" style="margin:.4rem 0 0">Délai avant de notifier un véhicule branché sans charge lancée, ou une charge lancée que le véhicule ne consomme pas. Une seule alerte par branchement ; rien n'est envoyé pendant une pause programmée.</p>
+    </div>
     <div class="card form-card" style="margin-top:.6rem; border-left:3px solid var(--warn)">
       <div class="spread">
         <div><b>Redémarrer le serveur</b><div class="tiny muted">Redémarre l'add-on via Home Assistant. Les bornes se déconnectent puis se reconnectent d'elles-mêmes, l'application se recharge automatiquement quand le serveur est de retour (environ 30 s à 1 min).</div></div>
         <button class="btn btn-sm" onclick="restartServer()"><svg><use href="#i-refresh"/></svg>Redémarrer</button>
       </div>
-    </div>`;
+    </div>`);
   }
 
   let dangerSection = "";
   if (adminOnly) {
-    dangerSection = `
-    <div class="section-title" style="color:var(--danger)">Zone de danger</div>
+    dangerSection = settingsSection("danger", "Zone de danger", `
     <div class="card" style="border-left:3px solid var(--danger); background:var(--danger-soft)">
       <p class="small" style="margin:0 0 .6rem"><b>Supprimer tout l'historique</b> : efface définitivement toutes les sessions de charge (OCPP et externes). Les bornes, véhicules et abonnements sont conservés. Action irréversible.</p>
       <button class="btn btn-danger btn-sm" onclick="deleteAllHistory()"><svg><use href="#i-trash"/></svg>Supprimer tout l'historique…</button>
-    </div>`;
+    </div>`, { titleStyle: "color:var(--danger)" });
   }
 
   const html = `<div class="modal-head"><h2><svg style="width:1.1em;height:1.1em;vertical-align:-.15em"><use href="#i-cog"/></svg> Réglages</h2>
     <button class="btn btn-icon btn-ghost" onclick="closeModal()"><svg><use href="#i-close"/></svg></button></div>
-    ${passwordSection}${dataSection}${usersSection}${advancedSection}${dangerSection}`;
+    ${passwordSection}${notifSection}${dataSection}${usersSection}${advancedSection}${dangerSection}`;
 
   openModal(html);
 
-  if (adminOnly) { loadSettingsUsers(); loadAutoResetSetting(); }
+  loadNotificationSettings();
+  if (adminOnly) { loadSettingsUsers(); loadAutoResetSetting(); loadStartRetrySetting(); loadPluggedIdleSetting(); }
+}
+
+async function loadPluggedIdleSetting() {
+  const sel = document.getElementById("set-plugged-idle");
+  if (!sel) return;
+  try {
+    const d = await fetch("api/settings/plugged-idle", { headers: authHeaders() }).then(r => r.json());
+    sel.value = String(d.minutes); sel.dataset.current = String(d.minutes); sel.disabled = false;
+  } catch (e) {}
+}
+async function savePluggedIdle(value) {
+  const sel = document.getElementById("set-plugged-idle");
+  const n = parseInt(value, 10);
+  const { ok } = await apiCall("api/settings/plugged-idle", { method: "PUT", headers: jsonHeaders(), body: JSON.stringify({ minutes: n }) },
+    `Alerte « branché sans charge » après ${n} min`);
+  if (sel) { if (ok) sel.dataset.current = String(n); else sel.value = sel.dataset.current || "15"; }
+}
+
+/* ========================= NOTIFICATIONS ========================= */
+/* Réglages par utilisateur : catégories, push sur cet appareil (PWA, même
+   application fermée) et service notify de Home Assistant. */
+let notifState = null;
+function pushSupport() {
+  if (!window.isSecureContext) return { ok: false, why: "Les notifications push demandent une connexion HTTPS (adresse externe ou Home Assistant en HTTPS)." };
+  if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
+    const ios = /iPad|iPhone|iPod/.test(navigator.userAgent);
+    const standalone = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone;
+    if (ios && !standalone) return { ok: false, why: "Sur iPhone et iPad, installez d'abord l'application sur l'écran d'accueil (Partager, « Sur l'écran d'accueil »), puis ouvrez-la depuis l'icône." };
+    return { ok: false, why: "Ce navigateur ne prend pas en charge les notifications push." };
+  }
+  return { ok: true };
+}
+async function currentPushSubscription() {
+  try {
+    const reg = await navigator.serviceWorker.getRegistration();
+    return reg ? await reg.pushManager.getSubscription() : null;
+  } catch (e) { return null; }
+}
+function b64urlToBytes(s) {
+  const pad = "=".repeat((4 - s.length % 4) % 4);
+  const raw = atob((s + pad).replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from(raw, c => c.charCodeAt(0));
+}
+async function loadNotificationSettings() {
+  const el = document.getElementById("notif-card");
+  if (!el) return;
+  try {
+    const st = await fetch("api/notifications/settings", { headers: authHeaders() }).then(r => r.json());
+    const [ha, sub] = await Promise.all([
+      st.ha_allowed
+        ? fetch("api/notifications/ha-services", { headers: authHeaders() }).then(r => r.json()).catch(() => ({ available: false, services: [] }))
+        : Promise.resolve(null),
+      pushSupport().ok ? currentPushSubscription() : Promise.resolve(null),
+    ]);
+    notifState = { st, ha, sub };
+    renderNotificationSettings();
+  } catch (e) {
+    el.innerHTML = `<div class="tiny muted">Réglages des notifications indisponibles.</div>`;
+  }
+}
+/* Services HA : objets {service, label, kind} (0.19.47) ou noms seuls. */
+function haServiceList(ha) {
+  return ((ha && ha.services) || []).map(s => typeof s === "string" ? { service: s, label: s, kind: null } : s);
+}
+/* Parcours : 1. où recevoir (canaux), 2. quoi recevoir, proposé seulement
+   quand au moins un canal est actif. */
+function renderNotificationSettings() {
+  const el = document.getElementById("notif-card");
+  if (!el || !notifState) return;
+  const { st, ha, sub } = notifState;
+  const sup = pushSupport();
+  const perm = ("Notification" in window) ? Notification.permission : "default";
+  const chosen = st.ha_services || [];
+
+  // --- Canal 1 : application (push) ---
+  let device;
+  if (!sup.ok) device = `<p class="tiny muted" style="margin:.3rem 0 0">${esc(sup.why)}</p>`;
+  else if (perm === "denied") device = `<p class="tiny muted" style="margin:.3rem 0 0">Les notifications sont bloquées pour ce site dans les réglages du navigateur ou du téléphone.</p>`;
+  else device = sub
+    ? `<div class="cluster center" style="gap:.5rem; margin-top:.35rem"><span class="badge ok">Activé sur cet appareil</span><button class="btn btn-sm" onclick="disablePushHere()">Désactiver</button></div>`
+    : `<div style="margin-top:.35rem"><button class="btn btn-sm btn-primary" onclick="enablePushHere()">Activer sur cet appareil</button></div>`;
+  const others = st.push_devices - (sub ? 1 : 0);
+  const pushBlock = `
+    <div class="notif-channel">
+      <b class="small">Application</b>
+      <div class="tiny muted">Notification sur le téléphone ou l'ordinateur, même application fermée.${others > 0 ? ` Déjà activé sur ${others} autre${others > 1 ? "s" : ""} appareil${others > 1 ? "s" : ""}.` : ""}</div>
+      ${device}
+    </div>`;
+
+  // --- Canal 2 : Home Assistant (administrateurs) ---
+  let haBlock = "";
+  if (st.ha_allowed) {
+    const known = haServiceList(ha);
+    const list = [...known, ...chosen.filter(s => !known.some(k => k.service === s)).map(s => ({ service: s, label: s, kind: null, missing: true }))];
+    let body;
+    if (!ha || !ha.available) body = `<p class="tiny muted" style="margin:.3rem 0 0">${esc((ha && ha.detail) || "Home Assistant indisponible")}</p>`;
+    else if (!list.length) body = `<p class="tiny muted" style="margin:.3rem 0 0">Aucun service de notification dans Home Assistant.</p>`;
+    else body = `<div style="margin-top:.3rem; max-height:12rem; overflow:auto">${list.map(s => `
+        <label class="cluster" style="gap:.45rem; cursor:pointer; margin:.25rem 0; flex-wrap:nowrap; align-items:flex-start">
+          <input type="checkbox" class="notif-ha" style="margin-top:.2rem" value="${esc(s.service)}" ${chosen.includes(s.service) ? "checked" : ""} onchange="saveNotificationSettings()">
+          <span><span class="small">${esc(s.label)}</span>${s.missing ? ` <span class="tiny muted">(introuvable)</span>` : ""}
+            <span class="tiny muted" style="display:block">${s.kind ? esc(s.kind) + " · " : ""}notify.${esc(s.service)}</span></span></label>`).join("")}</div>`;
+    haBlock = `
+    <div class="notif-channel">
+      <b class="small">Home Assistant</b>
+      <div class="tiny muted">Envoi par un ou plusieurs services de notification de Home Assistant.</div>
+      ${body}
+    </div>`;
+  }
+
+  // --- Types, seulement si un canal est actif ---
+  const channelOn = st.push_devices > 0 || chosen.length > 0;
+  const types = channelOn
+    ? `<div class="notif-step"><b class="small">2. Quoi recevoir</b>
+        <div class="tiny muted" style="margin-bottom:.25rem">Uniquement ce qui concerne vos véhicules et vos bornes.</div>
+        ${st.available_categories.map(c => `
+        <label class="cluster center" style="gap:.45rem; cursor:pointer; margin:.15rem 0">
+          <input type="checkbox" class="notif-cat" value="${esc(c.key)}" ${st.categories.includes(c.key) ? "checked" : ""} onchange="saveNotificationSettings()">
+          <span>${esc(c.label)}</span></label>`).join("")}
+        <div style="margin-top:.6rem"><button class="btn btn-sm" onclick="sendTestNotification()">Envoyer une notification de test</button></div>
+      </div>`
+    : `<div class="notif-step"><b class="small muted">2. Quoi recevoir</b>
+        <div class="tiny muted">Activez d'abord au moins un canal ci-dessus.</div></div>`;
+
+  el.innerHTML = `
+    <div class="notif-step"><b class="small">1. Où recevoir</b>${pushBlock}${haBlock}</div>
+    ${types}`;
+
+  const channels = (st.push_devices > 0 ? 1 : 0) + (chosen.length > 0 ? 1 : 0);
+  setSettingsHint("notifications", channelOn
+    ? `${channels} canal${channels > 1 ? "aux" : ""}, ${st.categories.length}/${st.available_categories.length} types`
+    : "désactivées");
+}
+async function saveNotificationSettings() {
+  if (!notifState) return;
+  const catBoxes = [...document.querySelectorAll(".notif-cat")];
+  const categories = catBoxes.length ? catBoxes.filter(c => c.checked).map(c => c.value) : notifState.st.categories;
+  const haBoxes = [...document.querySelectorAll(".notif-ha")];
+  const ha_services = haBoxes.length ? haBoxes.filter(c => c.checked).map(c => c.value) : (notifState.st.ha_services || []);
+  const body = { categories, push_enabled: notifState.st.push_enabled, ha_services: notifState.st.ha_allowed ? ha_services : [] };
+  const { ok, data } = await apiCall("api/notifications/settings", { method: "PUT", headers: jsonHeaders(), body: JSON.stringify(body) }, "Notifications enregistrées");
+  if (ok) { notifState.st = data; }
+  renderNotificationSettings();
+}
+async function enablePushHere() {
+  try {
+    const perm = await Notification.requestPermission();
+    if (perm !== "granted") { toast("Autorisation refusée : les notifications restent désactivées", "err"); renderNotificationSettings(); return; }
+    const reg = await navigator.serviceWorker.register("sw.js");
+    await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64urlToBytes(notifState.st.vapid_public_key) });
+    const j = sub.toJSON();
+    const { ok, data } = await apiCall("api/notifications/push/subscribe", { method: "POST", headers: jsonHeaders(),
+      body: JSON.stringify({ endpoint: j.endpoint, keys: j.keys, user_agent: navigator.userAgent }) }, "Notifications activées sur cet appareil");
+    if (ok) { notifState.sub = sub; notifState.st.push_devices = data.push_devices; }
+  } catch (e) {
+    toast("Activation impossible : " + (e && e.message ? e.message : e), "err");
+  }
+  renderNotificationSettings();
+}
+async function disablePushHere() {
+  const sub = notifState && notifState.sub;
+  if (!sub) return;
+  try {
+    const { ok, data } = await apiCall("api/notifications/push/unsubscribe", { method: "POST", headers: jsonHeaders(), body: JSON.stringify({ endpoint: sub.endpoint }) }, "Notifications désactivées sur cet appareil");
+    await sub.unsubscribe().catch(() => {});
+    if (ok) notifState.st.push_devices = data.push_devices;
+    notifState.sub = null;
+  } catch (e) {}
+  renderNotificationSettings();
+}
+async function sendTestNotification() {
+  const { ok, data } = await apiCall("api/notifications/test", { method: "POST", headers: jsonHeaders() });
+  if (!ok) return;
+  const parts = [];
+  if (data.push || data.push_failed) parts.push(`push : ${data.push} envoyée${data.push > 1 ? "s" : ""}${data.push_failed ? `, ${data.push_failed} en échec` : ""}`);
+  if (data.ha || data.ha_failed) parts.push(`Home Assistant : ${data.ha} envoyée${data.ha > 1 ? "s" : ""}${data.ha_failed ? `, ${data.ha_failed} en échec` : ""}`);
+  if (!parts.length) { toast("Aucun canal configuré : activez cet appareil ou choisissez un service Home Assistant", "err"); return; }
+  const failed = data.push_failed || data.ha_failed;
+  toast("Test " + parts.join(" · ") + (data.errors && data.errors.length ? " (" + data.errors[0] + ")" : ""), failed ? "err" : "ok");
+}
+
+async function loadStartRetrySetting() {
+  const sel = document.getElementById("set-start-retry");
+  if (!sel) return;
+  try {
+    const d = await fetch("api/settings/start-retry", { headers: authHeaders() }).then(r => r.json());
+    sel.value = String(d.max_retries);
+    sel.dataset.current = String(d.max_retries);
+    sel.disabled = false;
+  } catch (e) {}
+}
+async function saveStartRetry(value) {
+  const sel = document.getElementById("set-start-retry");
+  const n = parseInt(value, 10);
+  const { ok } = await apiCall("api/settings/start-retry", { method: "PUT", headers: jsonHeaders(), body: JSON.stringify({ max_retries: n }) },
+    n === 0 ? "Relance automatique désactivée" : `Relance automatique : ${n} au plus`);
+  if (sel) { if (ok) sel.dataset.current = String(n); else sel.value = sel.dataset.current || "3"; }
 }
 
 async function loadAutoResetSetting() {
@@ -3105,6 +3412,7 @@ function copyPackagesText() {
 async function loadSettingsUsers() {
   const el = document.getElementById("settings-users-list"); if (!el) return;
   const users = await fetch("api/users", { headers: authHeaders() }).then(r => r.json());
+  setSettingsHint("users", users.length ? `${users.length} compte${users.length > 1 ? "s" : ""}` : "");
   if (!users.length) { el.innerHTML = `<div class="empty small">Aucun utilisateur.</div>`; return; }
   el.innerHTML = users.map(u => `
     <div class="card" style="margin:.35rem 0; padding:.55rem .75rem">

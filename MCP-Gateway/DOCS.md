@@ -1,0 +1,222 @@
+# MCP Gateway
+
+MCP Gateway gives your AI assistant (Claude, ChatGPT, Cursor, or any MCP
+client) **one MCP endpoint** in front of several MCP servers:
+
+- **local servers**, started inside the add-on from a command (`npx`, `uvx`,
+  ...), the way Claude Desktop runs them;
+- **remote servers** reached over your network in Streamable HTTP or SSE
+  (another add-on, a NAS, a container, a second Home Assistant...).
+
+The client sees a single server whose tools are named `<server>_<tool>`. The
+gateway checks an API key on every request, so the servers behind it never
+have to be exposed themselves.
+
+It is built on [agentgateway](https://agentgateway.dev), an open source MCP
+proxy from the Linux Foundation.
+
+```
+MCP client ── HTTPS + API key ──► reverse proxy ──► MCP Gateway :8780/mcp
+                                                     ├─ local server (stdio)
+                                                     ├─ http://192.168.1.10:8765/mcp
+                                                     └─ http://another-addon:9583/mcp
+```
+
+## Quick start
+
+1. Install and start the add-on, then open **MCP Gateway** in the sidebar
+   (or the **Open web UI** button of the add-on).
+2. Click **Add a server** and pick one in the catalog (Synology, Home
+   Assistant, Fetch, GitHub...), fill in its few fields, or paste a
+   configuration copied from a README.
+3. Click **Test** to check that the server starts and to see its tools, untick
+   the ones you do not want, then **Save** and **Apply**.
+4. Copy the endpoint and the `Authorization` header shown in the
+   **Connection** card into your MCP client.
+
+## The web page
+
+Everything is managed from the page in the sidebar. It is served through
+Home Assistant (Ingress): only users logged in to Home Assistant can open it,
+and it is not published on any port.
+
+- **Status**: running, idle (no enabled server) or error, with the reason.
+  Each server shows how many tools the running gateway exposes for it.
+- **Connection**: endpoint URL, API key (show, copy, create a new one) and the
+  exact header to send.
+- **Servers**: enable or disable with the switch, edit, delete. Changes are
+  saved at once but only become active when you click **Apply**, which
+  restarts the gateway in a few seconds. A banner reminds you of pending
+  changes.
+- **Add a server**:
+  - **Catalog**: ready-made servers. You only fill in addresses and
+    credentials; safe tool filters are set where it matters (for Synology,
+    deletions and admin changes are hidden).
+  - **Manual**: a form for a local command or a network URL.
+  - **Paste JSON**: a `{"mcpServers": {...}}` block as found in most READMEs.
+- **Edit a server**: command, arguments, environment variables, or URL,
+  transport and headers. Secrets are masked. **Test** connects to the server
+  exactly as the gateway will and lists its tools with their description:
+  untick the ones to hide.
+- **Log**: the last lines of the gateway log.
+- **Edit the file directly**: the raw `mcp_servers.json`, checked before it is
+  saved.
+
+### Catalog
+
+| Template | Kind | Notes |
+|---|---|---|
+| Synology NAS | local (`uvx mcp-server-synology`) | DSM 7. Use a dedicated DSM account. |
+| Home Assistant (built-in MCP server) | network | Needs the Model Context Protocol integration and a long-lived token. |
+| Home Assistant (ha-mcp) | network | The URL with its secret path given by ha-mcp. |
+| Fetch | local | Fetches web pages as Markdown. |
+| Time | local | Current time and time zones. |
+| Filesystem | local | One folder: `/share` (read-write) or `/media` (read-only) are mapped. |
+| Memory | local | Knowledge graph stored in the add-on data. |
+| GitHub | network | GitHub's hosted server, with a personal access token. |
+| Everything (test) | local | Sample tools, to check a client. |
+
+## Servers file
+
+The page reads and writes `mcp_servers.json` in the add-on config folder
+(`/addon_configs/<repository>_mcp_gateway/`, reachable with Studio Code
+Server, File editor or the Samba `addon_configs` share). You can also edit it
+by hand: the page reloads it every time, then use **Apply**.
+
+The format is the `mcpServers` object used by Claude Desktop and most MCP
+server READMEs, so you can usually paste their examples as they are.
+
+```json
+{
+  "mcpServers": {
+    "synology": {
+      "command": "uvx",
+      "args": ["mcp-server-synology"],
+      "env": {
+        "SYNOLOGY_URL": "https://192.168.1.10:5001",
+        "SYNOLOGY_USERNAME": "mcp",
+        "SYNOLOGY_PASSWORD": "secret"
+      },
+      "deniedTools": ["*delete*", "synology_container_*"]
+    },
+    "home": {
+      "url": "http://192.168.1.20:9583/private_abc123",
+      "type": "http"
+    },
+    "notes": {
+      "url": "https://notes.example.com/mcp",
+      "headers": { "Authorization": "Bearer another-token" },
+      "allowedTools": ["search_*", "read_note"]
+    }
+  }
+}
+```
+
+| Field | Applies to | Meaning |
+|---|---|---|
+| `command`, `args`, `env` | local | Program started by the gateway, talking MCP over stdio. |
+| `url` | remote | Server address, starting with `http://` or `https://`. |
+| `type` | remote | `http` (Streamable HTTP, default) or `sse`. |
+| `headers` | remote | Headers sent to that server, for example its own token. |
+| `insecureTls` | remote | `true` accepts a self-signed certificate. |
+| `allowedTools` | both | Only these tools are exposed. `*` and `?` wildcards. |
+| `deniedTools` | both | These tools are hidden and refused. Applied after `allowedTools`. |
+| `disabled` | both | `true` keeps the entry without starting it. |
+
+Notes:
+
+- **Server names** use letters, digits and `-` only. `_` is reserved: it joins
+  the server name and the tool name.
+- **Tool filters** use the tool names of the server itself, without prefix.
+  Hidden tools are also refused if a client calls them anyway. Use them: a
+  client works better with a few dozen tools than with a few hundred.
+- **Local servers**: `npx` (Node.js 24), `uvx` (Python) and `git` are available
+  in the add-on. Packages are cached in `/data`, so only the first start
+  downloads them. The add-on cannot run servers that need Docker.
+- After editing the file by hand, click **Apply** on the page (or restart the
+  add-on).
+
+## Options
+
+| Option | Default | Description |
+|---|---|---|
+| `servers_file` | `mcp_servers.json` | Servers file name in the add-on config folder. |
+| `api_keys` | empty | Accepted keys (16 characters minimum). Empty: generated key, see `api_key.txt`. |
+| `allow_unauthenticated` | `false` | Disables authentication. Only on a trusted network, or behind a proxy that authenticates. |
+| `prefix_mode` | `always` | `conditional` prefixes a tool only when two servers share its name. |
+| `failure_mode` | `fail_open` | `fail_open`: a server that is down is skipped. `fail_closed`: every request fails. |
+| `sse_keep_alive_seconds` | `30` | Keep-alive on long streams, so a reverse proxy keeps them open. `0` disables. |
+| `log_level` | `info` | `trace`, `debug`, `info`, `warn` or `error`. |
+
+To replace the generated key, use **New key** in the Connection card of the
+web page. Keys set in `api_keys` are managed in the add-on options only, and
+are never shown on the page.
+
+## Using it from Claude (claude.ai, desktop and mobile apps)
+
+Claude connects to custom connectors from Anthropic's cloud, so the gateway
+must be reachable from the Internet over HTTPS.
+
+1. Publish port 8780 through your reverse proxy (NGINX Proxy Manager,
+   Cloudflare Tunnel, Traefik...) under a name such as
+   `https://mcp.example.com`. See the NGINX example below.
+2. In Claude: **Settings > Connectors > Add custom connector**, URL
+   `https://mcp.example.com/mcp`.
+3. In **Request headers**, add `Authorization` with the value `Bearer <key>`.
+
+Other clients:
+
+- **Claude Code**: `claude mcp add --transport http gateway https://mcp.example.com/mcp --header "Authorization: Bearer <key>"`
+- **Clients without header support**: they can still use the gateway through
+  [mcp-remote](https://www.npmjs.com/package/mcp-remote):
+  `npx mcp-remote https://mcp.example.com/mcp --header "Authorization:Bearer <key>"`
+
+### NGINX example
+
+Streams must not be buffered and must be allowed to stay open:
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name mcp.example.com;
+    # ssl_certificate ...;
+
+    location / {
+        proxy_pass http://192.168.1.20:8780;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header Connection "";
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 1h;
+        proxy_send_timeout 1h;
+    }
+}
+```
+
+## Security
+
+- Every request must carry a valid API key, unless you enable
+  `allow_unauthenticated`. The key opens **every tool of every server**:
+  keep it secret, give the servers behind it the least rights they need (a
+  read-only account, for example) and hide destructive tools with
+  `deniedTools`.
+- Always publish the gateway over HTTPS: the key travels in a header.
+- The gateway has no access to the Home Assistant or Supervisor APIs. The
+  servers you run inside it only get the variables you give them in `env`.
+- `mcp_servers.json` usually holds passwords: it is stored in the add-on
+  config folder, which is included in Home Assistant backups.
+
+## Troubleshooting
+
+- **Status "Error"**: the reason is shown on the page and in the log
+  (`configuration error ...`). Fix the server concerned, then **Apply**.
+- **Use Test first**: it starts the server alone and shows its own error
+  output, which is the quickest way to find a wrong password or URL.
+- **A server is missing from the tool list**: with `fail_open`, a server that
+  fails to start or to answer is skipped. Its error is in the log. Set
+  `log_level` to `debug` for details.
+- **A local server is slow on first start**: `npx`/`uvx` are downloading it.
+  Later starts use the cache.
+- **The client gets 401**: the `Authorization` header is missing, or it does
+  not start with `Bearer ` followed by one of the keys.
