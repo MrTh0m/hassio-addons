@@ -178,15 +178,19 @@ def web_api_checks():
 
     deadline = time.time() + TIMEOUT
     while True:
-        status, session, result = initialize()
-        if status == 200 and isinstance(result, dict) and "result" in result:
-            post({"jsonrpc": "2.0", "method": "notifications/initialized"}, session=session)
-            _, _, listed = post({"jsonrpc": "2.0", "id": 6, "method": "tools/list"}, session=session)
-            names = {tool["name"].split("_", 1)[0] for tool in listed.get("result", {}).get("tools", [])}
-            missing = {t["defaultName"] for t in (by_id[i] for i in CATALOG_CHECKS)} - names
-            if not missing:
-                break
-        else:
+        # The gateway is restarting: refused or reset connections are expected.
+        try:
+            status, session, result = initialize()
+            if status == 200 and isinstance(result, dict) and "result" in result:
+                post({"jsonrpc": "2.0", "method": "notifications/initialized"}, session=session)
+                _, _, listed = post({"jsonrpc": "2.0", "id": 6, "method": "tools/list"}, session=session)
+                names = {tool["name"].split("_", 1)[0] for tool in listed.get("result", {}).get("tools", [])}
+                missing = {t["defaultName"] for t in (by_id[i] for i in CATALOG_CHECKS)} - names
+                if not missing:
+                    break
+            else:
+                missing = {"gateway"}
+        except (urllib.error.URLError, ConnectionError, OSError):
             missing = {"gateway"}
         if time.time() > deadline:
             check(False, f"catalog servers exposed by the gateway (missing: {sorted(missing)})")
