@@ -167,3 +167,10 @@ def test_matches_agentgateway_schema():
         }
     )
     jsonschema.validate(config, schema)
+
+
+def test_template_marker_is_accepted_and_not_passed_on():
+    config = build({"nas": {"template": "synology", "command": "uvx", "args": ["mcp-server-synology"]}})
+    assert "template" not in json.dumps(config)
+    with pytest.raises(gc.ConfigError, match="template"):
+        gc.validate_entry("nas", {"template": 3, "command": "uvx"})
