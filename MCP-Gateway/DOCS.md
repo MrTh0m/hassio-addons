@@ -74,11 +74,17 @@ and it is not published on any port.
 
 ### Catalog
 
+The catalog has two parts: the **bundles** of the bundle repositories (see
+[Bundles](#bundles) below) and the ready-made servers of the add-on.
+
+| Bundle | Notes |
+|---|---|
+| TP-Link Omada | Omada SDN controller through its Open API, read-only. See below. |
+| Freebox | Freebox OS (Ultra, Pop, Delta, Revolution, mini 4K), read only unless writes are allowed. See below. |
+
 | Template | Kind | Notes |
 |---|---|---|
 | Synology NAS | local (`uvx mcp-server-synology`) | DSM 7. Use a dedicated DSM account. |
-| TP-Link Omada | built in, read-only | Omada SDN controller through its Open API. See below. |
-| Freebox | built in | Freebox OS (Ultra, Pop, Delta, Revolution, mini 4K), read only unless writes are allowed. See below. |
 | Home Assistant (built-in MCP server) | network | Needs the Model Context Protocol integration and a long-lived token. |
 | Home Assistant (ha-mcp) | network | The URL with its secret path given by ha-mcp. |
 | Fetch | local | Fetches web pages as Markdown. |
@@ -88,10 +94,39 @@ and it is not published on any port.
 | GitHub | network | GitHub's hosted server, with a personal access token. |
 | Everything (test) | local | Sample tools, to check a client. |
 
+### Bundles
+
+A bundle is an MCP server packed in one `.mcpb` file (the
+[MCP Bundle format](https://github.com/modelcontextprotocol/mcpb): a zip with
+a `manifest.json`). A bundle repository publishes these files with a catalog
+in the format of the [MCP Registry](https://github.com/modelcontextprotocol/registry),
+where each server points to its `.mcpb` file and gives its SHA-256.
+
+- **Install**: click a bundle in the catalog. The add-on downloads the file,
+  checks its SHA-256 against the catalog (a file that does not match is not
+  installed), unpacks it in the add-on data and opens the form made from its
+  settings (`user_config`). The server only exists once the form is saved.
+- **Repositories** tab: add or remove repositories. Accepted addresses: a
+  GitHub repository (its `catalog.json` on the default branch), the address
+  of a catalog ending with `.json`, or the address of an MCP registry (its
+  `/v0.1/servers` list). Only https. The repository of the add-on,
+  [MrTh0m/mcp-bundles](https://github.com/MrTh0m/mcp-bundles), is there by
+  default and marked **verified**; a bundle from any other repository is
+  marked **not verified** and asks for a confirmation, since its code runs in
+  the add-on.
+- **Updates**: when a repository publishes a newer version, the server row
+  shows it with an **Update** button. The update keeps the settings, the
+  read-only switch, the tool classification and the client access.
+- Supported servers: Python (`python3`), Node.js (`node`), `uv` and binaries
+  built for Linux. A bundle made only for Windows or macOS, or that needs a
+  newer Python, is refused with the reason.
+- The unpacked files of a version no server uses any more are deleted.
+  Servers added before the bundles keep working as they are.
+
 ### TP-Link Omada
 
-A read-only server for Omada SDN controllers, shipped with the add-on: nothing
-is downloaded, and it only needs Python, already in the image. It uses the
+A read-only server for Omada SDN controllers, published as a bundle in the
+repository of the add-on; it only needs Python, already in the image. It uses the
 official Open API, so it works with hardware controllers (OC200, OC300...),
 the Software Controller and Omada Cloud-Based Controller, provided the Open
 API is available in your controller version.
@@ -127,7 +162,8 @@ Security:
 
 ### Freebox
 
-A server for Freebox servers running Freebox OS, shipped with the add-on. It
+A server for Freebox servers running Freebox OS, published as a bundle in
+the repository of the add-on. It
 uses the official Freebox OS API and never the Freebox password: the
 application is paired once on the box itself. It reads by default; writes
 are an option.
@@ -446,6 +482,9 @@ server {
   servers you run inside it only get the variables you give them in `env`.
 - `mcp_servers.json` usually holds passwords: it is stored in the add-on
   config folder, which is included in Home Assistant backups.
+- A bundle runs its own code inside the add-on, with the variables of its
+  form. Install bundles from repositories you trust; the SHA-256 check only
+  proves the file is the one the repository published.
 
 ## Troubleshooting
 

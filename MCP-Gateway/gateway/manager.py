@@ -30,6 +30,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "servers"))
 
+import bundles as bundles_mod
 import clients as clients_mod
 import generate_config as gc
 import ha_entities
@@ -227,6 +228,7 @@ class Gateway:
         self.applied_digest: str | None = None
         self.clients = clients_mod.ClientStore(DATA_DIR, CONFIG_DIR, self._log_manager)
         self.activity = clients_mod.Activity(DATA_DIR / "activity.jsonl")
+        self.bundles = bundles_mod.Store(DATA_DIR, log=self._log_manager)
         self.api_keys: list[dict[str, Any]] = []
         self.applied_clients: str | None = None
         # Key of the page itself (tool counts), never shown nor saved: its
@@ -607,6 +609,19 @@ def make_handler(servers_file: ServersFile, gateway: Gateway):
                 return self._json(HTTPStatus.OK, state())
             if parts[:1] == ["clients"]:
                 return self._clients(method, parts[1:])
+            if parts[:1] == ["bundles"]:
+                return self._bundles(method, parts[1:])
+            if method == "POST" and len(parts) == 3 and parts[0] == "servers" and parts[2] == "update":
+                current = servers_file.load().get(parts[1])
+                if not isinstance(current, dict) or not current.get("bundle"):
+                    raise ApiError(HTTPStatus.NOT_FOUND, "not a server installed from a bundle")
+                try:
+                    entry = gateway.bundles.updated_entry(current)
+                except bundles_mod.BundleError as err:
+                    raise ApiError(HTTPStatus.BAD_REQUEST, str(err)) from err
+                servers_file.upsert(parts[1], entry, parts[1])
+                gateway.bundles.cleanup(servers_file.load())
+                return self._json(HTTPStatus.OK, state())
             if method == "POST" and len(parts) == 3 and parts[0] == "servers" and parts[2] == "pair":
                 store = freebox_store(servers_file.load().get(parts[1]))
                 if store is None:
@@ -637,7 +652,26 @@ def make_handler(servers_file: ServersFile, gateway: Gateway):
                     except KeyError as err:
                         raise ApiError(HTTPStatus.NOT_FOUND, f"unknown server '{name}'") from err
                     gateway.clients.forget_server(name)
+                    gateway.bundles.cleanup(servers_file.load())
                     return self._json(HTTPStatus.OK, state())
+            raise ApiError(HTTPStatus.NOT_FOUND, "unknown API route")
+
+        def _bundles(self, method: str, parts: list[str]) -> None:
+            store = gateway.bundles
+            try:
+                if method == "GET" and not parts:
+                    refresh = "refresh=1" in (urlparse(self.path).query or "")
+                    return self._json(HTTPStatus.OK, store.catalog(refresh=refresh))
+                if parts == ["repositories"] and method in ("POST", "DELETE"):
+                    url = str(self._body().get("url") or "")
+                    store.add_repository(url) if method == "POST" else store.remove_repository(url)
+                    return self._json(HTTPStatus.OK, store.catalog(refresh=True))
+                if method == "POST" and parts == ["install"]:
+                    body = self._body()
+                    template = store.install(str(body.get("repo") or ""), str(body.get("name") or ""))
+                    return self._json(HTTPStatus.OK, {"template": template})
+            except bundles_mod.BundleError as err:
+                raise ApiError(HTTPStatus.BAD_REQUEST, str(err)) from err
             raise ApiError(HTTPStatus.NOT_FOUND, "unknown API route")
 
         def _clients(self, method: str, parts: list[str]) -> None:
@@ -684,6 +718,10 @@ def main() -> int:
         log(f"configuration error: {err}")
         return 2
     gateway = Gateway(servers_file)
+    try:  # unpacked bundles left behind (an install that was not saved)
+        gateway.bundles.cleanup(servers_file.load())
+    except gc.ConfigError:
+        pass
     gateway.start()
 
     def collect() -> dict[str, Any]:

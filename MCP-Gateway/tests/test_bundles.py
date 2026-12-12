@@ -1,0 +1,261 @@
+"""Tests for gateway/bundles.py: catalogs, install, update, cleanup.
+
+A local HTTP server plays the bundle repository: it serves a catalog in the
+MCP Registry shape and .mcpb files built on the fly.
+"""
+
+import hashlib
+import io
+import json
+import stat
+import subprocess
+import sys
+import threading
+import zipfile
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "gateway"))
+
+import bundles as bd  # noqa: E402
+
+SERVER_CODE = '''
+import json, os, sys
+for line in sys.stdin:
+    m = json.loads(line)
+    if m.get("id") is None:
+        continue
+    if m["method"] == "initialize":
+        r = {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}},
+             "serverInfo": {"name": "demo", "version": os.environ.get("DEMO_VERSION", "?")}}
+    else:
+        r = {"tools": [{"name": "get_" + os.environ["DEMO_TOKEN"][:3], "inputSchema": {"type": "object"}}]}
+    print(json.dumps({"jsonrpc": "2.0", "id": m["id"], "result": r}), flush=True)
+'''
+
+
+def make_bundle(version="1.0.0", extra=None, manifest_patch=None):
+    manifest = {
+        "manifest_version": "0.3", "name": "demo", "display_name": "Demo", "version": version,
+        "description": "A demo server", "author": {"name": "t"},
+        "server": {"type": "python", "entry_point": "server/demo.py", "mcp_config": {
+            "command": "python", "args": ["${__dirname}/server/demo.py"],
+            "env": {"DEMO_TOKEN": "${user_config.token}", "DEMO_VERSION": version, "DEMO_HOME": "${HOME}/demo",
+                    "DEMO_FLAG": "${user_config.flag}"}}},
+        "user_config": {
+            "token": {"type": "string", "title": "Token", "description": "API token", "required": True, "sensitive": True},
+            "url": {"type": "string", "title": "Address", "description": "Where", "default": "https://example.org"},
+            "flag": {"type": "boolean", "title": "Flag", "description": "A flag", "default": False}},
+        "compatibility": {"platforms": ["linux", "darwin"], "runtimes": {"python": ">=3.8"}},
+    }
+    manifest.update(manifest_patch or {})
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("manifest.json", json.dumps(manifest))
+        z.writestr("server/demo.py", SERVER_CODE)
+        z.writestr("mcpb-resources/fr-FR.json", json.dumps({
+            "description": "Un serveur de démo", "user_config": {"token": {"title": "Jeton"}}}))
+        for name, data in (extra or {}).items():
+            z.writestr(name, data)
+    return buf.getvalue()
+
+
+class Repo:
+    def __init__(self):
+        self.files = {}
+        self.entries = []
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        self.base = f"http://127.0.0.1:{self.httpd.server_address[1]}"
+        self.catalog = self.base + "/catalog.json"
+
+    def publish(self, data, version="1.0.0", name="io.github.t/demo", sha=None, packages=None):
+        path = f"/releases/demo-mcp-{version}.mcpb"
+        self.files[path] = data
+        package = {"registryType": "mcpb", "identifier": self.base + path,
+                   "fileSha256": sha or hashlib.sha256(data).hexdigest(), "transport": {"type": "stdio"}}
+        self.entries = [e for e in self.entries if e["server"]["name"] != name]
+        self.entries.append({"server": {"name": name, "title": "Demo", "description": "A demo", "version": version,
+                                        "packages": packages if packages is not None else [package]},
+                             "_meta": {"io.github.t": {"summary_fr": "Une démo"}}})
+
+    def close(self):
+        self.httpd.shutdown()
+
+    def _handler(self):
+        repo = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                if self.path == "/catalog.json":
+                    body = json.dumps({"servers": repo.entries}).encode()
+                elif self.path in repo.files:
+                    body = repo.files[self.path]
+                else:
+                    self.send_response(404)
+                    self.end_headers()
+                    return
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        return Handler
+
+
+@pytest.fixture
+def repo(monkeypatch):
+    monkeypatch.setattr(bd, "ALLOWED_PREFIXES", ("https://", "http://127.0.0.1:"))
+    r = Repo()
+    yield r
+    r.close()
+
+
+@pytest.fixture
+def store(tmp_path, repo):
+    s = bd.Store(tmp_path)
+    s._save_repositories([repo.catalog])
+    return s
+
+
+def test_catalog_urls():
+    assert bd.catalog_url("https://github.com/MrTh0m/mcp-bundles") == \
+        "https://raw.githubusercontent.com/MrTh0m/mcp-bundles/HEAD/catalog.json"
+    assert bd.catalog_url("https://github.com/a/b.git/") == "https://raw.githubusercontent.com/a/b/HEAD/catalog.json"
+    assert bd.catalog_url("https://example.org/x/catalog.json") == "https://example.org/x/catalog.json"
+    assert bd.catalog_url("https://registry.example.org") == \
+        "https://registry.example.org/v0.1/servers?version=latest&limit=100"
+
+
+def test_default_and_managed_repositories(tmp_path):
+    s = bd.Store(tmp_path)
+    assert s.repositories() == bd.DEFAULT_REPOS
+    s.add_repository("https://github.com/someone/bundles/")
+    assert s.repositories() == bd.DEFAULT_REPOS + ["https://github.com/someone/bundles"]
+    with pytest.raises(bd.BundleError, match="already"):
+        s.add_repository("https://github.com/someone/bundles")
+    with pytest.raises(bd.BundleError, match="https"):
+        s.add_repository("http://example.org")
+    s.remove_repository(bd.DEFAULT_REPOS[0])
+    assert s.repositories() == ["https://github.com/someone/bundles"]
+
+
+def test_catalog_lists_installable_and_others(store, repo):
+    repo.publish(make_bundle())
+    repo.publish(b"", name="io.github.t/npm-only", packages=[{"registryType": "npm", "identifier": "x"}])
+    catalog = store.catalog(refresh=True)
+    assert catalog["repositories"][0]["ok"] and catalog["repositories"][0]["count"] == 2
+    demo, npm = catalog["items"]
+    assert demo["installable"] and demo["descriptionFr"] == "Une démo" and not demo["trusted"]
+    assert not npm["installable"] and npm["notInstallable"] == "npm"
+
+
+def test_broken_repository_is_reported(tmp_path, monkeypatch):
+    monkeypatch.setattr(bd, "ALLOWED_PREFIXES", ("https://", "http://127.0.0.1:"))
+    s = bd.Store(tmp_path)
+    s._save_repositories(["http://127.0.0.1:9/catalog.json"])
+    catalog = s.catalog(refresh=True)
+    assert catalog["items"] == [] and not catalog["repositories"][0]["ok"]
+
+
+def test_install_makes_a_template_and_the_server_runs(store, repo, tmp_path):
+    repo.publish(make_bundle())
+    template = store.install(repo.catalog, "io.github.t/demo")
+    folder = tmp_path / "bundles" / "demo" / "1.0.0"
+    assert (folder / "server" / "demo.py").exists()
+    fields = {f["id"]: f for f in template["fields"]}
+    assert fields["token"]["type"] == "password" and fields["token"]["required"]
+    assert fields["token"]["label"] == {"en": "Token", "fr": "Jeton"}
+    assert fields["url"]["type"] == "url" and fields["url"]["default"] == "https://example.org"
+    assert fields["flag"]["type"] == "bool" and fields["flag"]["default"] is False
+    entry = template["entry"]
+    assert entry["command"] == "python3" and entry["args"] == [f"{folder}/server/demo.py"]
+    assert entry["env"]["DEMO_TOKEN"] == "{{token}}" and entry["env"]["DEMO_HOME"] == f"{tmp_path}/demo"
+    assert entry["bundle"]["version"] == "1.0.0" and entry["bundle"]["dir"] == str(folder)
+    assert template["description"]["fr"] == "Un serveur de démo"
+    # Filled like the page does, the entry starts a working server.
+    filled = bd.fill(entry, {"token": "abc123", "url": "https://example.org", "flag": "false"})
+    proc = subprocess.run([sys.executable, *filled["args"]], env=filled["env"], capture_output=True, text=True,
+                          input='{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n', timeout=20)
+    assert json.loads(proc.stdout)["result"]["tools"][0]["name"] == "get_abc"
+
+
+def test_wrong_checksum_is_refused(store, repo, tmp_path):
+    repo.publish(make_bundle(), sha="0" * 64)
+    with pytest.raises(bd.BundleError, match="SHA-256"):
+        store.install(repo.catalog, "io.github.t/demo")
+    assert not (tmp_path / "bundles" / "demo" / "1.0.0").exists()
+
+
+@pytest.mark.parametrize("name", ["../evil.py", "/etc/evil", "server/../../evil.py"])
+def test_unsafe_paths_are_refused(store, repo, tmp_path, name):
+    repo.publish(make_bundle(extra={name: "x"}))
+    with pytest.raises(bd.BundleError, match="unsafe"):
+        store.install(repo.catalog, "io.github.t/demo")
+    assert not (tmp_path / "evil.py").exists() and not (tmp_path / "bundles" / "demo" / "1.0.0").exists()
+
+
+def test_links_are_refused(store, repo):
+    buf = io.BytesIO(make_bundle())
+    with zipfile.ZipFile(buf, "a") as z:
+        info = zipfile.ZipInfo("server/link")
+        info.external_attr = (stat.S_IFLNK | 0o777) << 16
+        z.writestr(info, "/etc/passwd")
+    repo.publish(buf.getvalue())
+    with pytest.raises(bd.BundleError, match="links"):
+        store.install(repo.catalog, "io.github.t/demo")
+
+
+def test_platform_and_runtime_checks(store, repo):
+    repo.publish(make_bundle(manifest_patch={"compatibility": {"platforms": ["win32"]}}))
+    with pytest.raises(bd.BundleError, match="Linux"):
+        store.install(repo.catalog, "io.github.t/demo")
+    repo.publish(make_bundle(manifest_patch={"compatibility": {"runtimes": {"python": ">=9.0"}}}))
+    store.catalog(refresh=True)
+    with pytest.raises(bd.BundleError, match="Python"):
+        store.install(repo.catalog, "io.github.t/demo")
+    repo.publish(make_bundle(manifest_patch={"server": {"type": "java"}}))
+    store.catalog(refresh=True)
+    with pytest.raises(bd.BundleError, match="unsupported"):
+        store.install(repo.catalog, "io.github.t/demo")
+
+
+def test_update_keeps_settings_and_page_choices(store, repo, tmp_path):
+    repo.publish(make_bundle("1.0.0"))
+    template = store.install(repo.catalog, "io.github.t/demo")
+    entry = bd.fill(template["entry"], {"token": "secret", "url": "https://x.org", "flag": "true"})
+    entry.update({"readOnly": True, "tools": {"get_sec": "read"}, "deniedTools": ["x"]})
+    with pytest.raises(bd.BundleError, match="up to date"):
+        store.updated_entry(entry)
+    repo.publish(make_bundle("1.2.0"), version="1.2.0")
+    store.catalog(refresh=True)
+    new = store.updated_entry(entry)
+    assert new["bundle"]["version"] == "1.2.0" and new["env"]["DEMO_VERSION"] == "1.2.0"
+    assert new["env"]["DEMO_TOKEN"] == "secret" and new["env"]["DEMO_FLAG"] == "true"
+    assert new["readOnly"] is True and new["tools"] == {"get_sec": "read"} and new["deniedTools"] == ["x"]
+    assert "1.2.0" in new["args"][0]
+    # The old version is removed once no server uses it.
+    store.cleanup({"demo": new})
+    assert (tmp_path / "bundles" / "demo" / "1.0.0").exists()  # just unpacked: kept for a while
+    store.cleanup({"demo": new}, grace=0)
+    assert not (tmp_path / "bundles" / "demo" / "1.0.0").exists()
+    assert (tmp_path / "bundles" / "demo" / "1.2.0").exists()
+    store.cleanup({}, grace=0)
+    assert not (tmp_path / "bundles").exists() or not any((tmp_path / "bundles").iterdir())
+
+
+def test_versions_compare():
+    assert bd.version_key("1.10.0") > bd.version_key("1.9.3")
+    assert bd.version_key("2.0.0") > bd.version_key("2.0.0-beta")
+    assert bd.version_key("2.0.0-beta.2") > bd.version_key("2.0.0-beta.1")
+    assert bd.version_key("1.0") == bd.version_key("1.0.0")
+
+
+def test_http_is_refused():
+    with pytest.raises(bd.BundleError, match="https"):
+        bd.fetch("http://127.0.0.1:9/catalog.json", 10)

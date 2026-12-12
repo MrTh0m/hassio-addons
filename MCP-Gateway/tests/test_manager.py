@@ -438,3 +438,39 @@ def test_client_access_per_server(app):
     generated = json.loads((app.data / "agentgateway.yaml").read_text())
     rules = generated["mcp"]["policies"]["mcpAuthorization"]["rules"]
     assert '"kid"' in rules[1] and "_page" in rules[1]
+
+
+def test_bundles_api(app, monkeypatch):
+    import test_bundles as tb
+    import bundles
+
+    monkeypatch.setattr(bundles, "ALLOWED_PREFIXES", ("https://", "http://127.0.0.1:"))
+    repo = tb.Repo()
+    try:
+        repo.publish(tb.make_bundle("1.0.0"))
+        status, catalog = app("GET", "api/bundles")
+        assert status == 200 and catalog["repositories"][0]["url"] == bundles.DEFAULT_REPOS[0]
+        status, catalog = app("POST", "api/bundles/repositories", {"url": repo.catalog})
+        assert status == 200 and any(i["name"] == "io.github.t/demo" for i in catalog["items"])
+        assert app("POST", "api/bundles/repositories", {"url": "ftp://x"})[0] == 400
+
+        status, body = app("POST", "api/bundles/install", {"repo": repo.catalog, "name": "io.github.t/demo"})
+        assert status == 200
+        template = body["template"]
+        entry = bundles.fill(template["entry"], {"token": "abc123", "url": "https://x.org", "flag": "false"})
+        status, state = app("PUT", "api/servers/demo", {"entry": entry, "oldName": None})
+        assert status == 200 and state["servers"]["demo"]["bundle"]["version"] == "1.0.0"
+
+        assert app("POST", "api/servers/demo/update")[0] == 400  # up to date
+        repo.publish(tb.make_bundle("1.1.0"), version="1.1.0")
+        app("GET", "api/bundles?refresh=1")
+        status, state = app("POST", "api/servers/demo/update")
+        server = state["servers"]["demo"]
+        assert status == 200 and server["bundle"]["version"] == "1.1.0" and server["env"]["DEMO_TOKEN"] == "abc123"
+
+        bad = dict(entry, bundle={"repo": 1})
+        assert app("PUT", "api/servers/demo2", {"entry": bad, "oldName": None})[0] == 400
+        status, catalog = app("DELETE", "api/bundles/repositories", {"url": repo.catalog})
+        assert all(i["repo"] != repo.catalog for i in catalog["items"])
+    finally:
+        repo.close()

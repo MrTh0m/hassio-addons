@@ -134,12 +134,18 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
 .dlg-head { padding: 14px 18px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; }
 .dlg-body { padding: 16px 18px; overflow: auto; max-height: calc(92vh - 130px); }
 .dlg-foot { padding: 12px 18px; border-top: 1px solid var(--line); display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
-.tabs { display: flex; gap: 4px; margin-bottom: 14px; border-bottom: 1px solid var(--line); }
-.tabs button { border: none; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 8px 12px; }
+.tabs { display: flex; gap: 4px; margin-bottom: 14px; border-bottom: 1px solid var(--line); overflow-x: auto; }
+.tabs button { border: none; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 8px 12px; white-space: nowrap; flex: none; }
 .tabs button.active { border-bottom-color: var(--accent); color: var(--accent); }
 .tpl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
 .tpl { text-align: left; border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; background: var(--card); }
 .tpl:hover { border-color: var(--accent); }
+.tpl .meta { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.tpl.off { opacity: .55; cursor: default; }
+.section-title { font-weight: 600; font-size: .9rem; margin: 16px 0 8px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.repo { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.repo:last-child { border-bottom: none; }
+.repo code { overflow-wrap: anywhere; }
 label.field { display: block; margin-bottom: 12px; }
 label.field > span { display: block; font-size: .85rem; font-weight: 600; margin-bottom: 4px; }
 label.field > small { display: block; color: var(--muted); margin-top: 3px; }
@@ -236,6 +242,14 @@ const I18N = {
     defaultAccess: "Default access", defaultAccessHelp: "For the servers not set below, and the servers added later.",
     accessHelp2: "Choose what this client may use on each server: nothing, only the reads, or everything. A read-only server and the read-only endpoint stay limited to reads. Apply the changes to take them into account.",
     followsDefault: "default", serverRo: "read-only server", disabled: "disabled", saved: "Saved. Apply the changes.",
+    repos: "Repositories", bundlesTitle: "Bundles (MCPB)", templatesTitle: "Other servers", trusted: "verified", untrusted: "not verified",
+    installed: "installed", notInstallable: "not installable here: %s", noBundles: "No bundle in the repositories.",
+    reposHelp: "Bundle repositories publish MCP servers as .mcpb files, with a catalog in the MCP Registry format. Give a GitHub repository (its catalog.json), a catalog URL ending with .json, or the address of an MCP registry.",
+    addRepo: "Add", repoCount: "%n server(s)", noRepos: "No repository.", repoDelConfirm: "Remove the repository %s? Installed servers are kept.",
+    untrustedConfirm: "This bundle comes from %s, a repository that is not verified: its code will run in the gateway. Install it?",
+    installing: "Downloading %s and checking it…", bundleInfo: "Bundle from %s, file checked against its SHA-256.",
+    updateAvail: "update %s", update: "Update", updating: "Updating…", updated: "Updated. Apply the changes.",
+    updateConfirm: "Install the new version (%s)? The settings, access and tool classification of the server are kept.",
   },
   fr: {
     running: "En marche", stopped: "Arrêtée", idle: "Aucun serveur actif", error: "Erreur",
@@ -294,6 +308,14 @@ const I18N = {
     defaultAccess: "Accès par défaut", defaultAccessHelp: "Pour les serveurs non réglés ci-dessous, et ceux ajoutés plus tard.",
     accessHelp2: "Choisissez ce que ce client peut utiliser sur chaque serveur : rien, seulement la lecture, ou tout. Un serveur en lecture seule et l'adresse lecture seule restent limités à la lecture. Appliquez les modifications pour les prendre en compte.",
     followsDefault: "par défaut", serverRo: "serveur en lecture seule", disabled: "désactivé", saved: "Enregistré. Appliquez les modifications.",
+    repos: "Dépôts", bundlesTitle: "Bundles (MCPB)", templatesTitle: "Autres serveurs", trusted: "vérifié", untrusted: "non vérifié",
+    installed: "installé", notInstallable: "non installable ici : %s", noBundles: "Aucun bundle dans les dépôts.",
+    reposHelp: "Les dépôts de bundles publient des serveurs MCP en fichiers .mcpb, avec un catalogue au format du registre MCP. Donnez un dépôt GitHub (son catalog.json), l'URL d'un catalogue en .json, ou l'adresse d'un registre MCP.",
+    addRepo: "Ajouter", repoCount: "%n serveur(s)", noRepos: "Aucun dépôt.", repoDelConfirm: "Retirer le dépôt %s ? Les serveurs installés sont conservés.",
+    untrustedConfirm: "Ce bundle vient de %s, un dépôt non vérifié : son code s'exécutera dans la passerelle. L'installer ?",
+    installing: "Téléchargement de %s et vérification…", bundleInfo: "Bundle de %s, fichier vérifié avec son SHA-256.",
+    updateAvail: "mise à jour %s", update: "Mettre à jour", updating: "Mise à jour…", updated: "Mis à jour. Appliquez les modifications.",
+    updateConfirm: "Installer la nouvelle version (%s) ? Les réglages, les accès et le classement des outils du serveur sont conservés.",
   }
 };
 const LANG = (navigator.language || "en").toLowerCase().startsWith("fr") ? "fr" : "en";
@@ -317,6 +339,7 @@ const TABS = ["servers", "clients", "activity", "connection", "logs"];
 let TAB = TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : (store.get("tab") || "servers");
 let COMPACT = store.get("compact") === null ? window.matchMedia("(max-width: 640px)").matches : store.get("compact") === "1";
 const OPENED = new Set(); // servers unfolded in the compact view
+let BUNDLES = null;       // catalogs of the bundle repositories
 const ICONS = {
   servers: '<rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 7h.01M7 17h.01"/>',
   clients: '<circle cx="8" cy="12" r="4"/><path d="M12 12h9M18 12v3M21 12v2"/>',
@@ -357,6 +380,30 @@ async function refresh(withLive = true) {
   S = await api("state");
   render();
   if (withLive) loadLive();
+  if (BUNDLES === null && Object.values(S.servers).some((s) => s.bundle)) loadBundles();
+}
+async function loadBundles(refresh = false) {
+  try { BUNDLES = await api("bundles" + (refresh ? "?refresh=1" : "")); }
+  catch (e) { BUNDLES = { repositories: [], items: [], error: e.message }; }
+  if (!dlg.open) render();
+  return BUNDLES;
+}
+// Newer version of the bundle of a server, from the catalogs.
+function bundleUpdate(s) {
+  if (!s.bundle || !BUNDLES) return null;
+  const item = BUNDLES.items.find((i) => i.repo === s.bundle.repo && i.name === s.bundle.name);
+  return item && versionNewer(item.version, s.bundle.version) ? item : null;
+}
+function versionNewer(a, b) {
+  const pa = String(a).split(/[.+-]/), pb = String(b).split(/[.+-]/);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const x = pa[i] ?? "0", y = pb[i] ?? "0";
+    if (x === y) continue;
+    const nx = /^\d+$/.test(x), ny = /^\d+$/.test(y);
+    if (nx && ny) return +x > +y;
+    return nx ? true : ny ? false : x > y;
+  }
+  return false;
 }
 async function loadLive() {
   if (!S || S.gateway.state !== "running") { LIVE = null; render(); return; }
@@ -395,6 +442,7 @@ function pairingBox(name, p) {
 // was added from the catalog, or, for servers added before that key existed
 // or pasted by hand, guessed from the command or the URL.
 function originOf(s) {
+  if (s.bundle) return { name: `${s.bundle.title || s.bundle.name} ${s.bundle.version}`, bundle: true };
   if (!TEMPLATES.length) return null;
   if (s.template) return TEMPLATES.find((t) => t.id === s.template) || null;
   return TEMPLATES.find((t) => matchesTemplate(t, s)) || null;
@@ -555,6 +603,8 @@ function serverSummary(name, s) {
   chips.unshift(origin ? `<span class="chip origin" title="${esc(T("originHelp"))}">${esc(origin.name)}</span>`
                        : `<span class="chip" title="${esc(T("originHelp"))}">${T("custom")}</span>`);
   if (s.readOnly) chips.push(`<span class="chip ro">${T("readOnly")}</span>`);
+  const update = bundleUpdate(s);
+  if (update) chips.push(`<span class="chip warn">${esc(T("updateAvail", { s: update.version }))}</span>`);
   const pairing = (S.pairing || {})[name];
   const counts = accessCounts(s);
   if (counts) chips.push(`<span class="chip">${esc(T("countRW", { r: counts.read, w: counts.write }))}</span>`);
@@ -597,6 +647,7 @@ function serverSummary(name, s) {
       ${pairBox}
     </div>
     <div class="row">
+      ${update ? `<button class="primary" data-update="${esc(name)}">${T("update")}</button>` : ""}
       <button data-edit="${esc(name)}">${T("edit")}</button>
       <button class="danger" data-del="${esc(name)}">${T("del")}</button>
     </div>
@@ -710,6 +761,13 @@ function bindMain() {
     return api("clients/" + encodeURIComponent(d.cdel), { method: "DELETE" }); }));
   on("loadlogs", loadLogs);
   document.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => showTab(b.dataset.tab));
+  document.querySelectorAll("[data-update]").forEach((b) => b.onclick = async () => {
+    const name = b.dataset.update, item = bundleUpdate(S.servers[name]);
+    if (!confirm(T("updateConfirm", { s: `${name} → ${item?.version}` }))) return;
+    b.disabled = true; toast(T("updating"));
+    try { S = await api("servers/" + encodeURIComponent(name) + "/update", { method: "POST" }); render(); toast(T("updated")); }
+    catch (e) { alert(e.message); b.disabled = false; }
+  });
   document.querySelectorAll("[data-pair]").forEach((b) => b.onclick = async () => {
     if (b.dataset.paired && !confirm(T("pairAgainConfirm"))) return;
     try { S = await api("servers/" + encodeURIComponent(b.dataset.pair) + "/pair", { method: "POST" }); render(); toast(T("pairRequested")); }
@@ -806,11 +864,18 @@ function openDialog(title, body, foot) {
 
 async function openAdd(tab = "catalog") {
   if (!TEMPLATES.length) TEMPLATES = (await api("templates")).templates;
-  const tabs = ["catalog", "manual", "paste"].map((t) => `<button data-tab="${t}" class="${t === tab ? "active" : ""}">${T(t)}</button>`).join("");
+  const tabs = ["catalog", "repos", "manual", "paste"].map((t) => `<button data-tab="${t}" class="${t === tab ? "active" : ""}">${T(t)}</button>`).join("");
   let body = `<div class="tabs">${tabs}</div>`;
   if (tab === "catalog") {
-    body += `<div class="tpl-grid">${TEMPLATES.map((t) => `<button class="tpl" data-tpl="${esc(t.id)}">
+    body += `<div class="section-title">${T("bundlesTitle")}<button class="link small" id="bref">${T("refresh")}</button></div>
+      <div id="bundlelist">${BUNDLES ? bundleCards() : `<p class="muted"><span class="spin"></span></p>`}</div>
+      <div class="section-title">${T("templatesTitle")}</div>
+      <div class="tpl-grid">${TEMPLATES.filter((t) => !t.hidden).map((t) => `<button class="tpl" data-tpl="${esc(t.id)}">
       <h3>${esc(t.name)}</h3><div class="muted small">${esc(L(t.description))}</div></button>`).join("")}</div>`;
+  } else if (tab === "repos") {
+    body += `<p class="muted small">${esc(T("reposHelp"))}</p><div id="repolist">${BUNDLES ? repoRows() : `<span class="spin"></span>`}</div>
+      <div class="row" style="margin-top:12px"><input type="url" id="repourl" placeholder="https://github.com/owner/repository" style="flex:1;min-width:200px">
+      <button class="primary" id="repoadd">${T("addRepo")}</button></div>`;
   } else if (tab === "paste") {
     body += `<p class="muted small">${esc(T("pasteHelp"))}</p><textarea id="pastetxt" class="big" spellcheck="false"></textarea>
       <div class="row" style="margin-top:8px"><button id="pasteread">${T("pasteRead")}</button></div><div id="pasteout"></div>`;
@@ -823,6 +888,56 @@ async function openAdd(tab = "catalog") {
   dlg.querySelectorAll("[data-tpl]").forEach((b) => b.onclick = () => openTemplate(TEMPLATES.find((t) => t.id === b.dataset.tpl)));
   const pr = dlg.querySelector("#pasteread");
   if (pr) pr.onclick = readPaste;
+  const redraw = () => { if (dlg.open) openAdd(tab); };
+  if (tab === "catalog" || tab === "repos") {
+    if (!BUNDLES) loadBundles().then(redraw);
+    const br = dlg.querySelector("#bref");
+    if (br) br.onclick = () => { BUNDLES = null; openAdd(tab); loadBundles(true).then(redraw); };
+    bindBundles(tab);
+  }
+}
+
+function bundleCards() {
+  const items = BUNDLES.items || [];
+  const errors = (BUNDLES.repositories || []).filter((r) => !r.ok);
+  const fr = LANG === "fr";
+  const used = new Set(Object.values(S.servers).filter((s) => s.bundle).map((s) => s.bundle.repo + "|" + s.bundle.name));
+  return `${errors.map((r) => `<div class="result err small">${esc(r.url)} : ${esc(r.error)}</div>`).join("")}
+    ${items.length ? `<div class="tpl-grid">${items.map((it, i) => `<button class="tpl ${it.installable ? "" : "off"}" data-bundle="${i}" ${it.installable ? "" : "disabled"}>
+      <h3>${esc(it.title)}</h3><div class="muted small">${esc(fr && it.descriptionFr ? it.descriptionFr : it.description)}</div>
+      <div class="meta"><span class="chip">v${esc(it.version)}</span>
+        <span class="chip ${it.trusted ? "k-read" : "warn"}">${it.trusted ? T("trusted") : T("untrusted")}</span>
+        ${used.has(it.repo + "|" + it.name) ? `<span class="chip a-full">${T("installed")}</span>` : ""}
+        ${it.installable ? "" : `<span class="chip">${esc(T("notInstallable", { s: it.notInstallable }))}</span>`}</div></button>`).join("")}</div>`
+      : `<div class="empty">${T("noBundles")}</div>`}`;
+}
+
+function repoRows() {
+  return (BUNDLES.repositories || []).map((r) => `<div class="repo"><div style="min-width:0"><code>${esc(r.url)}</code>
+      <div class="small ${r.ok ? "muted" : ""}">${r.ok ? esc(T("repoCount", { n: r.count })) : esc(r.error)}${r.trusted ? " · " + T("trusted") : ""}</div></div>
+      <button class="danger" data-repodel="${esc(r.url)}">${T("del")}</button></div>`).join("") || `<div class="empty">${T("noRepos")}</div>`;
+}
+
+function bindBundles(tab) {
+  dlg.querySelectorAll("[data-bundle]").forEach((b) => b.onclick = async () => {
+    const it = BUNDLES.items[+b.dataset.bundle];
+    if (!it.trusted && !confirm(T("untrustedConfirm", { s: it.repo }))) return;
+    b.disabled = true; toast(T("installing", { s: it.title }));
+    try {
+      const { template } = await api("bundles/install", { method: "POST", body: { repo: it.repo, name: it.name } });
+      openTemplate(template);
+    } catch (e) { alert(e.message); b.disabled = false; }
+  });
+  const add = dlg.querySelector("#repoadd");
+  if (add) add.onclick = async () => {
+    try { BUNDLES = await api("bundles/repositories", { method: "POST", body: { url: dlg.querySelector("#repourl").value.trim() } }); openAdd(tab); }
+    catch (e) { toast(e.message); }
+  };
+  dlg.querySelectorAll("[data-repodel]").forEach((b) => b.onclick = async () => {
+    if (!confirm(T("repoDelConfirm", { s: b.dataset.repodel }))) return;
+    try { BUNDLES = await api("bundles/repositories", { method: "DELETE", body: { url: b.dataset.repodel } }); openAdd(tab); }
+    catch (e) { toast(e.message); }
+  });
 }
 
 function uniqueName(base) {
@@ -868,7 +983,10 @@ function openTemplate(t) {
     return f.type === "bool" ? `<div class="field" style="margin-bottom:12px">${input}</div>`
       : `<label class="field"><span>${esc(L(f.label))}${f.required ? " *" : ""}</span>${input}${f.help ? `<small>${esc(L(f.help))}</small>` : ""}</label>`;
   }).join("");
-  const body = `<p class="muted">${esc(L(t.description))} <a href="${esc(t.homepage)}" target="_blank" rel="noopener">${T("homepage")}</a></p>
+  const bundleInfo = t.bundle ? `<p class="small"><span class="chip">v${esc(t.bundle.version)}</span>
+      <span class="chip ${t.bundle.trusted ? "k-read" : "warn"}">${t.bundle.trusted ? T("trusted") : T("untrusted")}</span>
+      <span class="muted">${esc(T("bundleInfo", { s: t.bundle.repo }))}</span></p>` : "";
+  const body = `${bundleInfo}<p class="muted">${esc(L(t.description))} <a href="${esc(t.homepage)}" target="_blank" rel="noopener">${T("homepage")}</a></p>
     <label class="field"><span>${T("name")} *</span><input type="text" id="tf__name" value="${esc(uniqueName(t.defaultName))}"><small>${esc(T("nameHelp"))}</small></label>
     ${fields}`;
   openDialog(t.name, body, `<button id="tback">${T("back")}</button><button class="primary" id="tnext">${T("save")}…</button>`);
@@ -882,7 +1000,7 @@ function openTemplate(t) {
     }
     const fill = (v) => typeof v === "string" ? v.replace(/\{\{(\w+)\}\}/g, (_, k) => values[k] ?? "")
       : Array.isArray(v) ? v.map(fill) : (v && typeof v === "object") ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fill(x)])) : v;
-    openEditor(null, { template: t.id, ...fill(structuredClone(t.entry)) }, dlg.querySelector("#tf__name").value.trim());
+    openEditor(null, { ...(t.bundle ? {} : { template: t.id }), ...fill(structuredClone(t.entry)) }, dlg.querySelector("#tf__name").value.trim());
   };
 }
 
@@ -999,6 +1117,7 @@ function openEditor(oldName, entry, suggested) {
     const out = {};
     const prev = entry;
     if (prev.template) out.template = prev.template;
+    if (prev.bundle) out.bundle = prev.bundle;
     if (prev.disabled) out.disabled = true;
     if (kind === "local") {
       out.command = $("e_cmd").value.trim();
