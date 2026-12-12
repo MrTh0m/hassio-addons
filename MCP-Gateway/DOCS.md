@@ -36,6 +36,13 @@ MCP client ── HTTPS + API key ──► reverse proxy ──► MCP Gateway 
 
 ## The web page
 
+The page has five tabs: **Servers**, **Clients**, **Activity**,
+**Connection** and **Log**. They sit at the bottom of the screen on a phone,
+at the top on a tablet or a narrow window, and on the left on a wide screen.
+A badge shows the servers with unclassified tools and the calls refused over
+24 hours. **Compact view** folds the servers list to one line per server (tap
+a server to unfold it); the page remembers the tab and the view.
+
 Everything is managed from the page in the sidebar. It is served through
 Home Assistant (Ingress): only users logged in to Home Assistant can open it,
 and it is not published on any port.

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.0
+
+- The page is organised in tabs: Servers, Clients, Activity, Connection and
+  Log. At the bottom on a phone, at the top on a tablet, on the left on a
+  wide screen. Badges show the servers to classify and the refused calls.
+- **Compact view** of the servers: one line per server, tap to unfold. On a
+  phone it is the default; the choice and the open tab are remembered.
+- The open tab refreshes its data (activity, log) every 20 seconds.
+
 ## 0.7.0
 
 - **Activity**: a new card shows who called what, newest first: client,
