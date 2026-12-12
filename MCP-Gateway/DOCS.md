@@ -67,6 +67,7 @@ and it is not published on any port.
 | Template | Kind | Notes |
 |---|---|---|
 | Synology NAS | local (`uvx mcp-server-synology`) | DSM 7. Use a dedicated DSM account. |
+| TP-Link Omada | built in, read-only | Omada SDN controller through its Open API. See below. |
 | Home Assistant (built-in MCP server) | network | Needs the Model Context Protocol integration and a long-lived token. |
 | Home Assistant (ha-mcp) | network | The URL with its secret path given by ha-mcp. |
 | Fetch | local | Fetches web pages as Markdown. |
@@ -75,6 +76,43 @@ and it is not published on any port.
 | Memory | local | Knowledge graph stored in the add-on data. |
 | GitHub | network | GitHub's hosted server, with a personal access token. |
 | Everything (test) | local | Sample tools, to check a client. |
+
+### TP-Link Omada
+
+A read-only server for Omada SDN controllers, shipped with the add-on: nothing
+is downloaded, and it only needs Python, already in the image. It uses the
+official Open API, so it works with hardware controllers (OC200, OC300...),
+the Software Controller and Omada Cloud-Based Controller, provided the Open
+API is available in your controller version.
+
+On the controller:
+
+1. Go to **Settings > Platform Integration > Open API** and click **Add New
+   App**.
+2. Choose the **Client** mode and give the application a **read-only role**
+   (Viewer), limited to the sites you want to expose.
+3. Note the **Client ID**, the **Client Secret** and the **Interface Access
+   Address** shown on that page.
+
+In the add-on, pick **TP-Link Omada** in the catalog and fill in these values.
+The Omada ID is read from the controller when left empty. The default site is
+only needed when the controller manages several sites; otherwise the assistant
+can always name the site in its requests.
+
+Tools: `get_controller_info`, `list_sites`, `get_site_overview`,
+`list_devices`, `get_device`, `list_clients`, `get_client`, `get_wan_status`,
+`list_wifi_networks`, `list_events`, `list_alerts`.
+
+Security:
+
+- The server has no tool that changes the network, and no tool that calls an
+  arbitrary endpoint: apart from the token request, it only sends `GET`
+  requests to a fixed list of Open API paths. The read-only role of the
+  application is a second barrier on the controller side.
+- Wi-Fi passwords, RADIUS secrets and any other field that looks like a key or
+  a password are replaced with `<hidden>` before answers leave the add-on.
+- Most controllers use a self-signed certificate: leave **Check the controller
+  certificate** unticked in that case, and tick it if yours has a valid one.
 
 ## Servers file
 
