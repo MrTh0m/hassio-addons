@@ -53,6 +53,14 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 .server.off { opacity: .6; }
 .server .body { flex: 1; min-width: 0; }
 .chip.origin { font-weight: 600; }
+.chip.k-read { background: color-mix(in srgb, var(--ok) 18%, var(--card)); color: var(--text); }
+.chip.k-write { background: color-mix(in srgb, var(--warn) 22%, var(--card)); color: var(--text); }
+.chip.ro { background: var(--accent); color: var(--accent-text); }
+.chip.warn { background: color-mix(in srgb, var(--warn) 30%, var(--card)); color: var(--text); }
+button.chip { border: none; cursor: pointer; }
+.access { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; flex: none; }
+.access small { color: var(--muted); font-size: .72rem; }
+.client .copybox { margin-top: 6px; }
 .server .sub { color: var(--muted); font-size: .85rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .switch { position: relative; width: 38px; height: 22px; flex: none; margin-top: 2px; }
 .switch input { opacity: 0; width: 0; height: 0; }
@@ -134,7 +142,19 @@ const I18N = {
     created: "Server saved. Apply the changes to activate it.", deleted: "Server deleted.", applied: "Gateway restarted.",
     required: "Required", homepage: "Documentation", rawHelp: "The whole servers file. It is checked before being saved.",
     rawSaved: "File saved.", liveWait: "checking…", localStarting: "starting…",
-    isolated: "Start a separate process for each client session (slower; only for servers that need sampling or elicitation)"
+    isolated: "Start a separate process for each client session (slower; only for servers that need sampling or elicitation)",
+    endpointFull: "Full endpoint (Streamable HTTP)", endpointRo: "Read-only endpoint: only the tools known to be reads",
+    clients: "Clients", addClient: "New client", clientName: "Client name", clientHelp: "Each client gets its own key, sent as the header Authorization: Bearer <key>. A read-only client only gets read tools, whatever the endpoint. Changes take effect when you apply them.",
+    pFull: "Full", pReadonly: "Read-only", fromOptions: "set in the add-on options", delClient: "Delete the client \"%s\"? It will not be able to connect any more.",
+    regenClient: "Create a new key for \"%s\"? It will have to be updated in that client.",
+    seen: "seen %t ago", notSeen: "not seen since the add-on started", calls: "%n call(s)", deniedN: "%n refused", lastTool: "last: %s",
+    readOnly: "Read-only", readOnlyHelp: "Only expose the tools known to be reads, for every client and endpoint",
+    kRead: "Read", kWrite: "Write", srcDeclared: "declared by the server", srcName: "guessed from the name", srcManual: "set by you", srcUnknown: "unknown: treated as write",
+    accessHelp: "Read or write, as the server declares it or guessed from the name. Click a guessed kind to change it. Unknown tools count as write: read-only access hides them.",
+    countRW: "%r read · %w write", unclassified: "tools not classified", unclassifiedHelp: "Test and save the server to classify its tools: until then it is hidden from read-only access.",
+    unclassifiedBanner: "%n server(s) have unclassified tools: they are hidden from read-only access.", classifyAll: "Classify now",
+    classifying: "Classifying %s…", classified: "Tools classified. Apply the changes.", liveRo: "%n read-only",
+    newTools: "%n new tool(s) not classified", roNothing: "no known read tool yet",
   },
   fr: {
     running: "En marche", stopped: "Arrêtée", idle: "Aucun serveur actif", error: "Erreur",
@@ -165,7 +185,19 @@ const I18N = {
     created: "Serveur enregistré. Appliquez les modifications pour l'activer.", deleted: "Serveur supprimé.", applied: "Passerelle redémarrée.",
     required: "Obligatoire", homepage: "Documentation", rawHelp: "Le fichier des serveurs en entier. Il est vérifié avant d'être enregistré.",
     rawSaved: "Fichier enregistré.", liveWait: "vérification…", localStarting: "démarrage…",
-    isolated: "Lancer un processus séparé pour chaque session client (plus lent ; seulement pour les serveurs qui ont besoin de sampling ou d'elicitation)"
+    isolated: "Lancer un processus séparé pour chaque session client (plus lent ; seulement pour les serveurs qui ont besoin de sampling ou d'elicitation)",
+    endpointFull: "Adresse complète (Streamable HTTP)", endpointRo: "Adresse lecture seule : uniquement les outils reconnus comme lecture",
+    clients: "Clients", addClient: "Nouveau client", clientName: "Nom du client", clientHelp: "Chaque client a sa propre clé, à envoyer dans l'en-tête Authorization: Bearer <clé>. Un client en lecture seule n'obtient que les outils de lecture, quelle que soit l'adresse. Les changements prennent effet quand vous les appliquez.",
+    pFull: "Complet", pReadonly: "Lecture seule", fromOptions: "défini dans les options de l'add-on", delClient: "Supprimer le client « %s » ? Il ne pourra plus se connecter.",
+    regenClient: "Créer une nouvelle clé pour « %s » ? Il faudra la mettre à jour dans ce client.",
+    seen: "vu il y a %t", notSeen: "pas vu depuis le démarrage de l'add-on", calls: "%n appel(s)", deniedN: "%n refusé(s)", lastTool: "dernier : %s",
+    readOnly: "Lecture seule", readOnlyHelp: "N'exposer que les outils reconnus comme lecture, pour tous les clients et toutes les adresses",
+    kRead: "Lecture", kWrite: "Écriture", srcDeclared: "déclaré par le serveur", srcName: "deviné d'après le nom", srcManual: "choisi par vous", srcUnknown: "inconnu : traité comme écriture",
+    accessHelp: "Lecture ou écriture, selon ce que déclare le serveur ou d'après le nom. Cliquez sur un type deviné pour le changer. Un outil inconnu compte comme écriture : l'accès en lecture seule le masque.",
+    countRW: "%r lecture · %w écriture", unclassified: "outils non classés", unclassifiedHelp: "Testez puis enregistrez le serveur pour classer ses outils : d'ici là, il est masqué en lecture seule.",
+    unclassifiedBanner: "%n serveur(s) ont des outils non classés : ils sont masqués en lecture seule.", classifyAll: "Classer maintenant",
+    classifying: "Classement de %s…", classified: "Outils classés. Appliquez les modifications.", liveRo: "%n en lecture seule",
+    newTools: "%n nouvel(s) outil(s) non classé(s)", roNothing: "aucun outil de lecture connu",
   }
 };
 const LANG = (navigator.language || "en").toLowerCase().startsWith("fr") ? "fr" : "en";
@@ -181,9 +213,9 @@ const NAME_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const SECRET_RE = /(pass|secret|token|key|auth)/i;
 
 let S = null;          // state from the API
+const SHOWN = new Set(); // clients whose key is shown
 let LIVE = null;       // tools exposed by the running gateway
 let TEMPLATES = [];
-let showKey = false;
 
 async function api(path, opts = {}) {
   const res = await fetch("api/" + path, {
@@ -252,6 +284,82 @@ function matchesTemplate(t, s) {
   return !!key && (s.args || []).some((a) => a === key || a.startsWith(key + "@") || a.startsWith(key + "=="));
 }
 
+function ago(ts) {
+  const s = Math.max(0, Math.round(Date.now() / 1000 - ts));
+  return s < 60 ? `${s} s` : s < 3600 ? `${Math.round(s / 60)} min` : s < 86400 ? `${Math.round(s / 3600)} h` : `${Math.round(s / 86400)} j`;
+}
+
+function clientRow(c) {
+  const shown = SHOWN.has(c.name);
+  const key = shown ? c.key : "•".repeat(20) + c.key.slice(-4);
+  const a = (S.activity || {})[c.name];
+  const activity = a ? [T("seen", { t: ago(a.lastSeen) }), T("calls", { n: a.toolCalls }),
+    a.denied ? T("deniedN", { n: a.denied }) : "", a.lastTool ? T("lastTool", { s: a.lastTool }) : ""].filter(Boolean).join(" · ")
+    : T("notSeen");
+  const fromPage = c.source === "page";
+  const profile = fromPage ? `<select data-cprofile="${esc(c.name)}" style="width:auto">
+      <option value="full" ${c.profile === "full" ? "selected" : ""}>${T("pFull")}</option>
+      <option value="readonly" ${c.profile === "readonly" ? "selected" : ""}>${T("pReadonly")}</option></select>`
+    : `<span class="chip">${T("pFull")} · ${T("fromOptions")}</span>`;
+  return `<div class="server client"><div class="body">
+      <div class="spread"><h3 class="mono" style="margin:0">${esc(c.name)}</h3>
+        <span class="small ${a?.denied ? "" : "muted"}">${esc(activity)}</span></div>
+      <div class="copybox"><code>Bearer ${esc(key)}</code>
+        <button class="link" data-ceye="${esc(c.name)}">${shown ? T("hide") : T("show")}</button>
+        <button class="link" data-copy="${esc("Bearer " + c.key)}">${T("copy")}</button></div>
+      <div class="row" style="margin-top:8px">${profile}</div>
+    </div>
+    ${fromPage ? `<div class="row"><button data-cregen="${esc(c.name)}">${T("regenerate")}</button>
+      <button class="danger" data-cdel="${esc(c.name)}">${T("del")}</button></div>` : ""}
+  </div>`;
+}
+
+function openClient() {
+  openDialog(T("addClient"), `<label class="field"><span>${T("clientName")} *</span><input type="text" id="c_name" placeholder="claude-ai"><small>${esc(T("nameHelp").split(".")[0])}.</small></label>
+    <div class="field"><div class="seg" id="c_prof"><button data-p="full" class="active">${T("pFull")}</button><button data-p="readonly">${T("pReadonly")}</button></div></div>`,
+    `<button id="c_cancel">${T("cancel")}</button><button class="primary" id="c_save">${T("save")}</button>`);
+  let profile = "full";
+  dlg.querySelectorAll("#c_prof button").forEach((b) => b.onclick = () => {
+    profile = b.dataset.p; dlg.querySelectorAll("#c_prof button").forEach((x) => x.classList.toggle("active", x === b)); });
+  const input = dlg.querySelector("#c_name");
+  input.oninput = () => { const v = input.value.toLowerCase().replace(/[^a-z0-9-]/g, "-"); if (v !== input.value) input.value = v; };
+  dlg.querySelector("#c_cancel").onclick = () => dlg.close();
+  dlg.querySelector("#c_save").onclick = async () => {
+    try {
+      S = await api("clients", { method: "POST", body: { name: input.value.trim(), profile } });
+      SHOWN.add(input.value.trim()); dlg.close(); render();
+    } catch (e) { toast(e.message); }
+  };
+}
+
+// Read/write counts of a server, from the classification saved with it.
+function accessCounts(s) {
+  if (!s.tools || typeof s.tools !== "object") return null;
+  const kinds = Object.values(s.tools);
+  return { read: kinds.filter((k) => k === "read").length, write: kinds.filter((k) => k !== "read").length };
+}
+
+function unclassifiedBanner(names) {
+  const todo = names.filter((n) => !S.servers[n].disabled && !accessCounts(S.servers[n]));
+  return todo.length ? `<div class="banner warn small" style="margin-top:10px"><span>${esc(T("unclassifiedBanner", { n: todo.length }))}</span>
+    <button id="classifyall">${T("classifyAll")}</button></div>` : "";
+}
+
+async function classifyAll() {
+  const todo = Object.keys(S.servers).filter((n) => !S.servers[n].disabled && !accessCounts(S.servers[n]));
+  for (const name of todo) {
+    toast(T("classifying", { s: name }));
+    const entry = structuredClone(S.servers[name]);
+    try {
+      const probed = await api("probe", { method: "POST", body: { name, entry } });
+      if (!probed.ok) { toast(`${name} : ${probed.error}`); continue; }
+      entry.tools = Object.fromEntries(probed.tools.map((t) => [t.name, t.access?.kind || "write"]));
+      S = await api("servers/" + encodeURIComponent(name), { method: "PUT", body: { entry, oldName: name } });
+    } catch (e) { toast(`${name} : ${e.message}`); }
+  }
+  render(); toast(T("classified"));
+}
+
 function serverSummary(name, s) {
   const remote = "url" in s;
   const what = remote ? s.url : [s.command, ...(s.args || [])].join(" ");
@@ -259,6 +367,10 @@ function serverSummary(name, s) {
   const origin = originOf(s);
   chips.unshift(origin ? `<span class="chip origin" title="${esc(T("originHelp"))}">${esc(origin.name)}</span>`
                        : `<span class="chip" title="${esc(T("originHelp"))}">${T("custom")}</span>`);
+  if (s.readOnly) chips.push(`<span class="chip ro">${T("readOnly")}</span>`);
+  const counts = accessCounts(s);
+  if (counts) chips.push(`<span class="chip">${esc(T("countRW", { r: counts.read, w: counts.write }))}</span>`);
+  else if (!s.disabled) chips.push(`<span class="chip warn" title="${esc(T("unclassifiedHelp"))}">${T("unclassified")}</span>`);
   if (s.allowedTools?.length) chips.push(`<span class="chip">${esc(T("filterAllow", { n: s.allowedTools.length }))}</span>`);
   if (s.deniedTools?.length) chips.push(`<span class="chip">${esc(T("filterDeny", { n: s.deniedTools.length }))}</span>`);
   let live = "";
@@ -272,10 +384,13 @@ function serverSummary(name, s) {
     const old = (LIVE.legacyServers || {})[name] || 0;
     if (n && (LIVE.mismatch || []).includes(name))
       live = `<span class="pill"><span class="dot warn"></span>${esc(T("toolsLive", { n }))}</span>`;
+    else if (!n && s.readOnly && !accessCounts(s))
+      live = `<span class="pill" title="${esc(T("unclassifiedHelp"))}"><span class="dot warn"></span>${esc(T("roNothing"))}</span>`;
     else if (!n && old)
       // Visible to handshake clients only: what happened with claude.ai before 0.3.0.
       live = `<span class="pill" title="${esc(T("modernMissingHelp"))}"><span class="dot err"></span>${esc(T("modernMissing", { n: old }))}</span>`;
-    else live = n ? `<span class="pill"><span class="dot ok"></span>${esc(T("toolsLive", { n }))}</span>`
+    else live = n ? `<span class="pill"><span class="dot ok"></span>${esc(T("toolsLive", { n }))}${
+                      LIVE.readonlyOk ? " · " + esc(T("liveRo", { n: (LIVE.readonlyServers || {})[name] || 0 })) : ""}</span>`
                   : `<span class="pill"><span class="dot err"></span>${esc(T("notLive"))}</span>`;
   }
   return `<div class="server ${s.disabled ? "off" : ""}">
@@ -296,23 +411,8 @@ function render() {
   if (!S) return;
   const g = S.gateway;
   const base = `${location.protocol === "https:" ? "http:" : location.protocol}//${location.hostname}:${S.port}`;
-  const key = S.auth.key;
-  let auth = "";
-  if (S.auth.mode === "generated" && key) {
-    const shown = showKey ? key : "•".repeat(24) + key.slice(-4);
-    auth = `<div class="muted small">${T("apikey")}</div>
-      <div class="copybox"><code>${esc(shown)}</code>
-        <button class="link" id="eye">${showKey ? T("hide") : T("show")}</button>
-        <button class="link" data-copy="${esc(key)}">${T("copy")}</button>
-        <button class="link" id="regen">${T("regenerate")}</button></div>
-      <div class="muted small" style="margin-top:8px">${T("header")}</div>
-      <div class="copybox"><code>Authorization: Bearer ${esc(showKey ? key : "•••• " + key.slice(-4))}</code>
-        <button class="link" data-copy="${esc("Bearer " + key)}">${T("copy")}</button></div>`;
-  } else if (S.auth.mode === "configured") {
-    auth = `<p class="small">${esc(T("keyConfigured", { n: S.auth.count }))}</p>`;
-  } else if (S.auth.mode === "disabled") {
-    auth = `<div class="banner err small">${esc(T("keyDisabled"))}</div>`;
-  }
+  const auth = S.auth.disabled ? `<div class="banner err small">${esc(T("keyDisabled"))}</div>`
+    : S.auth.error ? `<div class="banner err small">${esc(S.auth.error)}</div>` : "";
   const names = Object.keys(S.servers);
   document.getElementById("app").innerHTML = `
     <div class="top">
@@ -325,14 +425,22 @@ function render() {
     ${S.fileError ? `<div class="banner err"><span>${T("fileErr")} ${esc(S.fileError)}</span><button id="raw2">${T("rawEdit")}</button></div>` : ""}
     <section class="card">
       <h2>${T("connection")}</h2>
-      <div class="muted small">${T("endpoint")}</div>
-      <div class="copybox"><code>${esc(base)}/mcp</code><button class="link" data-copy="${esc(base + "/mcp")}">${T("copy")}</button></div>
-      <div class="muted small" style="margin-top:4px">${T("sse")} : <code>${esc(base)}/sse</code></div>
+      <div class="muted small">${T("endpointFull")}</div>
+      <div class="copybox"><code>${esc(base + S.paths.full)}</code><button class="link" data-copy="${esc(base + S.paths.full)}">${T("copy")}</button></div>
+      <div class="muted small" style="margin-top:8px">${T("endpointRo")}</div>
+      <div class="copybox"><code>${esc(base + S.paths.readonly)}</code><button class="link" data-copy="${esc(base + S.paths.readonly)}">${T("copy")}</button></div>
+      <div class="muted small" style="margin-top:4px">${T("sse")} : <code>${esc(base + S.paths.sse)}</code></div>
       <div style="margin-top:12px">${auth}</div>
       <p class="muted small" style="margin-bottom:0">${esc(T("connHelp"))}</p>
     </section>
+    ${S.auth.disabled ? "" : `<section class="card">
+      <div class="spread"><h2 style="margin:0">${T("clients")}</h2><button id="addclient">+ ${T("addClient")}</button></div>
+      ${S.clients.map(clientRow).join("")}
+      <p class="muted small" style="margin-bottom:0">${esc(T("clientHelp"))}</p>
+    </section>`}
     <section class="card">
       <div class="spread"><h2 style="margin:0">${T("servers")}</h2><button class="primary" id="add">+ ${T("add")}</button></div>
+      ${unclassifiedBanner(names)}
       ${names.length ? names.map((n) => serverSummary(n, S.servers[n])).join("") : `<div class="empty">${T("noServers")}</div>`}
       <div class="row" style="margin-top:12px"><span class="muted small mono">${esc(S.serversFile)}</span><button class="link small" id="raw">${T("rawEdit")}</button></div>
     </section>
@@ -350,11 +458,20 @@ function bindMain() {
   on("apply", applyChanges); on("apply2", applyChanges);
   on("add", () => openAdd());
   on("raw", openRaw); on("raw2", openRaw);
-  on("eye", () => { showKey = !showKey; render(); });
-  on("regen", async () => {
-    if (!confirm(T("regenConfirm"))) return;
-    S = await api("api-key/regenerate", { method: "POST" }); showKey = true; render(); loadLive();
-  });
+  on("addclient", openClient);
+  on("classifyall", classifyAll);
+  const act = (fn) => async (e) => { try { S = await fn(e.currentTarget.dataset); render(); } catch (err) { alert(err.message); } };
+  document.querySelectorAll("[data-ceye]").forEach((b) => b.onclick = () => {
+    const n = b.dataset.ceye; SHOWN.has(n) ? SHOWN.delete(n) : SHOWN.add(n); render(); });
+  document.querySelectorAll("[data-cprofile]").forEach((sel) => sel.onchange = act(() =>
+    api("clients/" + encodeURIComponent(sel.dataset.cprofile), { method: "PUT", body: { profile: sel.value } })));
+  document.querySelectorAll("[data-cregen]").forEach((b) => b.onclick = act(async (d) => {
+    if (!confirm(T("regenClient", { s: d.cregen }))) return S;
+    SHOWN.add(d.cregen);
+    return api("clients/" + encodeURIComponent(d.cregen) + "/regenerate", { method: "POST" }); }));
+  document.querySelectorAll("[data-cdel]").forEach((b) => b.onclick = act(async (d) => {
+    if (!confirm(T("delClient", { s: d.cdel }))) return S;
+    return api("clients/" + encodeURIComponent(d.cdel), { method: "DELETE" }); }));
   on("loadlogs", loadLogs);
   const lb = document.getElementById("logbox");
   if (lb) lb.ontoggle = () => { if (lb.open) loadLogs(); };
@@ -538,6 +655,7 @@ function openEditor(oldName, entry, suggested) {
   let kind = "url" in entry ? "remote" : "local";
   let mode = entry.allowedTools?.length ? "allow" : entry.deniedTools?.length ? "deny" : "all";
   let probed = null;
+  const kinds = { ...(entry.tools || {}) }; // read/write per tool, saved with the server
   const name = isNew ? (suggested || uniqueName("server")) : oldName;
 
   const body = `
@@ -558,6 +676,7 @@ function openEditor(oldName, entry, suggested) {
       <label class="row" style="margin:10px 0 14px"><input type="checkbox" id="e_insecure" ${entry.insecureTls ? "checked" : ""}> ${T("insecure")}</label>
     </div>
     <div class="field"><span style="font-weight:600;font-size:.85rem">${T("tools")}</span>
+      <label class="row small" style="margin:6px 0"><input type="checkbox" id="e_ro" ${entry.readOnly ? "checked" : ""}> <strong>${T("readOnly")}</strong> : ${esc(T("readOnlyHelp"))}</label>
       <div class="row" style="margin:6px 0"><div class="seg" id="e_mode">
         <button data-m="all">${T("fAll")}</button><button data-m="allow">${T("fAllow")}</button><button data-m="deny">${T("fDeny")}</button></div>
         <button id="e_list">${T("listTools")}</button></div>
@@ -608,6 +727,9 @@ function openEditor(oldName, entry, suggested) {
     const patterns = $("e_patterns").value.split("\n").map((p) => p.trim()).filter(Boolean);
     if (mode === "allow" && patterns.length) out.allowedTools = patterns;
     if (mode === "deny" && patterns.length) out.deniedTools = patterns;
+    if ($("e_ro").checked) out.readOnly = true;
+    if (probed?.ok) out.tools = Object.fromEntries(probed.tools.map((t) => [t.name, kinds[t.name] || t.access?.kind || "write"]));
+    else if (prev.tools) out.tools = prev.tools;
     return out;
   }
 
@@ -617,8 +739,18 @@ function openEditor(oldName, entry, suggested) {
     const current = collect();
     box.innerHTML = `<div class="row" style="margin-top:10px"><small class="muted" style="flex:1">${T("toolsHelp")}</small>
       <button class="link small" id="t_all">${T("all")}</button><button class="link small" id="t_none">${T("none")}</button></div>
-      <div class="tools">${probed.tools.map((t) => `<label class="tool"><input type="checkbox" data-tool="${esc(t.name)}" ${visibleTool(current, t.name) ? "checked" : ""}>
-        <div><div class="mono">${esc(t.name)}</div><div class="d">${esc(t.description)}</div></div></label>`).join("")}</div>`;
+      <p class="muted small" style="margin:4px 0">${esc(T("accessHelp"))}</p>
+      <div class="tools">${probed.tools.map((t) => {
+        const acc = t.access || { kind: "write", source: "unknown" };
+        const kind = kinds[t.name] || acc.kind;
+        const source = kinds[t.name] && kinds[t.name] !== acc.kind && acc.source !== "declared" ? "manual" : acc.source;
+        const label = kind === "read" ? T("kRead") : T("kWrite");
+        const badge = acc.source === "declared" ? `<span class="chip k-${kind}">${label}</span>`
+          : `<button type="button" class="chip k-${kind}" data-kind="${esc(t.name)}">${label}</button>`;
+        const src = { declared: "srcDeclared", name: "srcName", manual: "srcManual", unknown: "srcUnknown" }[source] || "srcUnknown";
+        return `<label class="tool"><input type="checkbox" data-tool="${esc(t.name)}" ${visibleTool(current, t.name) ? "checked" : ""}>
+        <div style="flex:1;min-width:0"><div class="mono">${esc(t.name)}</div><div class="d">${esc(t.description)}</div></div>
+        <span class="access">${badge}<small>${T(src)}</small></span></label>`; }).join("")}</div>`;
     const write = () => {
       const boxes = [...box.querySelectorAll("[data-tool]")];
       const on = boxes.filter((c) => c.checked).map((c) => c.dataset.tool);
@@ -629,6 +761,13 @@ function openEditor(oldName, entry, suggested) {
       syncMode();
     };
     box.querySelectorAll("[data-tool]").forEach((c) => c.onchange = write);
+    box.querySelectorAll("[data-kind]").forEach((b) => b.onclick = (e) => {
+      e.preventDefault();
+      const t = probed.tools.find((x) => x.name === b.dataset.kind);
+      const now = kinds[t.name] || t.access?.kind || "write";
+      kinds[t.name] = now === "read" ? "write" : "read";
+      renderTools();
+    });
     $("t_all").onclick = () => { box.querySelectorAll("[data-tool]").forEach((c) => c.checked = true); write(); };
     $("t_none").onclick = () => { box.querySelectorAll("[data-tool]").forEach((c) => c.checked = false); write(); };
   }

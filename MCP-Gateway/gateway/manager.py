@@ -13,10 +13,10 @@ from __future__ import annotations
 
 import collections
 import hashlib
+import secrets
 import json
 import os
 import re
-import secrets
 import signal
 import subprocess
 import sys
@@ -28,9 +28,11 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlparse
 
+import clients as clients_mod
 import generate_config as gc
 import ha_entities
 import mcp_probe
+import tool_access
 from stdio_hub import StdioHub
 
 APP_DIR = Path(__file__).resolve().parent
@@ -221,8 +223,14 @@ class Gateway:
         self.message = ""
         self.started_at: float | None = None
         self.applied_digest: str | None = None
-        self.api_keys: list[str] = []
-        self.key_mode = "generated"
+        self.clients = clients_mod.ClientStore(DATA_DIR, CONFIG_DIR, self._log_manager)
+        self.activity = clients_mod.Activity()
+        self.api_keys: list[dict[str, Any]] = []
+        self.applied_clients: str | None = None
+        # Key of the page itself (tool counts), never shown nor saved: its
+        # requests do not count as client activity.
+        self.page_key = secrets.token_urlsafe(32)
+        self.auth_disabled = False
         self.crashes = 0
         self.stopping = False
         self.live_cache: tuple[float, dict[str, Any]] | None = None
@@ -236,17 +244,30 @@ class Gateway:
         self.logs.append(f"{time.strftime('%H:%M:%S')} {line}")
         print(line, flush=True)
 
+    def _log_manager(self, message: str) -> None:
+        self._log(f"[MCP Gateway] {message}")
+
+    def clients_digest(self) -> str:
+        try:
+            effective = self.clients.effective(load_options())
+        except clients_mod.ClientError:
+            return ""
+        return hashlib.sha256(json.dumps(effective, sort_keys=True).encode()).hexdigest()
+
     def _build(self, options: dict[str, Any]) -> bool:
         """Write the agentgateway configuration. False when nothing can run."""
         servers = self.servers_file.load()
         self.applied_digest = self.servers_file.digest()
-        if options.get("allow_unauthenticated") is True:
-            self.key_mode = "disabled"
-        elif any(isinstance(k, str) and k.strip() for k in options.get("api_keys") or []):
-            self.key_mode = "configured"
-        else:
-            self.key_mode = "generated"
-        self.api_keys = gc.resolve_api_keys(options, DATA_DIR, CONFIG_DIR)
+        self.auth_disabled = options.get("allow_unauthenticated") is True
+        try:
+            self.api_keys = self.clients.effective(options)
+        except clients_mod.ClientError as err:
+            raise gc.ConfigError(str(err)) from err
+        self.applied_clients = self.clients_digest()
+        if self.api_keys:
+            self.api_keys.append({"name": clients_mod.PAGE_CLIENT, "key": self.page_key, "profile": clients_mod.FULL})
+        if self.auth_disabled:
+            self._log("[MCP Gateway] WARNING: authentication is disabled, anyone who reaches the port can use every tool")
         for name, spec in servers.items():
             gc.validate_entry(name, spec)
         local_urls = self.hub.sync(servers)
@@ -300,6 +321,7 @@ class Gateway:
     def _watch(self, process: subprocess.Popen) -> None:
         for line in process.stdout:
             self.upstream.feed(line)
+            self.activity.feed(line)
             self._log(line.rstrip())
         code = process.wait()
         with self.lock:
@@ -335,7 +357,8 @@ class Gateway:
 
     def dirty(self) -> bool:
         try:
-            return self.servers_file.digest() != self.applied_digest
+            return (self.servers_file.digest() != self.applied_digest
+                    or self.clients_digest() != self.applied_clients)
         except OSError:
             return True
 
@@ -352,10 +375,11 @@ class Gateway:
                 return {"ok": False, "servers": {}, "legacyServers": {}, "mismatch": []}
             if self.live_cache and time.time() - self.live_cache[0] < 15:
                 return self.live_cache[1]
-            keys = list(self.api_keys)
+            authenticated = bool(self.api_keys)
         spec = {"url": f"http://127.0.0.1:{gc.GATEWAY_PORT}/mcp"}
-        if keys:
-            spec["headers"] = {"Authorization": f"Bearer {keys[0]}"}
+        if authenticated:
+            spec["headers"] = {"Authorization": f"Bearer {self.page_key}"}
+        readonly_spec = dict(spec, url=f"http://127.0.0.1:{gc.GATEWAY_PORT}{gc.READONLY_PATH}")
 
         def grouped(tools):
             counts: dict[str, int] = {}
@@ -367,6 +391,7 @@ class Gateway:
         modern = mcp_probe.list_tools_modern(spec, timeout=60)
         legacy = mcp_probe.probe(spec, timeout=60)
         servers, legacy_servers = grouped(modern["tools"]), grouped(legacy.get("tools", []))
+        readonly = mcp_probe.list_tools_modern(readonly_spec, timeout=60)
         mismatch = []
         if modern["ok"] and legacy["ok"]:
             mismatch = sorted(n for n in set(servers) | set(legacy_servers)
@@ -379,20 +404,15 @@ class Gateway:
             "legacyTotal": len(legacy.get("tools", [])),
             "legacyServers": legacy_servers,
             "mismatch": mismatch,
+            "readonlyOk": readonly["ok"],
+            "readonlyTotal": len(readonly["tools"]),
+            "readonlyServers": grouped(readonly["tools"]),
         }
         with self.lock:
             # A gateway that just started may still be spawning its servers.
             if live["ok"] or (self.started_at and time.time() - self.started_at > 30):
                 self.live_cache = (time.time(), live)
         return live
-
-    def regenerate_key(self) -> None:
-        key = secrets.token_urlsafe(32)
-        for path in (DATA_DIR / "api_key", CONFIG_DIR / "api_key.txt"):
-            path.write_text(key + "\n", encoding="utf-8")
-            os.chmod(path, 0o600)
-        self._log(f"[MCP Gateway] new API key generated (ends with ...{key[-4:]})")
-        self.restart()
 
 
 # --------------------------------------------------------------------------- HTTP API
@@ -402,6 +422,25 @@ class ApiError(Exception):
     def __init__(self, status: int, message: str):
         super().__init__(message)
         self.status = status
+
+
+def classify_probe(result: dict[str, Any], entry: dict[str, Any]) -> dict[str, Any]:
+    """Add to each probed tool its kind (read/write) and where it comes from.
+
+    The kinds already saved for the server count as manual choices when the
+    server does not declare them, so a correction made on the page stays.
+    """
+    saved = entry.get("tools") if isinstance(entry.get("tools"), dict) else {}
+    tools = result.get("tools") or []
+    access = {t["name"]: t for t in tool_access.classify_all(tools)}
+    for tool in tools:
+        item = access.get(tool.get("name"), {})
+        kind, source = item.get("kind"), item.get("source")
+        choice = saved.get(tool.get("name"))
+        if source != "declared" and choice in (tool_access.READ, tool_access.WRITE) and choice != kind:
+            kind, source = choice, "manual"
+        tool["access"] = {"kind": kind, "source": source}
+    return result
 
 
 def make_handler(servers_file: ServersFile, gateway: Gateway):
@@ -414,9 +453,10 @@ def make_handler(servers_file: ServersFile, gateway: Gateway):
             servers, file_error = servers_file.load(), None
         except gc.ConfigError as err:
             servers, file_error = {}, str(err)
-        key = None
-        if gateway.key_mode == "generated" and gateway.api_keys:
-            key = gateway.api_keys[0]
+        try:
+            clients, clients_error = gateway.clients.effective(options), None
+        except clients_mod.ClientError as err:
+            clients, clients_error = [], str(err)
         return {
             "version": VERSION,
             "gateway": {
@@ -430,7 +470,10 @@ def make_handler(servers_file: ServersFile, gateway: Gateway):
             "upstream": gateway.upstream.snapshot(),
             "fileError": file_error,
             "serversFile": servers_file.name,
-            "auth": {"mode": gateway.key_mode, "key": key, "count": len(gateway.api_keys)},
+            "auth": {"disabled": options.get("allow_unauthenticated") is True, "error": clients_error},
+            "clients": [{k: c.get(k) for k in ("name", "key", "profile", "source", "created")} for c in clients],
+            "activity": gateway.activity.snapshot(),
+            "paths": {"full": "/mcp", "readonly": gc.READONLY_PATH, "sse": "/sse"},
             "options": {
                 "prefixMode": options.get("prefix_mode", "always"),
                 "failureMode": options.get("failure_mode", "fail_open"),
@@ -516,15 +559,13 @@ def make_handler(servers_file: ServersFile, gateway: Gateway):
                     raise ApiError(HTTPStatus.BAD_REQUEST, "missing entry")
                 name = str(body.get("name") or "probe")
                 gc.build_target(name if NAME_RE.match(name) else "probe", entry)
-                return self._json(HTTPStatus.OK, mcp_probe.probe(entry, timeout=180, cwd=str(DATA_DIR)))
+                result = mcp_probe.probe(entry, timeout=180, cwd=str(DATA_DIR))
+                return self._json(HTTPStatus.OK, classify_probe(result, entry))
             if method == "POST" and parts == ["apply"]:
                 gateway.restart()
                 return self._json(HTTPStatus.OK, state())
-            if method == "POST" and parts == ["api-key", "regenerate"]:
-                if gateway.key_mode != "generated":
-                    raise ApiError(HTTPStatus.CONFLICT, "keys are set in the add-on options")
-                gateway.regenerate_key()
-                return self._json(HTTPStatus.OK, state())
+            if parts[:1] == ["clients"]:
+                return self._clients(method, parts[1:])
             if len(parts) == 2 and parts[0] == "servers":
                 name = parts[1]
                 if method == "PUT":
@@ -542,6 +583,24 @@ def make_handler(servers_file: ServersFile, gateway: Gateway):
                         raise ApiError(HTTPStatus.NOT_FOUND, f"unknown server '{name}'") from err
                     return self._json(HTTPStatus.OK, state())
             raise ApiError(HTTPStatus.NOT_FOUND, "unknown API route")
+
+        def _clients(self, method: str, parts: list[str]) -> None:
+            store = gateway.clients
+            try:
+                if method == "POST" and not parts:
+                    body = self._body()
+                    store.add(str(body.get("name") or ""), str(body.get("profile") or clients_mod.FULL))
+                elif method == "PUT" and len(parts) == 1:
+                    store.set_profile(parts[0], str(self._body().get("profile") or ""))
+                elif method == "POST" and len(parts) == 2 and parts[1] == "regenerate":
+                    store.regenerate(parts[0])
+                elif method == "DELETE" and len(parts) == 1:
+                    store.delete(parts[0])
+                else:
+                    raise ApiError(HTTPStatus.NOT_FOUND, "unknown API route")
+            except clients_mod.ClientError as err:
+                raise ApiError(HTTPStatus.BAD_REQUEST, str(err)) from err
+            return self._json(HTTPStatus.OK, state())
 
         def do_GET(self):
             self._route("GET")

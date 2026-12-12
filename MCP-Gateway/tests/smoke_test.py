@@ -34,7 +34,7 @@ CATALOG_CHECKS = {
 PROTOCOL = "2025-06-18"
 
 
-def post(payload, key=KEY, session=None):
+def post(payload, key=KEY, session=None, path="/mcp"):
     headers = {
         "Content-Type": "application/json",
         "Accept": "application/json, text/event-stream",
@@ -44,7 +44,7 @@ def post(payload, key=KEY, session=None):
         headers["Authorization"] = f"Bearer {key}"
     if session:
         headers["Mcp-Session-Id"] = session
-    request = urllib.request.Request(ENDPOINT, json.dumps(payload).encode(), headers, method="POST")
+    request = urllib.request.Request(BASE + path, json.dumps(payload).encode(), headers, method="POST")
     try:
         with urllib.request.urlopen(request, timeout=120) as response:
             body = response.read().decode()
@@ -75,7 +75,7 @@ def check(condition, message):
     print(f"ok: {message}")
 
 
-def initialize():
+def initialize(key=KEY, path="/mcp"):
     return post(
         {
             "jsonrpc": "2.0",
@@ -86,8 +86,20 @@ def initialize():
                 "capabilities": {},
                 "clientInfo": {"name": "smoke-test", "version": "1"},
             },
-        }
+        },
+        key=key,
+        path=path,
     )
+
+
+def session_tools(key=KEY, path="/mcp"):
+    """Open a session and list the tools: (session, names), or (None, error)."""
+    status, session, result = initialize(key, path)
+    if status != 200 or not isinstance(result, dict) or "result" not in result:
+        return None, f"HTTP {status}: {str(result)[:200]}"
+    post({"jsonrpc": "2.0", "method": "notifications/initialized"}, key=key, session=session, path=path)
+    _, _, listed = post({"jsonrpc": "2.0", "id": 6, "method": "tools/list"}, key=key, session=session, path=path)
+    return session, sorted(t["name"] for t in listed.get("result", {}).get("tools", []))
 
 
 def main():
@@ -177,6 +189,11 @@ def web_api_checks():
         _, probed = ui_call("POST", "probe", {"name": template_id, "entry": entry})
         detail = probed.get("error") or f"{len(probed['tools'])} tools in {probed['elapsed']}s"
         check(probed.get("ok") and probed["tools"], f"catalog '{template_id}' probe ({detail})")
+        kinds = {t["name"]: (t.get("access") or {}).get("kind") for t in probed["tools"]}
+        check(all(k in ("read", "write") for k in kinds.values()), f"catalog '{template_id}' tools classified: {kinds}")
+        if template_id == "time":
+            # Saved with its classification, like the page does after a test.
+            entry["tools"] = kinds
         status, state = ui_call("PUT", f"servers/{template['defaultName']}", {"entry": entry, "oldName": None})
         check(status == 200, f"catalog '{template_id}' saved")
 
@@ -218,6 +235,48 @@ def web_api_checks():
 
     _, live = ui_call("GET", "live")
     check(live.get("ok") and live["servers"].get("time", 0) > 0, "live tool count per server")
+    read_only_checks()
+
+
+def read_only_checks():
+    """Read-only endpoint and read-only client, after the catalog checks.
+
+    Only "time" has a classification (all reads): every other server is
+    unknown to read-only access, so hidden from it.
+    """
+    session, names = session_tools(path="/readonly/mcp")
+    check(session and names and all(n.startswith("time_") for n in names),
+          f"read-only endpoint exposes only classified reads: {names}")
+    _, _, refused = post({"jsonrpc": "2.0", "id": 7, "method": "tools/call",
+                          "params": {"name": "full_echo", "arguments": {"message": "x"}}},
+                         session=session, path="/readonly/mcp")
+    check("hello" not in json.dumps(refused) and ("error" in str(refused)),
+          "a tool not known as a read is refused on the read-only endpoint")
+
+    status, state = ui_call("POST", "clients", {"name": "reader", "profile": "readonly"})
+    check(status == 200, "read-only client created")
+    reader = next(c["key"] for c in state["clients"] if c["name"] == "reader")
+    check(any(c["name"] == "option-1" for c in state["clients"]), "the key of the options is listed as a client")
+    ui_call("POST", "apply")
+    deadline = time.time() + TIMEOUT
+    while True:
+        try:
+            session, names = session_tools(key=reader)
+            if session and names:
+                break
+        except (urllib.error.URLError, ConnectionError, OSError):
+            pass
+        if time.time() > deadline:
+            check(False, "read-only client connects")
+        time.sleep(3)
+    check(all(n.startswith("time_") for n in names), f"read-only client only gets reads on /mcp: {names}")
+    _, _, refused = post({"jsonrpc": "2.0", "id": 8, "method": "tools/call",
+                          "params": {"name": "full_echo", "arguments": {"message": "hello"}}},
+                         key=reader, session=session)
+    check("hello" not in json.dumps(refused), "read-only client cannot call a write tool")
+    _, state = ui_call("GET", "state")
+    seen = state["activity"].get("reader", {})
+    check(seen.get("toolCalls", 0) >= 1 and seen.get("denied", 0) >= 1, f"client activity is recorded: {seen}")
 
 
 if __name__ == "__main__":
