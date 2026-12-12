@@ -80,6 +80,104 @@
       }
     },
     {
+      "id": "omada",
+      "name": "TP-Link Omada",
+      "category": "home",
+      "homepage": "https://github.com/MrTh0m/hassio-addons/blob/main/MCP-Gateway/DOCS.md#tp-link-omada",
+      "description": {
+        "en": "Built into the add-on: read-only access to an Omada SDN controller (sites, devices, clients, WAN, Wi-Fi networks, events, alerts) through the official Open API. Wi-Fi passwords are never returned.",
+        "fr": "Intégré à l'add-on : accès en lecture seule à un contrôleur Omada SDN (sites, équipements, clients, WAN, réseaux Wi-Fi, événements, alertes) par l'Open API officielle. Les mots de passe Wi-Fi ne sont jamais renvoyés."
+      },
+      "defaultName": "omada",
+      "fields": [
+        {
+          "id": "url",
+          "type": "url",
+          "required": true,
+          "placeholder": "https://192.168.1.2:8043",
+          "label": {
+            "en": "Interface access address",
+            "fr": "Adresse d'accès à l'interface"
+          },
+          "help": {
+            "en": "Shown on the controller page Settings > Platform Integration > Open API.",
+            "fr": "Affichée sur la page du contrôleur Paramètres > Platform Integration > Open API."
+          }
+        },
+        {
+          "id": "client_id",
+          "type": "text",
+          "required": true,
+          "label": {
+            "en": "Client ID",
+            "fr": "Client ID"
+          },
+          "help": {
+            "en": "Create an application in Client mode with a read-only (Viewer) role.",
+            "fr": "Créez une application en mode Client avec un rôle en lecture seule (Viewer)."
+          }
+        },
+        {
+          "id": "client_secret",
+          "type": "password",
+          "required": true,
+          "label": {
+            "en": "Client secret",
+            "fr": "Client Secret"
+          }
+        },
+        {
+          "id": "omada_id",
+          "type": "text",
+          "required": false,
+          "label": {
+            "en": "Omada ID",
+            "fr": "Omada ID"
+          },
+          "help": {
+            "en": "Leave empty to read it from the controller.",
+            "fr": "Laissez vide pour le lire sur le contrôleur."
+          }
+        },
+        {
+          "id": "site",
+          "type": "text",
+          "required": false,
+          "label": {
+            "en": "Default site",
+            "fr": "Site par défaut"
+          },
+          "help": {
+            "en": "Name of the site used when none is given. Not needed with a single site.",
+            "fr": "Nom du site utilisé quand aucun n'est précisé. Inutile avec un seul site."
+          }
+        },
+        {
+          "id": "verify_ssl",
+          "type": "bool",
+          "default": false,
+          "label": {
+            "en": "Check the controller certificate",
+            "fr": "Vérifier le certificat du contrôleur"
+          }
+        }
+      ],
+      "entry": {
+        "command": "python3",
+        "args": [
+          "/opt/mcp-gateway/servers/omada_mcp.py"
+        ],
+        "env": {
+          "OMADA_URL": "{{url}}",
+          "OMADA_CLIENT_ID": "{{client_id}}",
+          "OMADA_CLIENT_SECRET": "{{client_secret}}",
+          "OMADA_ID": "{{omada_id}}",
+          "OMADA_SITE": "{{site}}",
+          "OMADA_VERIFY_SSL": "{{verify_ssl}}"
+        }
+      }
+    },
+    {
       "id": "home-assistant",
       "name": "Home Assistant (built-in MCP server)",
       "category": "home",

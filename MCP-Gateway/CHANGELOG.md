@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0
+
+- New catalog server **TP-Link Omada**, built into the add-on: read-only
+  access to an Omada SDN controller through the official Open API (sites,
+  devices, clients, WAN status, Wi-Fi networks, events, alerts). No download,
+  standard library only. No tool changes the network, and Wi-Fi passwords and
+  other secrets are hidden from the answers. See the documentation for the
+  Open API application to create on the controller.
+
 ## 0.3.1
 
 - Home Assistant entities through MQTT discovery: an "MCP Gateway" device,
