@@ -6,7 +6,7 @@ Inputs:
   * /config/<servers_file>      MCP servers, in the usual {"mcpServers": {...}} format
 Outputs:
   * /data/agentgateway.yaml     agentgateway configuration (JSON is valid YAML)
-  * /data/api_key, /config/api_key.txt   generated API key, when none is configured
+  * /data/clients.json          clients and their API keys (see clients.py)
 
 Standard library only, so the image needs no extra Python package.
 """
@@ -16,12 +16,17 @@ from __future__ import annotations
 import json
 import os
 import re
-import secrets
 import sys
 from pathlib import Path
 from typing import Any
 
+import tool_access
+
 GATEWAY_PORT = 8780
+# Second MCP endpoint, limited to the tools known to be reads. agentgateway
+# refuses /mcp/readonly, a path that overlaps /mcp.
+READONLY_PATH = "/readonly/mcp"
+FULL_PROFILE = 'apiKey.profile == "full"'
 LOG_PREFIX = "[MCP Gateway]"
 
 # agentgateway prefixes each tool as "<server>_<tool>" and splits on the first
@@ -118,6 +123,13 @@ def build_target(name: str, spec: Any) -> dict[str, Any]:
         raise ConfigError(f"server '{name}': definition must be an object")
     if "template" in spec and not (isinstance(spec["template"], str) and spec["template"]):
         raise ConfigError(f"server '{name}': 'template' must be the id of a catalog template")
+    if "readOnly" in spec and not isinstance(spec["readOnly"], bool):
+        raise ConfigError(f"server '{name}': 'readOnly' must be true or false")
+    tools = spec.get("tools")
+    if tools is not None and not (
+        isinstance(tools, dict) and all(v in (tool_access.READ, tool_access.WRITE) for v in tools.values())
+    ):
+        raise ConfigError(f"server '{name}': 'tools' must map tool names to \"read\" or \"write\"")
 
     has_command = "command" in spec
     has_url = "url" in spec
@@ -168,8 +180,8 @@ def build_target(name: str, spec: Any) -> dict[str, Any]:
     return target
 
 
-def build_rule(name: str, spec: dict[str, Any]) -> str | None:
-    """CEL rule allowing this server's tools, or None when it has no filter."""
+def filter_rule(name: str, spec: dict[str, Any]) -> str:
+    """CEL condition: a tool of this server that its filters let through."""
     allowed = _str_list(name, "allowedTools", spec.get("allowedTools"))
     denied = _str_list(name, "deniedTools", spec.get("deniedTools"))
     if "allowedTools" in spec and not allowed:
@@ -179,13 +191,47 @@ def build_rule(name: str, spec: dict[str, Any]) -> str | None:
         rule += f" && mcp.tool.name.matches({cel_string(glob_to_regex(allowed))})"
     if denied:
         rule += f" && !mcp.tool.name.matches({cel_string(glob_to_regex(denied))})"
-    return rule if (allowed or denied) else None
+    return rule
+
+
+def read_rule(spec: dict[str, Any]) -> str | None:
+    """CEL condition: a tool known to be a read, or None when there is none."""
+    names = tool_access.read_tools(spec)
+    if not names:
+        return None
+    exact = "^(" + "|".join(re.escape(n) for n in names) + ")$"
+    return f"mcp.tool.name.matches({cel_string(exact)})"
+
+
+def build_rule(name: str, spec: dict[str, Any], full: str = FULL_PROFILE) -> str | None:
+    """CEL rule allowing this server's tools on the main endpoint, or None
+    when none can be allowed (read-only server without known reads).
+
+    full: the condition of a client allowed to write ("true" without keys).
+    """
+    rule = filter_rule(name, spec)
+    reads = read_rule(spec)
+    if spec.get("readOnly") is True:
+        return f"{rule} && {reads}" if reads else None
+    if full == "true":
+        return rule
+    return f"{rule} && ({reads} || {full})" if reads else f"{rule} && {full}"
+
+
+def readonly_rule(servers: dict[str, Any]) -> str:
+    """CEL requirement of the read-only endpoint: no tool, or a known read."""
+    parts = []
+    for name, spec in servers.items():
+        reads = read_rule(spec)
+        if reads:
+            parts.append(f"({filter_rule(name, spec)} && {reads})")
+    return " || ".join(["!has(mcp.tool)", *parts])
 
 
 def validate_entry(name: str, spec: Any) -> None:
     """Raise ConfigError when a single mcp_servers.json entry is invalid."""
     build_target(name, spec)
-    build_rule(name, spec)
+    filter_rule(name, spec)
 
 
 def servers_file_name(options: dict[str, Any]) -> str:
@@ -219,17 +265,32 @@ def load_servers(path: Path) -> dict[str, Any]:
     return servers
 
 
+def _clients(api_keys: list[Any]) -> list[dict[str, Any]]:
+    """Accept clients ({"name", "key", "profile"}) or plain keys (full)."""
+    out = []
+    for index, item in enumerate(api_keys, 1):
+        if isinstance(item, str):
+            item = {"name": "default" if index == 1 else f"key-{index}", "key": item, "profile": "full"}
+        out.append({"name": str(item["name"]), "key": str(item["key"]),
+                    "profile": "readonly" if item.get("profile") == "readonly" else "full"})
+    return out
+
+
 def build_config(
     options: dict[str, Any],
     servers: dict[str, Any],
-    api_keys: list[str],
+    api_keys: list[Any],
     local_urls: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    """local_urls: local servers already running behind a shared bridge
+    """api_keys: clients ({"name", "key", "profile"}) or plain keys; empty
+    when authentication is disabled.
+    local_urls: local servers already running behind a shared bridge
     (stdio_hub), reached over HTTP instead of being started per session."""
+    clients = _clients(api_keys)
+    full = FULL_PROFILE if clients else "true"
     targets = []
     rules = []
-    filtered = False
+    enabled: dict[str, Any] = {}
     for name, spec in servers.items():
         if isinstance(spec, dict) and spec.get("disabled") is True:
             continue
@@ -237,9 +298,10 @@ def build_config(
         if local_urls and name in local_urls:
             target = {"name": name, "mcp": {"host": local_urls[name]}}
         targets.append(target)
-        rule = build_rule(name, spec)
-        filtered = filtered or rule is not None
-        rules.append(rule or f"mcp.tool.target == {cel_string(name)}")
+        enabled[name] = spec
+        rule = build_rule(name, spec, full)
+        if rule:
+            rules.append(rule)
     if not targets:
         raise ConfigError("no enabled MCP server, add at least one in the servers file")
 
@@ -256,14 +318,15 @@ def build_config(
             "exposeHeaders": ["Mcp-Session-Id"],
         },
     }
-    if api_keys:
+    if clients:
         # "optional" is agentgateway's default and lets anonymous requests
-        # through: strict is mandatory here.
-        policies["apiKey"] = {"mode": "strict", "keys": [{"key": k} for k in api_keys]}
-    if filtered:
-        # With rules, everything not matched is denied: keep prompts and
-        # resources reachable, the filters only target tools.
-        policies["mcpAuthorization"] = {"rules": ["!has(mcp.tool)", *rules]}
+        # through: strict is mandatory here. The metadata names the client in
+        # the rules (apiKey.profile) and in the access log (apiKey.client).
+        policies["apiKey"] = {"mode": "strict", "keys": [
+            {"key": c["key"], "metadata": {"client": c["name"], "profile": c["profile"]}} for c in clients]}
+    # Everything not matched is denied: keep prompts and resources reachable,
+    # the rules only target tools.
+    policies["mcpAuthorization"] = {"rules": ["!has(mcp.tool)", *rules]}
 
     mcp: dict[str, Any] = {
         "targets": targets,
@@ -274,8 +337,15 @@ def build_config(
     keep_alive = options.get("sse_keep_alive_seconds", 30)
     if isinstance(keep_alive, int) and keep_alive > 0:
         mcp["sseKeepAlive"] = f"{keep_alive}s"
+    # Same servers, only their reads. The rules of an endpoint add up with
+    # the top-level ones, so a read-only client stays read-only here too.
+    mcp["endpoints"] = [{
+        "path": READONLY_PATH,
+        "targets": targets,
+        "policies": {"mcpAuthorization": {"rules": [{"require": readonly_rule(enabled)}]}},
+    }]
 
-    return {
+    config: dict[str, Any] = {
         "config": {
             "logging": {"level": level},
             # Admin UI and stats stay inside the container.
@@ -286,34 +356,9 @@ def build_config(
         "gateways": {"default": {"port": GATEWAY_PORT}},
         "mcp": mcp,
     }
-
-
-def resolve_api_keys(options: dict[str, Any], data_dir: Path, config_dir: Path) -> list[str]:
-    if options.get("allow_unauthenticated") is True:
-        log("WARNING: authentication is disabled, anyone who reaches the port can use every tool")
-        return []
-    configured = [k for k in (options.get("api_keys") or []) if isinstance(k, str) and k.strip()]
-    for key in configured:
-        if len(key) < 16:
-            raise ConfigError("each API key must be at least 16 characters long")
-    if configured:
-        return [k.strip() for k in configured]
-
-    key_file = data_dir / "api_key"
-    if key_file.exists():
-        key = key_file.read_text(encoding="utf-8").strip()
-        log(f"using the generated API key (ends with ...{key[-4:]}): see the add-on page or api_key.txt")
-    else:
-        key = secrets.token_urlsafe(32)
-        key_file.write_text(key + "\n", encoding="utf-8")
-        os.chmod(key_file, 0o600)
-        # Never the whole key in the log: it is shown on the add-on page
-        # (behind the Home Assistant login) and saved in api_key.txt.
-        log(f"generated a new API key (ends with ...{key[-4:]}): see the add-on page or api_key.txt")
-    shown = config_dir / "api_key.txt"
-    shown.write_text(key + "\n", encoding="utf-8")
-    os.chmod(shown, 0o600)
-    return [key]
+    if clients:
+        config["frontendPolicies"] = {"accessLog": {"add": {"client": "apiKey.client", "profile": "apiKey.profile"}}}
+    return config
 
 
 def main() -> int:
@@ -327,7 +372,14 @@ def main() -> int:
         servers_name = servers_file_name(options)
         servers_path = ensure_files(config_dir, servers_name)
         servers = load_servers(servers_path)
-        api_keys = resolve_api_keys(options, data_dir, config_dir)
+        import clients as clients_mod
+
+        try:
+            api_keys = clients_mod.ClientStore(data_dir, config_dir, log).effective(options)
+        except clients_mod.ClientError as err:
+            raise ConfigError(str(err)) from err
+        if not api_keys:
+            log("WARNING: authentication is disabled, anyone who reaches the port can use every tool")
         config = build_config(options, servers, api_keys)
     except ConfigError as err:
         log(f"configuration error: {err}")

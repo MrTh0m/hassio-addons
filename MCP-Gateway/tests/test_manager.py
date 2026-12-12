@@ -141,7 +141,8 @@ def test_add_apply_edit_rename_delete(app):
     # Local servers go through their shared bridge, not one process per session.
     assert target["name"] == "nas" and target["mcp"]["host"].startswith("http://127.0.0.1:")
     assert "nas" in state["local"]
-    assert state["auth"]["mode"] == "generated" and len(state["auth"]["key"]) >= 32
+    assert state["auth"]["disabled"] is False
+    assert [c["name"] for c in state["clients"]] == ["default"] and len(state["clients"][0]["key"]) >= 32
 
     # Duplicate name refused, rename keeps the position.
     app("PUT", "api/servers/ha", {"entry": {"url": "http://h/mcp"}, "oldName": None})
@@ -182,12 +183,72 @@ def test_broken_file_is_reported_not_fatal(app):
 def test_regenerate_key(app):
     app("PUT", "api/servers/a", {"entry": {"command": "a"}, "oldName": None})
     _, state = app("POST", "api/apply")
-    old = state["auth"]["key"]
-    _, state = app("POST", "api/api-key/regenerate")
-    assert state["auth"]["key"] != old
-    assert (app.conf / "api_key.txt").read_text().strip() == state["auth"]["key"]
+    old = state["clients"][0]["key"]
+    _, state = app("POST", "api/clients/default/regenerate")
+    new = state["clients"][0]["key"]
+    assert new != old and state["gateway"]["dirty"]
+    assert (app.conf / "api_key.txt").read_text().strip() == new
+    _, state = app("POST", "api/apply")
     generated = json.loads((app.data / "agentgateway.yaml").read_text())
-    assert generated["mcp"]["policies"]["apiKey"]["keys"] == [{"key": state["auth"]["key"]}]
+    keys = generated["mcp"]["policies"]["apiKey"]["keys"]
+    assert keys[0] == {"key": new, "metadata": {"client": "default", "profile": "full"}}
+    # The page has its own key, not listed among the clients.
+    assert [k["metadata"]["client"] for k in keys] == ["default", "_page"]
+    assert all(c["name"] != "_page" for c in state["clients"])
+
+
+def test_legacy_key_becomes_default_client(tmp_path, monkeypatch):
+    data, conf = tmp_path / "data", tmp_path / "config"
+    data.mkdir()
+    conf.mkdir()
+    (data / "api_key").write_text("legacy-key-0123456789abcdef\n")
+    import clients
+    store = clients.ClientStore(data, conf)
+    assert store.managed()[0]["key"] == "legacy-key-0123456789abcdef"
+    assert oct((data / "clients.json").stat().st_mode & 0o777) == "0o600"
+
+
+def test_clients_api(app):
+    app("PUT", "api/servers/a", {"entry": {"command": "a", "tools": {"get_x": "read", "set_x": "write"}},
+                                 "oldName": None})
+    status, state = app("POST", "api/clients", {"name": "Phone", "profile": "readonly"})
+    assert status == 200
+    phone = next(c for c in state["clients"] if c["name"] == "phone")
+    assert phone["profile"] == "readonly" and len(phone["key"]) >= 32
+    assert app("POST", "api/clients", {"name": "phone", "profile": "full"})[0] == 400
+    assert app("POST", "api/clients", {"name": "bad name", "profile": "full"})[0] == 400
+    assert app("POST", "api/clients", {"name": "x", "profile": "admin"})[0] == 400
+    _, state = app("PUT", "api/clients/phone", {"profile": "full"})
+    assert next(c for c in state["clients"] if c["name"] == "phone")["profile"] == "full"
+    app("PUT", "api/clients/phone", {"profile": "readonly"})
+    app("POST", "api/apply")
+    generated = json.loads((app.data / "agentgateway.yaml").read_text())
+    keys = generated["mcp"]["policies"]["apiKey"]["keys"]
+    assert [k["metadata"] for k in keys] == [{"client": "default", "profile": "full"},
+                                             {"client": "phone", "profile": "readonly"},
+                                             {"client": "_page", "profile": "full"}]
+    assert generated["frontendPolicies"]["accessLog"]["add"]["client"] == "apiKey.client"
+    assert generated["mcp"]["endpoints"][0]["path"] == "/readonly/mcp"
+    _, state = app("DELETE", "api/clients/phone")
+    assert [c["name"] for c in state["clients"]] == ["default"]
+    assert app("DELETE", "api/clients/default")[0] == 400  # the last one stays
+    assert app("DELETE", "api/clients/nobody")[0] == 400
+
+
+def test_activity_from_access_log(app):
+    line = ('2026-12-12T11:19:05Z\tinfo\trequest gateway=default/default http.path=/mcp http.status=200 '
+            'protocol=mcp mcp.method.name=tools/call mcp.target=a gen_ai.tool.name=get_x duration=0ms '
+            'client="phone" profile="readonly"')
+    denied = line.replace("get_x", "set_x").replace("duration", 'error="mcp: authorization denied for tool: a_set_x" '
+                                                          'reason=Authorization duration')
+    app.gateway.activity.feed(line)
+    app.gateway.activity.feed(denied)
+    app.gateway.activity.feed(line.replace('client="phone"', 'client="_page"'))
+    _, state = app("GET", "api/state")
+    phone = state["activity"]["phone"]
+    assert phone["requests"] == 2 and phone["toolCalls"] == 2 and phone["denied"] == 1
+    assert phone["lastTool"] == "a_set_x" and phone["lastDenied"] == "a_set_x"
+    assert "_page" not in state["activity"]
 
 
 def test_crashed_gateway_is_restarted(app, tmp_path):

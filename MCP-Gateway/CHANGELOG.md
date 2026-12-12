@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.6.0
+
+- **Read or write**: each tool is classified from the MCP annotations of its
+  server, or from the verb of its name; unknown tools count as writes. The
+  classification is saved with the server when you test and save it, shown
+  in the editor (a guessed kind can be changed with a click) and counted in
+  the servers list. A **Classify now** button handles the servers added
+  before.
+- **Read-only server**: a new box exposes only the reads of a server.
+- **Read-only endpoint**: `/readonly/mcp` exposes only reads, whatever the
+  key; `/mcp` is unchanged.
+- **Clients**: one API key per client, with a name and a profile (Full or
+  Read-only), created, given a new key or deleted on the page. Each client
+  shows its last activity, tool calls and refused calls, and the gateway log
+  names the client of each request. The existing key becomes the client
+  "default" (Full): nothing to change on the clients already connected.
+- The rules are enforced by agentgateway: a tool a client may not use is
+  missing from its list and refused when called directly.
+
 ## 0.5.0
 
 - New catalog server **Freebox**, built into the add-on: read-only access to

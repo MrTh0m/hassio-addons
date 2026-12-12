@@ -44,8 +44,9 @@ def test_stdio_and_remote_targets():
 
 def test_api_key_is_strict():
     policies = build({"a": {"command": "x"}})["mcp"]["policies"]
-    assert policies["apiKey"] == {"mode": "strict", "keys": [{"key": KEY}]}
-    assert "mcpAuthorization" not in policies
+    assert policies["apiKey"] == {"mode": "strict", "keys": [
+        {"key": KEY, "metadata": {"client": "default", "profile": "full"}}]}
+    assert policies["mcpAuthorization"]["rules"] == ["!has(mcp.tool)", 'mcp.tool.target == "a" && apiKey.profile == "full"']
 
 
 def test_no_api_key_when_unauthenticated():
@@ -74,10 +75,10 @@ def test_tool_filters_generate_rules():
     assert rules[0] == "!has(mcp.tool)"
     assert rules[1] == (
         'mcp.tool.target == "nas" && mcp.tool.name.matches("^(list_.*|get_info)$")'
-        ' && !mcp.tool.name.matches("^(list_secret)$")'
+        ' && !mcp.tool.name.matches("^(list_secret)$") && apiKey.profile == "full"'
     )
-    # Servers without filters keep all their tools.
-    assert rules[2] == 'mcp.tool.target == "ha"'
+    # Servers without filters keep all their tools (for full clients).
+    assert rules[2] == 'mcp.tool.target == "ha" && apiKey.profile == "full"'
 
 
 @pytest.mark.parametrize(
@@ -128,24 +129,27 @@ def test_main_creates_template_then_runs(tmp_path, monkeypatch, capsys):
     example = json.loads((conf / "mcp_servers.example.json").read_text())
     assert all(s["disabled"] for s in example["mcpServers"].values())
 
-    # Add one server: the key is generated once and kept.
+    # Add one server: the key of the client "default" is generated once and kept.
     (conf / "mcp_servers.json").write_text(json.dumps({"mcpServers": {"everything": {"command": "npx"}}}))
     assert gc.main() == 0
-    key = (data / "api_key").read_text().strip()
+    key = json.loads((data / "clients.json").read_text())["clients"][0]["key"]
     assert len(key) >= 32
     # The whole key never reaches the log.
     assert key not in capsys.readouterr().err
     assert (conf / "api_key.txt").read_text().strip() == key
     assert gc.main() == 0
-    assert (data / "api_key").read_text().strip() == key
+    assert json.loads((data / "clients.json").read_text())["clients"][0]["key"] == key
     generated = json.loads((data / "agentgateway.yaml").read_text())
-    assert generated["mcp"]["policies"]["apiKey"]["keys"] == [{"key": key}]
+    assert generated["mcp"]["policies"]["apiKey"]["keys"] == [
+        {"key": key, "metadata": {"client": "default", "profile": "full"}}]
     assert oct((data / "agentgateway.yaml").stat().st_mode & 0o777) == "0o600"
 
 
 def test_short_configured_key_rejected(tmp_path):
-    with pytest.raises(gc.ConfigError, match="16 characters"):
-        gc.resolve_api_keys({"api_keys": ["short"]}, tmp_path, tmp_path)
+    import clients
+
+    with pytest.raises(clients.ClientError, match="16 characters"):
+        clients.ClientStore(tmp_path, tmp_path).effective({"api_keys": ["short"]})
 
 
 def test_servers_file_must_stay_in_config_dir(tmp_path, monkeypatch):
@@ -174,3 +178,51 @@ def test_template_marker_is_accepted_and_not_passed_on():
     assert "template" not in json.dumps(config)
     with pytest.raises(gc.ConfigError, match="template"):
         gc.validate_entry("nas", {"template": 3, "command": "uvx"})
+
+
+READ_WRITE = {"get_x": "read", "list_y": "read", "set_x": "write"}
+
+
+def test_read_only_rules():
+    config = build({
+        "nas": {"command": "x", "tools": READ_WRITE},
+        "ha": {"command": "y", "readOnly": True, "tools": {"get_state": "read", "call_service": "write"}},
+        "new": {"command": "z"},
+        "blind": {"command": "w", "readOnly": True},
+    })
+    rules = config["mcp"]["policies"]["mcpAuthorization"]["rules"]
+    assert rules == [
+        "!has(mcp.tool)",
+        'mcp.tool.target == "nas" && (mcp.tool.name.matches("^(get_x|list_y)$") || apiKey.profile == "full")',
+        'mcp.tool.target == "ha" && mcp.tool.name.matches("^(get_state)$")',
+        'mcp.tool.target == "new" && apiKey.profile == "full"',
+    ]  # "blind": read-only without known reads, nothing allowed
+    endpoint = config["mcp"]["endpoints"][0]
+    assert endpoint["path"] == "/readonly/mcp" and endpoint["targets"] == config["mcp"]["targets"]
+    assert endpoint["policies"]["mcpAuthorization"]["rules"] == [{"require": (
+        '!has(mcp.tool) || (mcp.tool.target == "nas" && mcp.tool.name.matches("^(get_x|list_y)$"))'
+        ' || (mcp.tool.target == "ha" && mcp.tool.name.matches("^(get_state)$"))')}]
+
+
+def test_read_only_without_authentication():
+    config = gc.build_config({}, {"nas": {"command": "x", "tools": READ_WRITE},
+                                  "ha": {"command": "y", "readOnly": True, "tools": READ_WRITE}}, [])
+    rules = config["mcp"]["policies"]["mcpAuthorization"]["rules"]
+    assert rules[1] == 'mcp.tool.target == "nas"'
+    assert rules[2] == 'mcp.tool.target == "ha" && mcp.tool.name.matches("^(get_x|list_y)$")'
+    assert "frontendPolicies" not in config
+
+
+def test_tool_names_are_escaped():
+    config = build({"a": {"command": "x", "tools": {"get.x+y": "read"}}})
+    assert r'^(get\\.x\\+y)$' in config["mcp"]["policies"]["mcpAuthorization"]["rules"][1]
+
+
+@pytest.mark.parametrize("spec,message", [
+    ({"command": "x", "readOnly": "yes"}, "readOnly"),
+    ({"command": "x", "tools": {"a": "admin"}}, "tools"),
+    ({"command": "x", "tools": ["a"]}, "tools"),
+])
+def test_invalid_access_fields(spec, message):
+    with pytest.raises(gc.ConfigError, match=message):
+        gc.validate_entry("a", spec)

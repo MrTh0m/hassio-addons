@@ -7,7 +7,9 @@ the network (Streamable HTTP or SSE). Built on
 
 - Web page in the sidebar, with a catalog of ready-made servers
 - Same `mcpServers` format as Claude Desktop
-- API key on every request, generated if you do not set one
+- One API key per client, Full or Read-only, with its last activity
+- Tools classified as read or write; read-only servers, and a `/readonly/mcp`
+  endpoint that only exposes reads
 - Tools of every server merged as `<server>_<tool>`, with allow/deny filters
 - A server that is down does not take the others with it
 
