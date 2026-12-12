@@ -2,10 +2,11 @@
 
 Dépôt d'add-ons (apps) pour Home Assistant OS et Supervised : recharge de
 véhicule électrique en OCPP, passerelle MCP pour les assistants IA, et
-quelques outils maison.
+suivi scolaire Brightspace.
 
 *Home Assistant add-on repository: OCPP 1.6 charging backend and simulator,
-an MCP gateway for AI assistants (Claude, ChatGPT...), and a few other tools.*
+an MCP gateway for AI assistants (Claude, ChatGPT...), and a Brightspace
+homework tracker.*
 
 [![Ajouter le dépôt à Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2FMrTh0m%2Fhassio-addons)
 
@@ -28,12 +29,6 @@ an MCP gateway for AI assistants (Claude, ChatGPT...), and a few other tools.*
 
 La documentation de chaque add-on est dans son onglet **Documentation** dans
 Home Assistant, et dans le `DOCS.md` de son dossier.
-
-### Anciens add-ons
-
-Ces add-ons armv7 datent des premières versions de Home Assistant OS et ne
-sont plus maintenus : `cups`, `docker-enabler`, `flaresolverr`, `jackett`,
-`lidarr`, `mstream`, `plex`, `radarr`, `sonarr`.
 
 ## Branches et images
 

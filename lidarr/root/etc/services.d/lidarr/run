@@ -1,9 +1,0 @@
-#!/usr/bin/env bashio
-
-# cd /app/lidarr/bin || exit
-
-
-
-exec \
-    s6-setuidgid abc /app/lidarr/bin/Lidarr \
-    -nobrowser -data=$(bashio::config 'Config_Folder')
