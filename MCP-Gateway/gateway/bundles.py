@@ -1,10 +1,13 @@
-"""MCP Bundles (.mcpb) from bundle repositories.
+"""Catalogs of MCP servers from repositories: bundles, packages, remotes.
 
-A bundle repository publishes a catalog in the shape of the MCP Registry API
-(GET /v0.1/servers): a list of standard server.json entries. Entries with an
-"mcpb" package point to a .mcpb file (a zip with the server and its
-manifest.json, see https://github.com/modelcontextprotocol/mcpb) and carry
-its SHA-256.
+A repository publishes a catalog in the shape of the MCP Registry API
+(GET /v0.1/servers): a list of standard server.json entries. Each entry is
+installed from the first source the gateway can run:
+  * an "mcpb" package: a .mcpb file (a zip with the server and its
+    manifest.json, see https://github.com/modelcontextprotocol/mcpb) with its
+    SHA-256, downloaded, checked and unpacked;
+  * a "pypi" or "npm" package: run with uvx or npx, pinned to its version;
+  * a remote (streamable-http or sse): its URL and headers.
 
 A repository is given by URL:
   * https://github.com/<owner>/<repo>  its catalog.json on the default branch;
@@ -14,8 +17,15 @@ A repository is given by URL:
 Installing a bundle downloads it, checks its SHA-256, unpacks it under
 /data/bundles/<name>/<version> and turns its manifest into a template of the
 page: the form comes from "user_config", the server entry from
-"server.mcp_config". The entry keeps a "bundle" key (repository, name,
-version, SHA-256 and the settings given), which updates use.
+"server.mcp_config". Packages and remotes become a template from their
+standard inputs (environment variables, arguments, headers, URL variables).
+The entry keeps a "bundle" key (repository, name, kind, version and the
+settings given), which updates use.
+
+Optional extras of a repository go in the "_meta" of a catalog entry:
+summary_fr, description_fr, defaultName, deniedTools, replaces (ids of
+templates of older add-on versions it replaces) and fields
+({id: {label: {en, fr}, help: {en, fr}, type}}).
 
 Standard library only.
 """
@@ -146,10 +156,9 @@ class Store:
             server = entry.get("server") if isinstance(entry, dict) and "server" in entry else entry
             if not isinstance(server, dict) or not server.get("name"):
                 continue
-            meta = next((v for v in ((entry.get("_meta") or {}) if isinstance(entry, dict) else {}).values()
-                         if isinstance(v, dict)), {})
-            packages = server.get("packages") or []
-            mcpb = next((p for p in packages if isinstance(p, dict) and p.get("registryType") == "mcpb"), None)
+            metas = (entry.get("_meta") or {}) if isinstance(entry, dict) else {}
+            meta = next((v for k, v in metas.items() if isinstance(v, dict) and not k.startswith("io.modelcontextprotocol.")), {})
+            source = pick_source(server)
             item = {
                 "repo": repo,
                 "trusted": repo in DEFAULT_REPOS,
@@ -159,14 +168,19 @@ class Store:
                 "descriptionFr": meta.get("summary_fr") or "",
                 "version": str(server.get("version") or ""),
                 "website": server.get("websiteUrl") or (server.get("repository") or {}).get("url") or "",
-                "installable": bool(mcpb and mcpb.get("fileSha256") and str(mcpb.get("identifier", "")).startswith(ALLOWED_PREFIXES)),
+                "installable": source is not None,
+                "kind": source[0] if source else "",
+                "meta": meta,
             }
-            if not item["installable"]:
-                kinds = sorted({str(p.get("registryType")) for p in packages if isinstance(p, dict)} | (
+            if source is None:
+                packages = [p for p in server.get("packages") or [] if isinstance(p, dict)]
+                kinds = sorted({str(p.get("registryType")) for p in packages} | (
                     {"remote"} if server.get("remotes") else set()))
                 item["notInstallable"] = ", ".join(kinds) or "no package"
+            elif source[0] == "mcpb":
+                item["package"] = {"url": source[1]["identifier"], "sha256": str(source[1]["fileSha256"]).lower()}
             else:
-                item["package"] = {"url": mcpb["identifier"], "sha256": str(mcpb["fileSha256"]).lower()}
+                item["source"] = source[1]
             items.append(item)
         return items
 
@@ -226,10 +240,13 @@ class Store:
         os.replace(tmp, target)
 
     def install(self, repo: str, name: str) -> dict[str, Any]:
-        """Download, check and unpack a bundle; return its page template."""
+        """Return the page template of a catalog entry; a bundle is first
+        downloaded, checked and unpacked."""
         item = self.find(repo, name)
         if not item["installable"]:
-            raise BundleError(f"{item['title']} has no .mcpb package ({item.get('notInstallable')})")
+            raise BundleError(f"{item['title']} has nothing the gateway can run ({item.get('notInstallable')})")
+        if item["kind"] != "mcpb":
+            return registry_template(item, self.data_dir)
         data = fetch(item["package"]["url"], MAX_BUNDLE, self.opener)
         sha256 = hashlib.sha256(data).hexdigest()
         if sha256 != item["package"]["sha256"]:
@@ -238,6 +255,7 @@ class Store:
         self._unpack(data, target)
         try:
             template = make_template(target, self.data_dir, item, sha256)
+            _apply_meta(template, item)
         except BundleError:
             shutil.rmtree(target, ignore_errors=True)
             raise
@@ -256,8 +274,37 @@ class Store:
         values = {f["id"]: config.get(f["id"], str(f.get("default", "")).lower() if f["type"] == "bool"
                                       else f.get("default", "")) for f in template["fields"]}
         new = fill(template["entry"], values)
-        keep = {k: v for k, v in entry.items() if k not in ("command", "args", "env", "url", "headers", "bundle")}
+        keep = {k: v for k, v in entry.items() if k not in ENTRY_KEYS}
         return {**new, **keep}
+
+    def migrate(self, servers: dict[str, Any]) -> dict[str, dict[str, Any]]:
+        """Entries made from the templates of older add-on versions, moved to
+        the catalog entry that replaces their template: name -> new entry.
+        The settings are read back from the old entry; the choices made on
+        the page are kept. Entries that cannot be moved are left as they are."""
+        moved = {}
+        pending = {n: s for n, s in servers.items()
+                   if isinstance(s, dict) and isinstance(s.get("template"), str) and not s.get("bundle")}
+        if not pending:
+            return moved
+        items = self.catalog().get("items", [])
+        for name, old in pending.items():
+            item = next((i for i in items if old["template"] in ((i.get("meta") or {}).get("replaces") or [])
+                         and i["installable"]), None)
+            if item is None:
+                continue
+            try:
+                template = self.install(item["repo"], item["name"])
+            except BundleError as err:
+                self.log(f"[{name}] cannot move to {item['title']} from {item['repo']}: {err}")
+                continue
+            values = read_values(template, old)
+            new = fill(template["entry"], values)
+            keep = {k: v for k, v in old.items() if k not in ENTRY_KEYS + ("template",)}
+            moved[name] = {**new, **keep}
+            self.log(f"[{name}] moved from the built-in template '{old['template']}' to "
+                     f"{item['title']} {item['version']} of {item['repo']}")
+        return moved
 
     def cleanup(self, servers: dict[str, Any], grace: float = 3600) -> None:
         """Delete the unpacked bundles no server uses any more. A bundle
@@ -277,6 +324,197 @@ class Store:
 
 
 # ------------------------------------------------------------------ templates
+
+# Keys of an entry that come from its catalog entry; the others are choices
+# made on the page (read-only, tools, denied tools...) and are kept.
+ENTRY_KEYS = ("command", "args", "env", "url", "type", "headers", "bundle")
+BRACES_RE = re.compile(r"\{([A-Za-z_][\w.-]*)\}")
+
+
+def pick_source(server: dict[str, Any]) -> tuple[str, dict[str, Any]] | None:
+    """The source of a server.json the gateway runs: (kind, package/remote)."""
+    packages = [p for p in server.get("packages") or [] if isinstance(p, dict)]
+    for package in packages:
+        if package.get("registryType") == "mcpb" and package.get("fileSha256") \
+                and str(package.get("identifier", "")).startswith(ALLOWED_PREFIXES):
+            return "mcpb", package
+    for registry in ("pypi", "npm"):
+        for package in packages:
+            transport = (package.get("transport") or {}).get("type", "stdio")
+            if package.get("registryType") == registry and package.get("identifier") and package.get("version") \
+                    and transport == "stdio":
+                return registry, package
+    for remote in server.get("remotes") or []:
+        if isinstance(remote, dict) and remote.get("type") in ("streamable-http", "sse") and remote.get("url"):
+            return "remote", remote
+    return None
+
+
+def _input_field(fid: str, spec: dict[str, Any], meta: dict[str, Any], label: str = "") -> dict[str, Any]:
+    """A field of the page from a standard input of server.json."""
+    extra = (meta.get("fields") or {}).get(fid) or {}
+    default = spec.get("default")
+    if extra.get("type"):
+        ftype = extra["type"]
+    elif spec.get("format") == "boolean":
+        ftype = "bool"
+    elif spec.get("isSecret"):
+        ftype = "password"
+    elif str(default or spec.get("placeholder") or "").startswith(("http://", "https://")):
+        ftype = "url"
+    else:
+        ftype = "text"
+    description = str(spec.get("description") or "")
+    field: dict[str, Any] = {"id": fid, "type": ftype, "required": bool(spec.get("isRequired"))}
+    if extra.get("label"):
+        field["label"] = extra["label"]
+        help_text = extra.get("help")
+    else:
+        text = description or label or fid
+        field["label"] = {"en": text, "fr": text}
+        help_text = extra.get("help")
+    if help_text:
+        field["help"] = help_text
+    if default is not None:
+        field["default"] = str(default).lower() == "true" if ftype == "bool" else str(default)
+    if spec.get("placeholder"):
+        field["placeholder"] = str(spec["placeholder"])
+    if spec.get("choices"):
+        field["choices"] = [str(c) for c in spec["choices"]]
+    return field
+
+
+def registry_template(item: dict[str, Any], home: Path) -> dict[str, Any]:
+    """A template of the page from a pypi/npm package or a remote."""
+    kind, source = item["kind"], item["source"]
+    meta = item.get("meta") or {}
+    fields: dict[str, dict[str, Any]] = {}
+
+    def value_of(spec: dict[str, Any], fid: str, label: str = "") -> str:
+        """The text of an input: its fixed value with {variables} as fields,
+        or a field of its own."""
+        if "value" in spec:
+            variables = spec.get("variables") or {}
+
+            def one(match: re.Match) -> str:
+                var = match.group(1)
+                if var in variables:
+                    fields.setdefault(var, _input_field(var, variables[var], meta, var))
+                    return "{{" + var + "}}"
+                return match.group(0)
+            return BRACES_RE.sub(one, str(spec["value"]).replace("${HOME}", str(home)))
+        fields.setdefault(fid, _input_field(fid, spec, meta, label))
+        return "{{" + fid + "}}"
+
+    entry: dict[str, Any] = {}
+    if kind in ("pypi", "npm"):
+        args = []
+        for arg in source.get("packageArguments") or []:
+            if not isinstance(arg, dict):
+                continue
+            if arg.get("type") == "named":
+                fid = re.sub(r"\W+", "_", str(arg.get("name", "")).lstrip("-")).lower() or "arg"
+                args += [str(arg["name"]), value_of(arg, fid, str(arg["name"]))]
+            else:
+                fid = str(arg.get("valueHint") or "arg")
+                args.append(value_of(arg, fid, fid))
+        identifier, version = str(source["identifier"]), str(source["version"])
+        if kind == "pypi":
+            entry["command"], entry["args"] = "uvx", [f"{identifier}=={version}", *args]
+        else:
+            entry["command"], entry["args"] = "npx", ["-y", f"{identifier}@{version}", *args]
+        env = {}
+        for var in source.get("environmentVariables") or []:
+            if isinstance(var, dict) and var.get("name"):
+                env[str(var["name"])] = value_of(var, str(var["name"]).lower())
+        if env:
+            entry["env"] = env
+    else:
+        variables = source.get("variables") or {}
+        url = str(source["url"])
+        for var in BRACES_RE.findall(url):
+            if var in variables:
+                fields.setdefault(var, _input_field(var, variables[var], meta, var))
+        entry["url"] = BRACES_RE.sub(lambda m: "{{" + m.group(1) + "}}" if m.group(1) in variables else m.group(0), url)
+        entry["type"] = "http" if source["type"] == "streamable-http" else "sse"
+        headers = {}
+        for header in source.get("headers") or []:
+            if isinstance(header, dict) and header.get("name"):
+                fid = re.sub(r"\W+", "_", str(header["name"])).lower()
+                headers[str(header["name"])] = value_of(header, fid, str(header["name"]))
+        if headers:
+            entry["headers"] = headers
+    field_list = list(fields.values())
+    entry["bundle"] = {
+        "repo": item["repo"], "name": item["name"], "title": item["title"], "kind": kind,
+        "version": item["version"], "config": {f["id"]: "{{" + f["id"] + "}}" for f in field_list},
+    }
+    template = {
+        "id": "bundle:" + item["name"],
+        "name": item["title"],
+        "description": {"en": item["description"], "fr": item.get("descriptionFr") or item["description"]},
+        "homepage": item.get("website") or item["repo"],
+        "defaultName": slug(item["name"]),
+        "fields": field_list,
+        "entry": entry,
+        "bundle": {"version": item["version"], "trusted": item["trusted"], "repo": item["repo"], "kind": kind},
+    }
+    _apply_meta(template, item)
+    return template
+
+
+def _apply_meta(template: dict[str, Any], item: dict[str, Any]) -> None:
+    """The extras of a catalog entry: longer descriptions, name, denied tools."""
+    meta = item.get("meta") or {}
+    if meta.get("description_fr"):
+        template["description"]["fr"] = meta["description_fr"]
+    if meta.get("description_en"):
+        template["description"]["en"] = meta["description_en"]
+    if meta.get("defaultName"):
+        template["defaultName"] = slug(str(meta["defaultName"]))
+    denied = meta.get("deniedTools")
+    if isinstance(denied, list) and all(isinstance(d, str) for d in denied):
+        template["entry"]["deniedTools"] = list(denied)
+
+
+def read_values(template: dict[str, Any], old: dict[str, Any]) -> dict[str, str]:
+    """Read the settings of a template back from an existing entry: each
+    templated text of the template is matched with the same place in the old
+    entry (env and headers by name, URL, arguments by position)."""
+    values: dict[str, str] = {}
+    pattern = re.compile(r"\{\{(\w+)\}\}")
+
+    def match(tpl: Any, real: Any) -> None:
+        if not isinstance(tpl, str) or not isinstance(real, str) or "{{" not in tpl:
+            return
+        parts, names = [], []
+        last = 0
+        for m in pattern.finditer(tpl):
+            parts.append(re.escape(tpl[last:m.start()]))
+            parts.append("(.*)")
+            names.append(m.group(1))
+            last = m.end()
+        parts.append(re.escape(tpl[last:]))
+        found = re.fullmatch("".join(parts), real, re.S)
+        if found:
+            for key, val in zip(names, found.groups()):
+                values.setdefault(key, val)
+
+    entry = template["entry"]
+    for section in ("env", "headers"):
+        for key, tpl in (entry.get(section) or {}).items():
+            match(tpl, (old.get(section) or {}).get(key))
+    match(entry.get("url"), old.get("url"))
+    new_args, old_args = entry.get("args") or [], old.get("args") or []
+    if len(new_args) == len(old_args):
+        for tpl, real in zip(new_args, old_args):
+            match(tpl, real)
+    for field in template["fields"]:
+        if field["id"] not in values:
+            default = field.get("default", "")
+            values[field["id"]] = str(default).lower() if field["type"] == "bool" else str(default)
+    return values
+
 
 def fill(value: Any, values: dict[str, str]) -> Any:
     if isinstance(value, str):
@@ -383,7 +621,7 @@ def make_template(folder: Path, home: Path, item: dict[str, Any], sha256: str) -
         entry["env"] = {k: resolve(v) for k, v in env.items()}
     entry["bundle"] = {
         "repo": item["repo"], "name": item["name"], "title": manifest.get("display_name") or item["title"],
-        "version": str(manifest.get("version") or item["version"]), "sha256": sha256, "dir": str(folder),
+        "version": str(manifest.get("version") or item["version"]), "sha256": sha256, "dir": str(folder), "kind": "mcpb",
         "config": {f["id"]: "{{" + f["id"] + "}}" for f in fields},
     }
     description = {"en": manifest.get("description") or item["description"],
@@ -396,6 +634,6 @@ def make_template(folder: Path, home: Path, item: dict[str, Any], sha256: str) -
         "defaultName": slug(manifest.get("name") or item["name"]),
         "fields": fields,
         "entry": entry,
-        "bundle": {"version": entry["bundle"]["version"], "trusted": item["trusted"], "repo": item["repo"],
+        "bundle": {"version": entry["bundle"]["version"], "trusted": item["trusted"], "repo": item["repo"], "kind": "mcpb",
                    "tools": len(manifest.get("tools") or [])},
     }

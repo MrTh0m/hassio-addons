@@ -22,14 +22,16 @@ BASE, KEY = sys.argv[1].rstrip("/"), sys.argv[2]
 TIMEOUT = int(sys.argv[3]) if len(sys.argv) > 3 else 240
 UI = sys.argv[4].rstrip("/") if len(sys.argv) > 4 else None
 ENDPOINT = BASE + "/mcp"
+CATALOG_REPO = "https://github.com/MrTh0m/mcp-bundles"
+# Servers of the default catalog, installed like the page does (other
+# settings keep their defaults).
 CATALOG_CHECKS = {
-    "time": {"timezone": "Europe/Paris"},
-    "fetch": {},
-    "memory": {},
-    # Built-in server: lists its tools without reaching a controller.
-    "omada": {"url": "https://127.0.0.1:9", "client_id": "smoke", "client_secret": "smoke",
-              "omada_id": "", "site": "", "verify_ssl": "false"},
-    "freebox": {"url": "http://127.0.0.1:9", "verify_ssl": "false", "allow_write": "false"},
+    "io.github.mrth0m/time": {"timezone": "Europe/Paris"},  # pypi package
+    "io.github.mrth0m/fetch": {},                           # pypi package
+    "io.github.mrth0m/memory": {},                          # npm package
+    # Bundles: they list their tools without reaching a device.
+    "io.github.mrth0m/omada": {"url": "https://127.0.0.1:9", "client_id": "smoke", "client_secret": "smoke"},
+    "io.github.mrth0m/freebox": {"url": "http://127.0.0.1:9"},
 }
 PROTOCOL = "2025-06-18"
 
@@ -180,18 +182,24 @@ def fill(value, values):
 def web_api_checks():
     status, state = ui_call("GET", "state")
     check(status == 200 and state["gateway"]["state"] == "running", "web API answers, gateway running")
-    _, templates = ui_call("GET", "templates")
-    by_id = {t["id"]: t for t in templates["templates"]}
-
-    for template_id, values in CATALOG_CHECKS.items():
-        template = by_id[template_id]
+    status, catalog = ui_call("GET", "bundles")
+    names = {i["name"] for i in catalog.get("items", [])}
+    check(status == 200 and set(CATALOG_CHECKS) <= names, f"default catalog read ({len(names)} servers)")
+    by_id = {}
+    for template_id, given in CATALOG_CHECKS.items():
+        status, body = ui_call("POST", "bundles/install", {"repo": CATALOG_REPO, "name": template_id})
+        check(status == 200, f"catalog '{template_id}' installed: {body.get('error', 'ok')}")
+        template = by_id[template_id] = body["template"]
+        values = {f["id"]: (str(f.get("default", "")).lower() if f["type"] == "bool" else str(f.get("default", "")))
+                  for f in template["fields"]}
+        values.update(given)
         entry = fill(template["entry"], values)
         _, probed = ui_call("POST", "probe", {"name": template_id, "entry": entry})
         detail = probed.get("error") or f"{len(probed['tools'])} tools in {probed['elapsed']}s"
         check(probed.get("ok") and probed["tools"], f"catalog '{template_id}' probe ({detail})")
         kinds = {t["name"]: (t.get("access") or {}).get("kind") for t in probed["tools"]}
         check(all(k in ("read", "write") for k in kinds.values()), f"catalog '{template_id}' tools classified: {kinds}")
-        if template_id == "time":
+        if template_id.endswith("/time"):
             # Saved with its classification, like the page does after a test.
             entry["tools"] = kinds
         status, state = ui_call("PUT", f"servers/{template['defaultName']}", {"entry": entry, "oldName": None})

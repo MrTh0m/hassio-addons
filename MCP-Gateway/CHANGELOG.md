@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.11.0
+
+- **One catalog, from the repositories**: besides bundles, a repository can
+  list pypi and npm packages (run with uvx or npx at the version of the
+  catalog) and remote servers (URL and headers), described by standard
+  server.json entries. Each card says Bundle, Package or Remote; the catalog
+  is shown one section per repository.
+- The servers of the former "Other servers" list (Synology, Home Assistant,
+  ha-mcp, GitHub, Fetch, Time, Filesystem, Memory, Everything) now come from
+  the default repository, with updates like the bundles.
+- Servers added from the built-in templates of older versions are moved to
+  the matching catalog entry at start, with their settings, access and tool
+  classification.
+- The built-in Omada and Freebox servers are removed from the add-on: they
+  are the bundles of the default repository.
+- **Manual** stays in the **Add a server** dialog: its tabs remain visible
+  above the form.
+
 ## 0.10.0
 
 - **MCP bundles (`.mcpb`)**: the catalog lists the servers of bundle

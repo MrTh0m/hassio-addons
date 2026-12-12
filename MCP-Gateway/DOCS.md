@@ -27,8 +27,8 @@ MCP client ── HTTPS + API key ──► reverse proxy ──► MCP Gateway 
 1. Install and start the add-on, then open **MCP Gateway** in the sidebar
    (or the **Open web UI** button of the add-on).
 2. Click **Add a server** and pick one in the catalog (Synology, Home
-   Assistant, Fetch, GitHub...), fill in its few fields, or paste a
-   configuration copied from a README.
+   Assistant, Freebox, Omada, GitHub...), fill in its few fields, enter one
+   by hand (**Manual**), or paste a configuration copied from a README.
 3. Click **Test** to check that the server starts and to see its tools, untick
    the ones you do not want, then **Save** and **Apply**.
 4. Copy the endpoint and the `Authorization` header shown in the
@@ -52,9 +52,9 @@ and it is not published on any port.
 - **Connection**: endpoint URL, API key (show, copy, create a new one) and the
   exact header to send.
 - **Servers**: enable or disable with the switch, edit, delete. A label
-  shows where each server comes from: the catalog template it was added from
-  (for example "Home Assistant (ha-mcp)" or "Home Assistant (built-in MCP
-  server)"), or "Custom" for a server added by hand. Changes are
+  shows where each server comes from: the catalog entry it was installed
+  from, with its version (for example "Home Assistant (ha-mcp) 1.0.0"), or
+  "Custom" for a server added by hand or pasted. Changes are
   saved at once but only become active when you click **Apply**, which
   restarts the gateway in a few seconds. A banner reminds you of pending
   changes.
@@ -72,56 +72,62 @@ and it is not published on any port.
 - **Edit the file directly**: the raw `mcp_servers.json`, checked before it is
   saved.
 
-### Catalog
+### Catalog and repositories
 
-The catalog has two parts: the **bundles** of the bundle repositories (see
-[Bundles](#bundles) below) and the ready-made servers of the add-on.
+**Add a server** has four tabs:
 
-| Bundle | Notes |
-|---|---|
-| TP-Link Omada | Omada SDN controller through its Open API, read-only. See below. |
-| Freebox | Freebox OS (Ultra, Pop, Delta, Revolution, mini 4K), read only unless writes are allowed. See below. |
+- **Catalog**: the servers of the repositories, one section per repository.
+  Each card says what it is:
+  - **Bundle**: an `.mcpb` file (the
+    [MCP Bundle format](https://github.com/modelcontextprotocol/mcpb), a zip
+    with the server and its `manifest.json`). The add-on downloads it,
+    checks its SHA-256 against the catalog (a file that does not match is
+    not installed) and unpacks it in the add-on data. Python (`python3`),
+    Node.js (`node`), `uv` and Linux binaries are supported; a bundle made
+    only for Windows or macOS, or that needs a newer Python, is refused with
+    the reason.
+  - **Package**: a pypi or npm package, run with `uvx` or `npx` at the
+    version given by the catalog.
+  - **Remote**: a server reached over the network, by URL (Streamable HTTP
+    or SSE) with its headers.
 
-| Template | Kind | Notes |
-|---|---|---|
-| Synology NAS | local (`uvx mcp-server-synology`) | DSM 7. Use a dedicated DSM account. |
-| Home Assistant (built-in MCP server) | network | Needs the Model Context Protocol integration and a long-lived token. |
-| Home Assistant (ha-mcp) | network | The URL with its secret path given by ha-mcp. |
-| Fetch | local | Fetches web pages as Markdown. |
-| Time | local | Current time and time zones. |
-| Filesystem | local | One folder: `/share` (read-write) or `/media` (read-only) are mapped. |
-| Memory | local | Knowledge graph stored in the add-on data. |
-| GitHub | network | GitHub's hosted server, with a personal access token. |
-| Everything (test) | local | Sample tools, to check a client. |
-
-### Bundles
-
-A bundle is an MCP server packed in one `.mcpb` file (the
-[MCP Bundle format](https://github.com/modelcontextprotocol/mcpb): a zip with
-a `manifest.json`). A bundle repository publishes these files with a catalog
-in the format of the [MCP Registry](https://github.com/modelcontextprotocol/registry),
-where each server points to its `.mcpb` file and gives its SHA-256.
-
-- **Install**: click a bundle in the catalog. The add-on downloads the file,
-  checks its SHA-256 against the catalog (a file that does not match is not
-  installed), unpacks it in the add-on data and opens the form made from its
-  settings (`user_config`). The server only exists once the form is saved.
-- **Repositories** tab: add or remove repositories. Accepted addresses: a
-  GitHub repository (its `catalog.json` on the default branch), the address
-  of a catalog ending with `.json`, or the address of an MCP registry (its
-  `/v0.1/servers` list). Only https. The repository of the add-on,
+  Clicking a card opens the form made from its settings; the server only
+  exists once the form is saved.
+- **Repositories**: add or remove repositories. A repository publishes a
+  catalog in the format of the [MCP Registry](https://github.com/modelcontextprotocol/registry)
+  (standard `server.json` entries). Accepted addresses: a GitHub repository
+  (its `catalog.json` on the default branch), the address of a catalog
+  ending with `.json`, or the address of an MCP registry (its `/v0.1/servers`
+  list). Only https. The repository of the add-on,
   [MrTh0m/mcp-bundles](https://github.com/MrTh0m/mcp-bundles), is there by
-  default and marked **verified**; a bundle from any other repository is
-  marked **not verified** and asks for a confirmation, since its code runs in
-  the add-on.
-- **Updates**: when a repository publishes a newer version, the server row
-  shows it with an **Update** button. The update keeps the settings, the
-  read-only switch, the tool classification and the client access.
-- Supported servers: Python (`python3`), Node.js (`node`), `uv` and binaries
-  built for Linux. A bundle made only for Windows or macOS, or that needs a
-  newer Python, is refused with the reason.
-- The unpacked files of a version no server uses any more are deleted.
-  Servers added before the bundles keep working as they are.
+  default and marked **verified**; a server from any other repository is
+  marked **not verified** and asks for a confirmation.
+- **Manual**: a command or a URL entered by hand.
+- **Paste JSON**: a configuration copied from a README (`mcpServers`).
+
+**Updates**: when a repository publishes a newer version of an installed
+server, its row shows it with an **Update** button. The update keeps the
+settings, the read-only switch, the tool classification and the client
+access. The unpacked files of a bundle version no server uses any more are
+deleted.
+
+Servers added from the built-in templates of versions before 0.11.0 are
+moved to the matching catalog entry at start, with their settings; a server
+the add-on cannot move (repository unreachable) is tried again at the next
+start.
+
+| In the default repository | Kind | Notes |
+|---|---|---|
+| TP-Link Omada | bundle | Omada SDN controller through its Open API, read-only. See below. |
+| Freebox | bundle | Freebox OS (Ultra, Pop, Delta, Revolution, mini 4K), read only unless writes are allowed. See below. |
+| Synology NAS | package (pypi) | DSM 7. Use a dedicated DSM account. Deletions and admin changes are hidden by default. |
+| Home Assistant (built-in MCP server) | remote | Needs the Model Context Protocol integration and a long-lived token. |
+| Home Assistant (ha-mcp) | remote | The URL with its secret path given by ha-mcp. |
+| GitHub | remote | GitHub's hosted server, with a personal access token. |
+| Fetch, Time | package (pypi) | Web pages as Markdown; current time and time zones. |
+| Filesystem | package (npm) | One folder: `/share` (read-write) or `/media` (read-only) are mapped. |
+| Memory | package (npm) | Knowledge graph stored in the add-on data. |
+| Everything (test) | package (npm) | Sample tools, to check a client. |
 
 ### TP-Link Omada
 
@@ -316,7 +322,7 @@ in `api_keys` are managed in the add-on options only.
 Each tool is classified as a **read** or a **write**:
 
 - as the server declares it (MCP annotations `readOnlyHint`,
-  `destructiveHint`): the built-in Omada and Freebox servers declare all
+  `destructiveHint`): the Omada and Freebox bundles declare all
   their tools, many others do not;
 - otherwise from a verb in its name (`get_`, `list_`, `search_` are reads;
   `create_`, `set_`, `delete_`, `restart_` are writes);
@@ -482,9 +488,10 @@ server {
   servers you run inside it only get the variables you give them in `env`.
 - `mcp_servers.json` usually holds passwords: it is stored in the add-on
   config folder, which is included in Home Assistant backups.
-- A bundle runs its own code inside the add-on, with the variables of its
-  form. Install bundles from repositories you trust; the SHA-256 check only
-  proves the file is the one the repository published.
+- Bundles and packages run their own code inside the add-on, with the
+  variables of their form. Install them from repositories you trust; the
+  SHA-256 check of a bundle only proves the file is the one the repository
+  published.
 
 ## Troubleshooting
 
