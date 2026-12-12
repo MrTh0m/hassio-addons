@@ -25,6 +25,7 @@ import re
 import secrets
 import threading
 import time
+from collections import deque
 from pathlib import Path
 from typing import Any
 
@@ -188,34 +189,126 @@ def parse_access_line(line: str) -> dict[str, str] | None:
     return fields if "client" in fields else None
 
 
-class Activity:
-    """Per client: last request, counts and last tool, since the add-on started."""
+DURATION_RE = re.compile(r"^([0-9.]+)(ms|s|µs|us)$")
+RECENT_SECONDS = 24 * 3600
 
-    def __init__(self) -> None:
+
+def _duration_ms(text: str) -> int | None:
+    match = DURATION_RE.match(text or "")
+    if not match:
+        return None
+    value = float(match.group(1))
+    return round({"ms": value, "s": value * 1000}.get(match.group(2), value / 1000))
+
+
+class Activity:
+    """Who called what: a journal of tool calls and connections per client.
+
+    Built from the gateway access log, kept in memory and in a small file
+    (mode 600: it holds IP addresses) so it survives restarts. The counts of
+    a client cover the last 24 hours of the journal.
+    """
+
+    def __init__(self, path: Path | None = None, keep: int = 2000) -> None:
         self.lock = threading.Lock()
-        self.clients: dict[str, dict[str, Any]] = {}
+        self.path = path
+        self.keep = keep
+        self.events: deque[dict[str, Any]] = deque(maxlen=keep)
+        self.written = 0
+        if path and path.exists():
+            try:
+                lines = path.read_text(encoding="utf-8").splitlines()[-keep:]
+                for line in lines:
+                    try:
+                        event = json.loads(line)
+                    except ValueError:
+                        continue
+                    if isinstance(event, dict) and event.get("client"):
+                        self.events.append(event)
+                self.written = len(lines)
+            except OSError:
+                pass
 
     def feed(self, line: str) -> None:
         fields = parse_access_line(line)
-        if not fields:
+        if not fields or fields["client"] == PAGE_CLIENT:
             return
-        name = fields["client"]
-        if name == PAGE_CLIENT:
-            return
+        method = fields.get("mcp.method.name", "")
+        try:
+            status = int(fields.get("http.status") or 0)
+        except ValueError:
+            status = 0
+        denied = fields.get("reason") == "Authorization" or "authorization denied" in fields.get("error", "")
+        if method not in ("tools/call", "initialize") and not denied and status < 400:
+            return  # lists, notifications...: not worth a line
+        target, tool = fields.get("mcp.target"), fields.get("gen_ai.tool.name")
+        event = {
+            "t": round(time.time(), 3),
+            "client": fields["client"],
+            "kind": "call" if method == "tools/call" else "connect" if method == "initialize" else "other",
+            "method": method or None,
+            "tool": f"{target}_{tool}" if target and tool else tool,
+            "status": "denied" if denied else "error" if status >= 400 else "ok",
+            "ms": _duration_ms(fields.get("duration", "")),
+            "ip": fields.get("ip") or None,
+            "ua": fields.get("ua") or None,
+            "path": fields.get("http.path"),
+            "error": fields.get("error") if status >= 400 and not denied else None,
+        }
+        event = {k: v for k, v in event.items() if v is not None}
         with self.lock:
-            entry = self.clients.setdefault(name, {"requests": 0, "toolCalls": 0, "denied": 0})
-            entry["requests"] += 1
-            entry["lastSeen"] = time.time()
-            entry["lastPath"] = fields.get("http.path")
-            if fields.get("mcp.method.name") == "tools/call":
-                entry["toolCalls"] += 1
-                tool = fields.get("gen_ai.tool.name")
-                target = fields.get("mcp.target")
-                entry["lastTool"] = f"{target}_{tool}" if target and tool else tool
-            if fields.get("reason") == "Authorization" or "denied" in fields.get("error", ""):
-                entry["denied"] += 1
-                entry["lastDenied"] = entry.get("lastTool")
+            self.events.append(event)
+            self._persist(event)
+
+    def _persist(self, event: dict[str, Any]) -> None:
+        if not self.path:
+            return
+        try:
+            if self.written >= 2 * self.keep:  # rewrite with the recent part only
+                _write_private(self.path, "".join(json.dumps(e) + "\n" for e in self.events))
+                self.written = len(self.events)
+                return
+            if not self.path.exists():
+                _write_private(self.path, "")
+            with open(self.path, "a", encoding="utf-8") as fh:
+                fh.write(json.dumps(event) + "\n")
+            self.written += 1
+        except OSError:
+            pass
 
     def snapshot(self) -> dict[str, dict[str, Any]]:
+        """Per client: last activity, and calls and refusals over 24 hours."""
+        since = time.time() - RECENT_SECONDS
+        out: dict[str, dict[str, Any]] = {}
         with self.lock:
-            return {k: dict(v) for k, v in self.clients.items()}
+            events = list(self.events)
+        for event in events:
+            entry = out.setdefault(event["client"], {"toolCalls": 0, "denied": 0, "errors": 0})
+            entry["lastSeen"] = event["t"]
+            for key, field in (("lastIp", "ip"), ("lastUa", "ua"), ("lastPath", "path")):
+                if event.get(field):
+                    entry[key] = event[field]
+            if event.get("tool"):
+                entry["lastTool"] = event["tool"]
+            if event["t"] >= since:
+                entry["toolCalls"] += event["kind"] == "call"
+                entry["denied"] += event["status"] == "denied"
+                entry["errors"] += event["status"] == "error"
+            if event["status"] == "denied":
+                entry["lastDenied"] = event.get("tool")
+        return out
+
+    def recent(self, client: str = "", only: str = "", limit: int = 200) -> list[dict[str, Any]]:
+        """Newest first, optionally for one client and one status."""
+        with self.lock:
+            events = list(self.events)
+        out = []
+        for event in reversed(events):
+            if client and event["client"] != client:
+                continue
+            if only and event["status"] != only:
+                continue
+            out.append(event)
+            if len(out) >= limit:
+                break
+        return out

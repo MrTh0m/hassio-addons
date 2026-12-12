@@ -26,7 +26,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 import clients as clients_mod
 import generate_config as gc
@@ -224,7 +224,7 @@ class Gateway:
         self.started_at: float | None = None
         self.applied_digest: str | None = None
         self.clients = clients_mod.ClientStore(DATA_DIR, CONFIG_DIR, self._log_manager)
-        self.activity = clients_mod.Activity()
+        self.activity = clients_mod.Activity(DATA_DIR / "activity.jsonl")
         self.api_keys: list[dict[str, Any]] = []
         self.applied_clients: str | None = None
         # Key of the page itself (tool counts), never shown nor saved: its
@@ -545,6 +545,14 @@ def make_handler(servers_file: ServersFile, gateway: Gateway):
                 return self._send(HTTPStatus.OK, templates_path.read_bytes(), "application/json; charset=utf-8")
             if method == "GET" and parts == ["live"]:
                 return self._json(HTTPStatus.OK, gateway.live())
+            if method == "GET" and parts == ["activity"]:
+                query = parse_qs(urlparse(self.path).query)
+                first = lambda key: (query.get(key) or [""])[0]  # noqa: E731
+                try:
+                    limit = max(1, min(int(first("limit") or 200), 2000))
+                except ValueError:
+                    limit = 200
+                return self._json(HTTPStatus.OK, {"events": gateway.activity.recent(first("client"), first("status"), limit)})
             if method == "GET" and parts == ["logs"]:
                 return self._json(HTTPStatus.OK, {"lines": list(gateway.logs)})
             if method == "GET" and parts == ["raw"]:

@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.7.0
+
+- **Activity**: a new card shows who called what, newest first: client,
+  tool, result (OK, refused, error), duration, IP address and application of
+  the caller, read-only endpoint. Filter by client or by result; an
+  **Activity** button on each client opens it filtered. The journal keeps the
+  last 2,000 events and survives restarts.
+- Clients show their last IP address and application, and their calls and
+  refusals over 24 hours.
+- The gateway log now names, for each request, the client, its real IP
+  (`X-Forwarded-For` behind a reverse proxy) and its `User-Agent`.
+- Page usable on a phone: buttons go under the server and client rows,
+  labels no longer wrap word by word, editor full width, checkbox labels
+  aligned.
+
 ## 0.6.0
 
 - **Read or write**: each tool is classified from the MCP annotations of its

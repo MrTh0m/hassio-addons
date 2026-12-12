@@ -61,6 +61,31 @@ button.chip { border: none; cursor: pointer; }
 .access { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; flex: none; }
 .access small { color: var(--muted); font-size: .72rem; }
 .client .copybox { margin-top: 6px; }
+label.check { display: grid; grid-template-columns: auto 1fr; gap: 8px; align-items: start; }
+label.check input { margin-top: 3px; }
+.evt { display: grid; grid-template-columns: auto 1fr auto; gap: 2px 10px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: .85rem; align-items: start; }
+.evt:last-child { border-bottom: none; }
+.evt .when { color: var(--muted); font-variant-numeric: tabular-nums; line-height: 1.25; }
+.evt .what { min-width: 0; overflow-wrap: anywhere; }
+.evt .meta { color: var(--muted); font-size: .78rem; overflow-wrap: anywhere; }
+.acts { max-height: 520px; overflow: auto; margin-top: 8px; }
+.chip.err { background: color-mix(in srgb, var(--err) 22%, var(--card)); color: var(--text); }
+@media (max-width: 640px) {
+  main { padding: 12px 10px 40px; }
+  .card { padding: 12px; }
+  .top { gap: 8px; }
+  .top h1 { font-size: 1.2rem; }
+  .server { flex-wrap: wrap; gap: 8px 10px; }
+  .server .body { flex: 1 1 calc(100% - 64px); }
+  .server.client .body { flex-basis: 100%; }
+  .server > .row:last-child { width: 100%; justify-content: flex-end; }
+  .server .spread { align-items: flex-start; }
+  .pill { white-space: normal; }
+  .tool { flex-wrap: wrap; }
+  .access { flex-direction: row; align-items: center; gap: 6px; width: 100%; justify-content: flex-end; }
+  dialog { width: 100vw; max-width: 100vw; max-height: 100dvh; border-radius: 0; margin: 0; }
+  .evt { gap: 2px 8px; }
+}
 .server .sub { color: var(--muted); font-size: .85rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .switch { position: relative; width: 38px; height: 22px; flex: none; margin-top: 2px; }
 .switch input { opacity: 0; width: 0; height: 0; }
@@ -147,7 +172,7 @@ const I18N = {
     clients: "Clients", addClient: "New client", clientName: "Client name", clientHelp: "Each client gets its own key, sent as the header Authorization: Bearer <key>. A read-only client only gets read tools, whatever the endpoint. Changes take effect when you apply them.",
     pFull: "Full", pReadonly: "Read-only", fromOptions: "set in the add-on options", delClient: "Delete the client \"%s\"? It will not be able to connect any more.",
     regenClient: "Create a new key for \"%s\"? It will have to be updated in that client.",
-    seen: "seen %t ago", notSeen: "not seen since the add-on started", calls: "%n call(s)", deniedN: "%n refused", lastTool: "last: %s",
+    seen: "seen %t ago", notSeen: "not seen since the add-on started", calls: "%n call(s) in 24 h", deniedN: "%n refused", lastTool: "last: %s",
     readOnly: "Read-only", readOnlyHelp: "Only expose the tools known to be reads, for every client and endpoint",
     kRead: "Read", kWrite: "Write", srcDeclared: "declared by the server", srcName: "guessed from the name", srcManual: "set by you", srcUnknown: "unknown: treated as write",
     accessHelp: "Read or write, as the server declares it or guessed from the name. Click a guessed kind to change it. Unknown tools count as write: read-only access hides them.",
@@ -155,6 +180,9 @@ const I18N = {
     unclassifiedBanner: "%n server(s) have unclassified tools: they are hidden from read-only access.", classifyAll: "Classify now",
     classifying: "Classifying %s…", classified: "Tools classified. Apply the changes.", liveRo: "%n read-only",
     newTools: "%n new tool(s) not classified", roNothing: "no known read tool yet",
+    activity: "Activity", activityHelp: "who called what", allClients: "All clients", allEvents: "All calls", onlyDenied: "Refused only",
+    onlyErrors: "Errors only", noActivity: "No activity recorded yet.", stOk: "OK", stDenied: "Refused", stError: "Error",
+    connected: "connection", roPath: "read-only endpoint",
   },
   fr: {
     running: "En marche", stopped: "Arrêtée", idle: "Aucun serveur actif", error: "Erreur",
@@ -190,7 +218,7 @@ const I18N = {
     clients: "Clients", addClient: "Nouveau client", clientName: "Nom du client", clientHelp: "Chaque client a sa propre clé, à envoyer dans l'en-tête Authorization: Bearer <clé>. Un client en lecture seule n'obtient que les outils de lecture, quelle que soit l'adresse. Les changements prennent effet quand vous les appliquez.",
     pFull: "Complet", pReadonly: "Lecture seule", fromOptions: "défini dans les options de l'add-on", delClient: "Supprimer le client « %s » ? Il ne pourra plus se connecter.",
     regenClient: "Créer une nouvelle clé pour « %s » ? Il faudra la mettre à jour dans ce client.",
-    seen: "vu il y a %t", notSeen: "pas vu depuis le démarrage de l'add-on", calls: "%n appel(s)", deniedN: "%n refusé(s)", lastTool: "dernier : %s",
+    seen: "vu il y a %t", notSeen: "pas vu depuis le démarrage de l'add-on", calls: "%n appel(s) en 24 h", deniedN: "%n refusé(s)", lastTool: "dernier : %s",
     readOnly: "Lecture seule", readOnlyHelp: "N'exposer que les outils reconnus comme lecture, pour tous les clients et toutes les adresses",
     kRead: "Lecture", kWrite: "Écriture", srcDeclared: "déclaré par le serveur", srcName: "deviné d'après le nom", srcManual: "choisi par vous", srcUnknown: "inconnu : traité comme écriture",
     accessHelp: "Lecture ou écriture, selon ce que déclare le serveur ou d'après le nom. Cliquez sur un type deviné pour le changer. Un outil inconnu compte comme écriture : l'accès en lecture seule le masque.",
@@ -198,6 +226,9 @@ const I18N = {
     unclassifiedBanner: "%n serveur(s) ont des outils non classés : ils sont masqués en lecture seule.", classifyAll: "Classer maintenant",
     classifying: "Classement de %s…", classified: "Outils classés. Appliquez les modifications.", liveRo: "%n en lecture seule",
     newTools: "%n nouvel(s) outil(s) non classé(s)", roNothing: "aucun outil de lecture connu",
+    activity: "Activité", activityHelp: "qui appelle quoi", allClients: "Tous les clients", allEvents: "Tous les appels", onlyDenied: "Refus seulement",
+    onlyErrors: "Erreurs seulement", noActivity: "Aucune activité enregistrée pour l'instant.", stOk: "OK", stDenied: "Refusé", stError: "Erreur",
+    connected: "connexion", roPath: "adresse lecture seule",
   }
 };
 const LANG = (navigator.language || "en").toLowerCase().startsWith("fr") ? "fr" : "en";
@@ -214,6 +245,8 @@ const SECRET_RE = /(pass|secret|token|key|auth)/i;
 
 let S = null;          // state from the API
 const SHOWN = new Set(); // clients whose key is shown
+const ACT = { open: false, client: "", status: "", events: [] }; // activity journal
+let LOGS_OPEN = false;
 let LIVE = null;       // tools exposed by the running gateway
 let TEMPLATES = [];
 
@@ -294,8 +327,8 @@ function clientRow(c) {
   const key = shown ? c.key : "•".repeat(20) + c.key.slice(-4);
   const a = (S.activity || {})[c.name];
   const activity = a ? [T("seen", { t: ago(a.lastSeen) }), T("calls", { n: a.toolCalls }),
-    a.denied ? T("deniedN", { n: a.denied }) : "", a.lastTool ? T("lastTool", { s: a.lastTool }) : ""].filter(Boolean).join(" · ")
-    : T("notSeen");
+    a.denied ? T("deniedN", { n: a.denied }) : ""].filter(Boolean).join(" · ") : T("notSeen");
+  const from = a ? [a.lastIp, appName(a.lastUa), a.lastTool ? T("lastTool", { s: a.lastTool }) : ""].filter(Boolean).join(" · ") : "";
   const fromPage = c.source === "page";
   const profile = fromPage ? `<select data-cprofile="${esc(c.name)}" style="width:auto">
       <option value="full" ${c.profile === "full" ? "selected" : ""}>${T("pFull")}</option>
@@ -304,13 +337,14 @@ function clientRow(c) {
   return `<div class="server client"><div class="body">
       <div class="spread"><h3 class="mono" style="margin:0">${esc(c.name)}</h3>
         <span class="small ${a?.denied ? "" : "muted"}">${esc(activity)}</span></div>
+      ${from ? `<div class="muted small" style="overflow-wrap:anywhere" title="${esc(a.lastUa || "")}">${esc(from)}</div>` : ""}
       <div class="copybox"><code>Bearer ${esc(key)}</code>
         <button class="link" data-ceye="${esc(c.name)}">${shown ? T("hide") : T("show")}</button>
         <button class="link" data-copy="${esc("Bearer " + c.key)}">${T("copy")}</button></div>
       <div class="row" style="margin-top:8px">${profile}</div>
     </div>
-    ${fromPage ? `<div class="row"><button data-cregen="${esc(c.name)}">${T("regenerate")}</button>
-      <button class="danger" data-cdel="${esc(c.name)}">${T("del")}</button></div>` : ""}
+    <div class="row"><button data-cact="${esc(c.name)}">${T("activity")}</button>${fromPage ? `<button data-cregen="${esc(c.name)}">${T("regenerate")}</button>
+      <button class="danger" data-cdel="${esc(c.name)}">${T("del")}</button>` : ""}</div>
   </div>`;
 }
 
@@ -444,8 +478,20 @@ function render() {
       ${names.length ? names.map((n) => serverSummary(n, S.servers[n])).join("") : `<div class="empty">${T("noServers")}</div>`}
       <div class="row" style="margin-top:12px"><span class="muted small mono">${esc(S.serversFile)}</span><button class="link small" id="raw">${T("rawEdit")}</button></div>
     </section>
+    ${S.auth.disabled ? "" : `<section class="card">
+      <details id="actbox" ${ACT.open ? "open" : ""}><summary><strong>${T("activity")}</strong> <span class="muted small">${esc(T("activityHelp"))}</span></summary>
+        <div class="row" style="margin-top:10px">
+          <select id="act_client" style="width:auto"><option value="">${T("allClients")}</option>${
+            S.clients.map((c) => `<option value="${esc(c.name)}" ${ACT.client === c.name ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select>
+          <select id="act_status" style="width:auto">${[["", "allEvents"], ["denied", "onlyDenied"], ["error", "onlyErrors"]].map(([v, k]) =>
+            `<option value="${v}" ${ACT.status === v ? "selected" : ""}>${T(k)}</option>`).join("")}</select>
+          <button id="act_refresh">${T("refresh")}</button>
+        </div>
+        <div class="acts" id="act_list">${activityRows()}</div>
+      </details>
+    </section>`}
     <section class="card">
-      <details id="logbox"><summary><strong>${T("logs")}</strong></summary>
+      <details id="logbox" ${LOGS_OPEN ? "open" : ""}><summary><strong>${T("logs")}</strong></summary>
         <div class="row" style="margin-top:8px"><button id="loadlogs">${T("refresh")}</button></div>
         <pre class="logs" id="logs"></pre>
       </details>
@@ -474,7 +520,16 @@ function bindMain() {
     return api("clients/" + encodeURIComponent(d.cdel), { method: "DELETE" }); }));
   on("loadlogs", loadLogs);
   const lb = document.getElementById("logbox");
-  if (lb) lb.ontoggle = () => { if (lb.open) loadLogs(); };
+  if (lb) { lb.ontoggle = () => { LOGS_OPEN = lb.open; if (lb.open) loadLogs(); }; if (lb.open) loadLogs(); }
+  const ab = document.getElementById("actbox");
+  if (ab) ab.ontoggle = () => { ACT.open = ab.open; if (ab.open) loadActivity(); };
+  on("act_refresh", loadActivity);
+  const ac = document.getElementById("act_client"), as = document.getElementById("act_status");
+  if (ac) ac.onchange = () => { ACT.client = ac.value; loadActivity(); };
+  if (as) as.onchange = () => { ACT.status = as.value; loadActivity(); };
+  document.querySelectorAll("[data-cact]").forEach((b) => b.onclick = () => {
+    ACT.open = true; ACT.client = b.dataset.cact; ACT.status = ""; render(); loadActivity();
+    document.getElementById("actbox")?.scrollIntoView({ behavior: "smooth" }); });
   document.querySelectorAll("[data-copy]").forEach((b) => b.onclick = () => copy(b.dataset.copy));
   document.querySelectorAll("[data-edit]").forEach((b) => b.onclick = () => openEditor(b.dataset.edit, structuredClone(S.servers[b.dataset.edit])));
   document.querySelectorAll("[data-del]").forEach((b) => b.onclick = async () => {
@@ -488,6 +543,44 @@ function bindMain() {
     try { S = await api("servers/" + encodeURIComponent(name), { method: "PUT", body: { entry, oldName: name } }); render(); }
     catch (e) { alert(e.message); c.checked = !c.checked; }
   });
+}
+
+async function loadActivity() {
+  const q = new URLSearchParams({ limit: "300" });
+  if (ACT.client) q.set("client", ACT.client);
+  if (ACT.status) q.set("status", ACT.status);
+  try { ACT.events = (await api("activity?" + q)).events; } catch (e) { toast(e.message); }
+  const box = document.getElementById("act_list"); if (box) box.innerHTML = activityRows();
+}
+
+// Application of a client, from its User-Agent.
+function appName(ua) {
+  if (!ua) return "";
+  const u = ua.toLowerCase();
+  if (u.includes("claude-user") || u.includes("claude.ai") || u.includes("anthropic")) return "claude.ai";
+  if (u.includes("claude-code") || u.includes("claude code")) return "Claude Code";
+  if (u.includes("mcp-remote")) return "mcp-remote";
+  if (u.includes("python")) return "Python";
+  if (u.includes("node")) return "Node.js";
+  if (u.includes("curl")) return "curl";
+  return ua.split(/[ /;(]/)[0].slice(0, 24);
+}
+
+function activityRows() {
+  if (!ACT.events.length) return `<div class="empty">${T("noActivity")}</div>`;
+  const today = new Date().toDateString();
+  return ACT.events.map((e) => {
+    const d = new Date(e.t * 1000);
+    const when = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    const day = d.toDateString() === today ? "" : `<br><small>${d.toLocaleDateString([], { day: "2-digit", month: "2-digit" })}</small>`;
+    const status = e.status === "denied" ? `<span class="chip warn">${T("stDenied")}</span>`
+      : e.status === "error" ? `<span class="chip err">${T("stError")}</span>` : `<span class="chip k-read">${T("stOk")}</span>`;
+    const what = e.kind === "connect" ? `<span class="muted">${T("connected")}</span>` : `<span class="mono">${esc(e.tool || e.method || "")}</span>`;
+    const meta = [e.ip, appName(e.ua), e.path === S.paths.readonly ? T("roPath") : "", e.ms != null ? `${e.ms} ms` : ""].filter(Boolean).join(" · ");
+    return `<div class="evt"><span class="when">${when}${day}</span>
+      <div class="what"><strong>${esc(e.client)}</strong> · ${what}<div class="meta" title="${esc(e.ua || "")}">${esc(meta)}${
+        e.error ? `<br>${esc(e.error)}` : ""}</div></div>${status}</div>`;
+  }).join("");
 }
 
 async function loadLogs() {
@@ -667,7 +760,7 @@ function openEditor(oldName, entry, suggested) {
       <label class="field"><span>${T("command")} *</span><input type="text" id="e_cmd" class="mono" value="${esc(entry.command || "")}" placeholder="npx, uvx…"></label>
       <label class="field"><span>${T("args")}</span><textarea id="e_args" spellcheck="false">${esc((entry.args || []).join("\n"))}</textarea><small>${T("argsHelp")}</small></label>
       <div class="field"><span style="font-weight:600;font-size:.85rem">${T("env")}</span>${kvRows("e_env", entry.env)}</div>
-      <label class="row small" style="margin:10px 0 14px"><input type="checkbox" id="e_isolated" ${entry.isolated ? "checked" : ""}> ${T("isolated")}</label>
+      <label class="check small" style="margin:10px 0 14px"><input type="checkbox" id="e_isolated" ${entry.isolated ? "checked" : ""}><span>${T("isolated")}</span></label>
     </div>
     <div id="e_remote">
       <label class="field"><span>${T("url")} *</span><input type="url" id="e_url" class="mono" value="${esc(entry.url || "")}" placeholder="http://192.168.1.10:8765/mcp"></label>
@@ -676,7 +769,7 @@ function openEditor(oldName, entry, suggested) {
       <label class="row" style="margin:10px 0 14px"><input type="checkbox" id="e_insecure" ${entry.insecureTls ? "checked" : ""}> ${T("insecure")}</label>
     </div>
     <div class="field"><span style="font-weight:600;font-size:.85rem">${T("tools")}</span>
-      <label class="row small" style="margin:6px 0"><input type="checkbox" id="e_ro" ${entry.readOnly ? "checked" : ""}> <strong>${T("readOnly")}</strong> : ${esc(T("readOnlyHelp"))}</label>
+      <label class="check small" style="margin:6px 0"><input type="checkbox" id="e_ro" ${entry.readOnly ? "checked" : ""}><span><strong>${T("readOnly")}</strong> : ${esc(T("readOnlyHelp"))}</span></label>
       <div class="row" style="margin:6px 0"><div class="seg" id="e_mode">
         <button data-m="all">${T("fAll")}</button><button data-m="allow">${T("fAllow")}</button><button data-m="deny">${T("fDeny")}</button></div>
         <button id="e_list">${T("listTools")}</button></div>

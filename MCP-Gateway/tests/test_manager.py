@@ -237,18 +237,51 @@ def test_clients_api(app):
 
 def test_activity_from_access_log(app):
     line = ('2026-12-12T11:19:05Z\tinfo\trequest gateway=default/default http.path=/mcp http.status=200 '
-            'protocol=mcp mcp.method.name=tools/call mcp.target=a gen_ai.tool.name=get_x duration=0ms '
-            'client="phone" profile="readonly"')
-    denied = line.replace("get_x", "set_x").replace("duration", 'error="mcp: authorization denied for tool: a_set_x" '
-                                                          'reason=Authorization duration')
+            'protocol=mcp mcp.method.name=tools/call mcp.target=a gen_ai.tool.name=get_x duration=12ms '
+            'client="phone" profile="readonly" ip="34.162.1.2" ua="Claude-User"')
+    denied = line.replace("get_x", "set_x").replace("http.status=200", "http.status=400").replace(
+        "duration", 'error="mcp: authorization denied for tool: a_set_x" reason=Authorization duration')
+    listing = line.replace("tools/call", "tools/list")
     app.gateway.activity.feed(line)
     app.gateway.activity.feed(denied)
+    app.gateway.activity.feed(listing)  # lists are not journaled
     app.gateway.activity.feed(line.replace('client="phone"', 'client="_page"'))
     _, state = app("GET", "api/state")
     phone = state["activity"]["phone"]
-    assert phone["requests"] == 2 and phone["toolCalls"] == 2 and phone["denied"] == 1
+    assert phone["toolCalls"] == 2 and phone["denied"] == 1
     assert phone["lastTool"] == "a_set_x" and phone["lastDenied"] == "a_set_x"
+    assert phone["lastIp"] == "34.162.1.2" and phone["lastUa"] == "Claude-User"
     assert "_page" not in state["activity"]
+    _, journal = app("GET", "api/activity?client=phone")
+    events = journal["events"]
+    assert [e["status"] for e in events] == ["denied", "ok"]  # newest first
+    assert events[1] == {"t": events[1]["t"], "client": "phone", "kind": "call", "method": "tools/call",
+                         "tool": "a_get_x", "status": "ok", "ms": 12, "ip": "34.162.1.2", "ua": "Claude-User",
+                         "path": "/mcp"}
+    _, only = app("GET", "api/activity?status=denied")
+    assert [e["tool"] for e in only["events"]] == ["a_set_x"]
+    _, none = app("GET", "api/activity?client=nobody")
+    assert none["events"] == []
+    # The journal survives a restart, and its file is private.
+    path = app.data / "activity.jsonl"
+    assert oct(path.stat().st_mode & 0o777) == "0o600"
+    import clients
+    again = clients.Activity(path)
+    assert [e["tool"] for e in again.recent()] == ["a_set_x", "a_get_x"]
+    assert again.snapshot()["phone"]["denied"] == 1
+
+
+def test_activity_journal_is_bounded(tmp_path):
+    import clients
+    path = tmp_path / "activity.jsonl"
+    activity = clients.Activity(path, keep=10)
+    line = ('x\tinfo\trequest http.path=/mcp http.status=200 mcp.method.name=initialize duration=1ms '
+            'client="c"')
+    for _ in range(35):
+        activity.feed(line)
+    assert len(activity.recent(limit=100)) == 10
+    assert len(path.read_text().splitlines()) <= 20
+    assert len(clients.Activity(path, keep=10).recent()) == 10
 
 
 def test_crashed_gateway_is_restarted(app, tmp_path):
