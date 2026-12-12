@@ -178,6 +178,53 @@
       }
     },
     {
+      "id": "freebox",
+      "name": "Freebox",
+      "category": "home",
+      "homepage": "https://github.com/MrTh0m/hassio-addons/blob/main/MCP-Gateway/DOCS.md#freebox",
+      "description": {
+        "en": "Built into the add-on: read-only access to a Freebox (Freebox OS): connection, box state, history, network devices, Wi-Fi, DHCP, port forwarding, switch ports, call log. After Apply, accept the application on the screen of the Freebox.",
+        "fr": "Intégré à l'add-on : accès en lecture seule à une Freebox (Freebox OS) : connexion, état de la box, historique, appareils du réseau, Wi-Fi, DHCP, redirections de ports, ports du switch, journal d'appels. Après Appliquer, validez l'application sur l'écran de la Freebox."
+      },
+      "defaultName": "freebox",
+      "fields": [
+        {
+          "id": "url",
+          "type": "url",
+          "required": true,
+          "default": "http://mafreebox.freebox.fr",
+          "label": {
+            "en": "Freebox address",
+            "fr": "Adresse de la Freebox"
+          },
+          "help": {
+            "en": "Keep the default on a Free line, also in bridge mode in most cases.",
+            "fr": "Gardez la valeur par défaut sur une ligne Free, en général aussi en mode bridge."
+          }
+        },
+        {
+          "id": "verify_ssl",
+          "type": "bool",
+          "default": false,
+          "label": {
+            "en": "Check the certificate (https only)",
+            "fr": "Vérifier le certificat (https uniquement)"
+          }
+        }
+      ],
+      "entry": {
+        "command": "python3",
+        "args": [
+          "/opt/mcp-gateway/servers/freebox_mcp.py"
+        ],
+        "env": {
+          "FREEBOX_URL": "{{url}}",
+          "FREEBOX_VERIFY_SSL": "{{verify_ssl}}",
+          "FREEBOX_TOKEN_FILE": "/data/freebox_token.json"
+        }
+      }
+    },
+    {
       "id": "home-assistant",
       "name": "Home Assistant (built-in MCP server)",
       "category": "home",

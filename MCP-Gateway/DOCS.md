@@ -71,6 +71,7 @@ and it is not published on any port.
 |---|---|---|
 | Synology NAS | local (`uvx mcp-server-synology`) | DSM 7. Use a dedicated DSM account. |
 | TP-Link Omada | built in, read-only | Omada SDN controller through its Open API. See below. |
+| Freebox | built in, read-only | Freebox OS (Ultra, Pop, Delta, Revolution, mini 4K). See below. |
 | Home Assistant (built-in MCP server) | network | Needs the Model Context Protocol integration and a long-lived token. |
 | Home Assistant (ha-mcp) | network | The URL with its secret path given by ha-mcp. |
 | Fetch | local | Fetches web pages as Markdown. |
@@ -116,6 +117,43 @@ Security:
   a password are replaced with `<hidden>` before answers leave the add-on.
 - Most controllers use a self-signed certificate: leave **Check the controller
   certificate** unticked in that case, and tick it if yours has a valid one.
+
+### Freebox
+
+A read-only server for Freebox servers running Freebox OS, shipped with the
+add-on. It uses the official Freebox OS API and never the Freebox password:
+the application is paired once on the box itself.
+
+1. Pick **Freebox** in the catalog. Keep the default address
+   `http://mafreebox.freebox.fr` on a Free line (it usually also answers when
+   the Freebox is in bridge mode), or give the remote access address
+   (`https://xxxxxxxx.fbxos.fr:port`).
+2. **Save** and **Apply**. The server asks the Freebox for an authorization
+   at once: accept **MCP Gateway (lecture seule)** on the screen of the
+   Freebox Server within a few minutes. If you miss it, the next request from
+   the assistant asks again.
+3. In Freebox OS, **Settings > Access management > Applications**, untick
+   every right of the application except **Calls** if you want the call log.
+   Reading the settings is always allowed, so the server does not need the
+   **Settings** right; `get_box_info` warns when the application has it.
+
+The application token is kept in the add-on data (`/data/freebox_token.json`,
+readable by the add-on only). Revoking the application in Freebox OS is
+enough to cut the access; the server then forgets the token.
+
+Tools: `get_box_info`, `get_connection`, `get_history` (rates, temperatures,
+xDSL line or switch ports over the last hours), `list_lan_hosts`, `get_wifi`,
+`list_dhcp_leases`, `list_port_forwards`, `get_switch_status`, `list_calls`.
+In bridge mode the Freebox does not route: devices, DHCP and port forwarding
+are then on the router behind it.
+
+The API does not give the system log of the Freebox. The history, the line
+statistics and the call log are what it offers.
+
+Security: requests are `GET`, except the pairing, the session opening and
+the history query (`POST /rrd/`, a read the API defines as POST); the client
+refuses any other method or path. Wi-Fi keys and any field that looks like a
+key or a password are replaced with `<hidden>`.
 
 ## Servers file
 

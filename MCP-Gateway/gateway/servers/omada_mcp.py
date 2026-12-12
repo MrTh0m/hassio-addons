@@ -35,8 +35,10 @@ import urllib.parse
 import urllib.request
 from typing import Any, Callable
 
+import mcp_stdio
+from mcp_stdio import compact, read_only, schema as _schema, scrub
+
 SERVER_INFO = {"name": "omada", "version": "1.0.0"}
-PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 PAGE_SIZE = 100
 MAX_ITEMS = 1000
 # Error codes of an expired or invalid access token: authenticate again.
@@ -45,12 +47,12 @@ MAC_RE = re.compile(r"^[0-9A-Fa-f]{2}([-:]?[0-9A-Fa-f]{2}){5}$")
 SITE_CACHE_SECONDS = 300
 
 
-class OmadaError(Exception):
+class OmadaError(mcp_stdio.ToolError):
     """An error to report to the assistant as a failed tool call."""
 
 
 def log(message: str) -> None:
-    print(f"[omada] {message}", file=sys.stderr, flush=True)
+    mcp_stdio.log("omada", message)
 
 
 def normalize_mac(value: Any) -> str:
@@ -60,16 +62,6 @@ def normalize_mac(value: Any) -> str:
         raise OmadaError(f"invalid MAC address: {text!r} (expected AA-BB-CC-DD-EE-FF)")
     digits = re.sub(r"[-:]", "", text).upper()
     return "-".join(digits[i:i + 2] for i in range(0, 12, 2))
-
-
-def compact(value: Any) -> Any:
-    """Drop empty values to keep answers short."""
-    if isinstance(value, dict):
-        out = {k: compact(v) for k, v in value.items()}
-        return {k: v for k, v in out.items() if v not in (None, "", [], {})}
-    if isinstance(value, list):
-        return [compact(v) for v in value]
-    return value
 
 
 class OmadaClient:
@@ -226,14 +218,6 @@ class OmadaClient:
 SITE_ARG = {"type": "string", "description": "Site name or id. Optional when the controller has one site or a default site is set."}
 MAC_ARG = {"type": "string", "description": "MAC address, e.g. AA-BB-CC-DD-EE-FF"}
 LIMIT_ARG = {"type": "integer", "minimum": 1, "maximum": MAX_ITEMS, "description": "Maximum number of items (default 200)"}
-READ_ONLY = {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False}
-
-
-def _schema(properties: dict[str, Any] | None = None, required: list[str] | None = None) -> dict[str, Any]:
-    schema: dict[str, Any] = {"type": "object", "properties": properties or {}, "additionalProperties": False}
-    if required:
-        schema["required"] = required
-    return schema
 
 
 TOOLS = [
@@ -281,21 +265,7 @@ TOOLS = [
                              "hours": {"type": "integer", "minimum": 1, "maximum": 720, "description": "How far back, default 24"},
                              "limit": LIMIT_ARG})},
 ]
-for _tool in TOOLS:
-    _tool["annotations"] = {"title": _tool["title"], **READ_ONLY}
-
-SECRET_KEYS = re.compile(r"(pass(word|phrase)?|psk|secret|key|token)$", re.IGNORECASE)
-
-
-def scrub(value: Any) -> Any:
-    """Remove anything that looks like a secret (Wi-Fi keys, RADIUS secrets...)."""
-    if isinstance(value, dict):
-        return {k: ("<hidden>" if SECRET_KEYS.search(k) and not isinstance(v, (dict, list, bool)) else scrub(v))
-                for k, v in value.items()}
-    if isinstance(value, list):
-        return [scrub(v) for v in value]
-    return value
-
+read_only(TOOLS)
 
 def _limit(args: dict[str, Any], default: int = 200) -> int:
     try:
@@ -455,67 +425,12 @@ def normalize_mac_safe(value: Any) -> str:
 
 # ------------------------------------------------------------------- protocol
 
-class Server:
-    def __init__(self, tools: Tools) -> None:
-        self.tools = tools
-
-    def handle(self, message: dict[str, Any]) -> dict[str, Any] | None:
-        method = message.get("method")
-        ident = message.get("id")
-        params = message.get("params") or {}
-        if ident is None:  # notification
-            return None
-        if method == "initialize":
-            asked = params.get("protocolVersion")
-            result = {
-                "protocolVersion": asked if asked in PROTOCOLS else PROTOCOLS[1],
-                "capabilities": {"tools": {"listChanged": False}},
-                "serverInfo": SERVER_INFO,
-                "instructions": "Read-only access to a TP-Link Omada network: sites, devices, "
-                                "clients, WAN, Wi-Fi networks, events and alerts.",
-            }
-        elif method == "ping":
-            result = {}
-        elif method == "tools/list":
-            result = {"tools": TOOLS}
-        elif method == "tools/call":
-            result = self.call_tool(str(params.get("name") or ""), params.get("arguments") or {})
-        else:
-            return {"jsonrpc": "2.0", "id": ident, "error": {"code": -32601, "message": f"method not found: {method}"}}
-        return {"jsonrpc": "2.0", "id": ident, "result": result}
-
-    def call_tool(self, name: str, arguments: Any) -> dict[str, Any]:
-        if not isinstance(arguments, dict):
-            return _tool_error("arguments must be an object")
-        try:
-            data = scrub(compact(self.tools.call(name, arguments)))
-        except OmadaError as exc:
-            return _tool_error(str(exc))
-        except Exception as exc:  # never crash the shared process on a bad answer
-            log(f"{name}: unexpected error: {exc!r}")
-            return _tool_error(f"unexpected error: {exc}")
-        text = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
-        return {"content": [{"type": "text", "text": text}], "isError": False}
-
-    def serve(self, stdin=sys.stdin, stdout=sys.stdout) -> None:
-        for line in stdin:
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                message = json.loads(line)
-            except ValueError:
-                reply = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "parse error"}}
-            else:
-                reply = self.handle(message) if isinstance(message, dict) else {
-                    "jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "invalid request"}}
-            if reply is not None:
-                stdout.write(json.dumps(reply, ensure_ascii=False) + "\n")
-                stdout.flush()
+INSTRUCTIONS = ("Read-only access to a TP-Link Omada network: sites, devices, "
+                "clients, WAN, Wi-Fi networks, events and alerts.")
 
 
-def _tool_error(text: str) -> dict[str, Any]:
-    return {"content": [{"type": "text", "text": text}], "isError": True}
+def Server(tools: Tools) -> mcp_stdio.Server:  # noqa: N802 (kept as a factory for the tests)
+    return mcp_stdio.Server(TOOLS, tools.call, SERVER_INFO, INSTRUCTIONS, "omada")
 
 
 def main() -> int:

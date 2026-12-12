@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.0
+
+- New catalog server **Freebox**, built into the add-on: read-only access to
+  a Freebox OS box (connection, box state with temperatures and fans,
+  history, network devices, Wi-Fi, DHCP, port forwarding, switch ports, call
+  log). Paired once on the screen of the Freebox, without its password; the
+  token stays in the add-on data. Only read requests are sent.
+- The built-in servers (Omada, Freebox) share one small MCP module.
+
 ## 0.4.1
 
 - The servers list shows where each server comes from: the catalog template
