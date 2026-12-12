@@ -1,5 +1,5 @@
 name: "MCP Gateway"
-version: "0.2.4"
+version: "0.3.0"
 slug: "mcp_gateway"
 image: "ghcr.io/mrth0m/mcp-gateway"
 description: >-
@@ -29,6 +29,9 @@ map:
   - share:rw
   - media:ro
 
+# State of the gateway published as Home Assistant entities (REST API).
+homeassistant_api: true
+
 ports:
   8780/tcp: 8780
 ports_description:
@@ -42,6 +45,7 @@ options:
   failure_mode: "fail_open"
   sse_keep_alive_seconds: 30
   log_level: "info"
+  ha_entities: true
 schema:
   servers_file: "match(^[A-Za-z0-9][A-Za-z0-9._-]*\\.json$)"
   api_keys:
@@ -51,3 +55,4 @@ schema:
   failure_mode: "list(fail_open|fail_closed)"
   sse_keep_alive_seconds: "int(0,600)"
   log_level: "list(trace|debug|info|warn|error)"
+  ha_entities: "bool"

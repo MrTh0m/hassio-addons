@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.3.0
+
+- Fix: local servers (npx, uvx...) were invisible to claude.ai. Since 0.2.2
+  they are shared, and the bridge opened them with the `initialize` handshake,
+  then passed on the stateless MCP 2026-07-28 requests of claude.ai unchanged.
+  Servers built on recent MCP SDKs (Synology, Time...) refuse to mix the two
+  eras, and agentgateway skipped them without a word (`fail_open`): only
+  remote servers reached claude.ai, while the page showed every tool.
+  The bridge now speaks the 2026-07-28 revision to the servers that support
+  it, the handshake to the others, and translates both ways, so every client
+  sees every server.
+- Shared local servers refuse `subscriptions/listen` (their notifications are
+  not relayed) instead of keeping the request open.
+- The page lists the tools as claude.ai gets them, and shows in red a server
+  only older clients can see.
+- New option `ha_entities` (on by default): the gateway state as Home
+  Assistant entities, with a problem sensor that says what is wrong, the tools
+  exposed, upstream errors skipped by agentgateway and one sensor per server.
+  See the documentation.
+
 ## 0.2.4
 
 - Uses the `app_config` folder mapping instead of the legacy `addon_config`,

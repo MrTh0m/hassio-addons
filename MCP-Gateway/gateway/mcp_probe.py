@@ -20,6 +20,7 @@ import urllib.request
 from typing import Any
 
 PROTOCOL = "2025-06-18"
+MODERN_PROTOCOL = "2026-07-28"
 CLIENT_INFO = {"name": "mcp-gateway-probe", "version": "1"}
 MAX_PAGES = 20
 
@@ -229,6 +230,59 @@ def _probe_http(spec: dict[str, Any], timeout: float) -> dict[str, Any]:
         except (urllib.error.URLError, OSError):
             pass
     return {"serverInfo": init.get("serverInfo", {}), "tools": tools, "stderr": []}
+
+
+def list_tools_modern(spec: dict[str, Any], timeout: float = 60) -> dict[str, Any]:
+    """List the tools of a Streamable HTTP endpoint with stateless 2026-07-28
+    requests, the way claude.ai does: no initialize, no session, the protocol
+    envelope in each request. Shows what such a client really gets, which can
+    differ from what the handshake era gets."""
+    url = spec["url"]
+    context = _ssl_context(spec)
+    headers = {str(k): str(v) for k, v in (spec.get("headers") or {}).items()}
+    meta = {
+        "io.modelcontextprotocol/protocolVersion": MODERN_PROTOCOL,
+        "io.modelcontextprotocol/clientInfo": CLIENT_INFO,
+        "io.modelcontextprotocol/clientCapabilities": {},
+    }
+    counter = [0]
+
+    def request(method, params):
+        counter[0] += 1
+        payload = {"jsonrpc": "2.0", "id": counter[0], "method": method, "params": {**params, "_meta": meta}}
+        request_headers = {
+            "Content-Type": "application/json",
+            "Accept": "application/json, text/event-stream",
+            "MCP-Protocol-Version": MODERN_PROTOCOL,
+            "Mcp-Method": method,
+            **headers,
+        }
+        req = urllib.request.Request(url, json.dumps(payload).encode(), request_headers, method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=timeout, context=context) as response:
+                if "text/event-stream" in response.headers.get("Content-Type", ""):
+                    lines = (line.decode("utf-8", "replace") for line in response)
+                    for _, data in _sse_events(lines):
+                        try:
+                            message = json.loads(data)
+                        except json.JSONDecodeError:
+                            continue
+                        if message.get("id") == payload["id"] and "method" not in message:
+                            return _result(message, method)
+                    raise ProbeError("the stream ended without an answer")
+                return _result(json.loads(response.read().decode("utf-8") or "{}"), method)
+        except urllib.error.HTTPError as err:
+            raise ProbeError(f"HTTP {err.code}: {err.read().decode('utf-8', 'replace')[:300]}") from err
+        except (urllib.error.URLError, TimeoutError, OSError) as err:
+            raise ProbeError(f"cannot reach {url}: {getattr(err, 'reason', err)}") from err
+
+    started = time.monotonic()
+    try:
+        result = {"ok": True, "error": None, "tools": _list_tools(request)}
+    except ProbeError as err:
+        result = {"ok": False, "error": str(err), "tools": []}
+    result["elapsed"] = round(time.monotonic() - started, 1)
+    return result
 
 
 # --------------------------------------------------------------------------- SSE (legacy)

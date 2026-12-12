@@ -156,10 +156,33 @@ Notes:
 | `failure_mode` | `fail_open` | `fail_open`: a server that is down is skipped. `fail_closed`: every request fails. |
 | `sse_keep_alive_seconds` | `30` | Keep-alive on long streams, so a reverse proxy keeps them open. `0` disables. |
 | `log_level` | `info` | `trace`, `debug`, `info`, `warn` or `error`. |
+| `ha_entities` | `true` | Publish the gateway state as Home Assistant entities, see below. |
 
 To replace the generated key, use **New key** in the Connection card of the
 web page. Keys set in `api_keys` are managed in the add-on options only, and
 are never shown on the page.
+
+## Home Assistant entities
+
+With `ha_entities` on, the add-on publishes its state every minute through
+Home Assistant's REST API:
+
+| Entity | State |
+|---|---|
+| `sensor.mcp_gateway_status` | `running`, `idle`, `error` or `stopped`, with the version and start time. |
+| `binary_sensor.mcp_gateway_problem` | `on` when something needs attention. The `problems` attribute says what. |
+| `sensor.mcp_gateway_tools` | Tools a client of the MCP 2026-07-28 revision (claude.ai) gets, per server in the attributes. |
+| `sensor.mcp_gateway_upstream_errors` | Upstream errors agentgateway skipped (`fail_open`) since the add-on started, with the last one. |
+| `sensor.mcp_gateway_server_<name>` | One per server: `ok`, `starting`, `error`, `partial`, `no_tools`, `unknown` or `disabled`. |
+
+The tools are listed twice every minute, once with each protocol era: the
+stateless 2026-07-28 requests of claude.ai, and the `initialize` handshake of
+older clients. A server listed for one era only is `partial` and raises the
+problem sensor: it works for some clients and silently not for others.
+
+These entities have no unique id: they cannot be renamed or assigned to an
+area, and after a Home Assistant restart they come back within a minute.
+A notification automation can watch `binary_sensor.mcp_gateway_problem`.
 
 ## Using it from Claude (claude.ai, desktop and mobile apps)
 
@@ -225,6 +248,10 @@ server {
 - **A server is missing from the tool list**: with `fail_open`, a server that
   fails to start or to answer is skipped. Its error is in the log. Set
   `log_level` to `debug` for details.
+- **A server works on the page but not in claude.ai**: claude.ai uses the
+  MCP 2026-07-28 revision, the page and older clients the `initialize`
+  handshake. The page shows such a server in red ("not for claude.ai") and
+  `binary_sensor.mcp_gateway_problem` turns on.
 - **A local server is slow on first start**: `npx`/`uvx` are downloading it.
   Later starts use the cache.
 - **The client gets 503**: the gateway is not serving yet. The message says

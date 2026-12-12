@@ -36,5 +36,9 @@ configuration:
   log_level:
     name: Niveau de journalisation
     description: Niveau de détail du journal de la passerelle.
+  ha_entities:
+    name: Entités Home Assistant
+    description: >-
+      Publie l'état de la passerelle dans Home Assistant : état, problème détecté, outils exposés, erreurs des serveurs ignorés et un capteur par serveur (entités sensor.mcp_gateway_* et binary_sensor.mcp_gateway_problem).
 network:
   8780/tcp: Endpoint MCP (/mcp Streamable HTTP, /sse SSE)

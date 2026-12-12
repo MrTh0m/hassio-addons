@@ -10,9 +10,25 @@ Here each local server runs once. A small Streamable HTTP endpoint on
 number of gateway sessions share the same ready process. agentgateway reaches
 these endpoints as ordinary remote servers.
 
+Two protocol eras. Since MCP 2026-07-28 a client may send stateless requests
+(protocol version, client info and capabilities in each request's
+`params._meta` envelope) instead of opening with the `initialize` handshake.
+A server picks the era of a connection from its first message and refuses to
+mix them afterwards, while the gateway receives both: claude.ai speaks
+2026-07-28, older clients (and the add-on's own probe) still use the
+handshake. So each bridge talks to its process in one era and translates:
+
+* a server that answers `server/discover` runs in the 2026-07-28 era;
+  handshake requests get an envelope, `initialize` is answered from the
+  discover result;
+* any other server runs in the handshake era; 2026-07-28 requests lose their
+  envelope, `server/discover` is answered from the `initialize` result and
+  results get the `resultType` field the new revision requires.
+
 Limits of sharing one process: server-to-client requests (sampling,
-elicitation, roots) are refused, and server notifications are dropped.
-A server that needs them can opt out with "isolated": true.
+elicitation, roots) are refused, server notifications are dropped and
+`subscriptions/listen` is refused. A server that needs them can opt out with
+"isolated": true.
 """
 
 from __future__ import annotations
@@ -29,6 +45,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable
 
 PROTOCOL = "2025-06-18"
+MODERN_PROTOCOL = "2026-07-28"
+HANDSHAKE_PROTOCOLS = ("2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25")
+ENVELOPE_PREFIX = "io.modelcontextprotocol/"
+VERSION_KEY = ENVELOPE_PREFIX + "protocolVersion"
+SERVER_INFO_KEY = ENVELOPE_PREFIX + "serverInfo"
+CLIENT_INFO = {"name": "mcp-gateway", "version": "1"}
 INIT_TIMEOUT = 300  # first start may download the server
 REQUEST_TIMEOUT = 300
 BACKOFF = [2, 5, 10, 30, 60]
@@ -48,6 +70,11 @@ class StdioBridge:
         self.pending: dict[int, queue.Queue] = {}
         self.counter = 0
         self.init_result: dict[str, Any] | None = None
+        # Era of the connection with the process: "modern" (2026-07-28) or
+        # "legacy" (initialize handshake). `prefer` remembers what worked, so
+        # a restart does not probe again.
+        self.era: str | None = None
+        self.prefer: str | None = None
         self.state = "starting"  # starting | ready | error | stopped
         self.error = ""
         self.stderr: collections.deque = collections.deque(maxlen=60)
@@ -95,11 +122,10 @@ class StdioBridge:
             self.log(f"[{self.name}] {self.error}, restarting in {delay}s")
             time.sleep(delay)
 
-    def _start_once(self) -> None:
+    def _spawn(self) -> subprocess.Popen | None:
         env = dict(os.environ)
         env.update({k: str(v) for k, v in (self.spec.get("env") or {}).items()})
         with self.lock:
-            self.state, self.error = "starting", ""
             try:
                 self.process = subprocess.Popen(
                     [self.spec["command"], *(self.spec.get("args") or [])],
@@ -114,27 +140,67 @@ class StdioBridge:
             except OSError as err:
                 self.process = None
                 self.error = f"cannot start '{self.spec['command']}': {err.strerror or err}"
-                return
+                return None
         process = self.process
         threading.Thread(target=self._read_stdout, args=(process,), daemon=True).start()
         threading.Thread(target=self._read_stderr, args=(process,), daemon=True).start()
-        try:
-            result = self._call(
-                "initialize",
-                {"protocolVersion": PROTOCOL, "capabilities": {}, "clientInfo": {"name": "mcp-gateway", "version": "1"}},
-                INIT_TIMEOUT,
-            )
-            self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
-        except RuntimeError as err:
-            self.error = f"initialize failed: {err}"
-            self._kill(process)
-            return
+        return process
+
+    def _start_once(self) -> None:
         with self.lock:
-            self.init_result = result
+            self.state, self.error = "starting", ""
+            self.era = None
+        process = self._spawn()
+        if process is None:
+            return
+        result: dict[str, Any] | None = None
+        era = "legacy"
+        if self.prefer != "legacy":
+            try:
+                result = self._call("server/discover", {"_meta": envelope()}, INIT_TIMEOUT)
+                era = "modern"
+            except RuntimeError as err:
+                if process.poll() is not None:
+                    self.error = f"initialize failed: {err}"
+                    return
+                # A server of the handshake era. The probe may have fixed the
+                # era of this connection: start again with a clean handshake.
+                self.log(f"[{self.name}] no server/discover ({err}), using the initialize handshake")
+                self._kill(process)
+                process = self._spawn()
+                if process is None:
+                    return
+        if era == "legacy":
+            try:
+                result = self._call(
+                    "initialize",
+                    {"protocolVersion": PROTOCOL, "capabilities": {}, "clientInfo": CLIENT_INFO},
+                    INIT_TIMEOUT,
+                )
+                self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+            except RuntimeError as err:
+                self.error = f"initialize failed: {err}"
+                self._kill(process)
+                return
+        with self.lock:
+            self.init_result = result or {}
+            self.era = self.prefer = era
             self.state = "ready"
         self.ready.set()
-        info = result.get("serverInfo") or {}
-        self.log(f"[{self.name}] ready ({info.get('name', '?')} {info.get('version', '')})".rstrip())
+        info = self.server_info()
+        self.log(f"[{self.name}] ready ({info.get('name', '?')} {info.get('version', '')}, "
+                 f"protocol {self.protocol()})")
+
+    def server_info(self) -> dict[str, Any]:
+        result = self.init_result or {}
+        if self.era == "modern":
+            return (result.get("_meta") or {}).get(SERVER_INFO_KEY) or {}
+        return result.get("serverInfo") or {}
+
+    def protocol(self) -> str:
+        if self.era == "modern":
+            return MODERN_PROTOCOL
+        return str((self.init_result or {}).get("protocolVersion") or PROTOCOL)
 
     def _read_stdout(self, process: subprocess.Popen) -> None:
         for line in process.stdout:
@@ -224,7 +290,43 @@ class StdioBridge:
         self.server.server_close()
 
     def status(self) -> dict[str, Any]:
-        return {"state": self.state, "error": self.error, "stderr": list(self.stderr)[-15:]}
+        status = {"state": self.state, "error": self.error, "stderr": list(self.stderr)[-15:]}
+        if self.state == "ready":
+            status["protocol"] = self.protocol()
+            status["serverInfo"] = self.server_info()
+        return status
+
+    # ------------------------------------------------------------------ eras
+
+    def _handshake_result(self, params: Any) -> dict[str, Any]:
+        """`initialize` answer for a handshake client."""
+        result = self.init_result or {}
+        if self.era != "modern":
+            return result
+        requested = params.get("protocolVersion") if isinstance(params, dict) else None
+        answer = {
+            "protocolVersion": requested if requested in HANDSHAKE_PROTOCOLS else HANDSHAKE_PROTOCOLS[-1],
+            "capabilities": result.get("capabilities") or {},
+            "serverInfo": self.server_info() or {"name": self.name, "version": "0"},
+        }
+        if result.get("instructions"):
+            answer["instructions"] = result["instructions"]
+        return answer
+
+    def _discover_result(self) -> dict[str, Any]:
+        """`server/discover` answer built from the handshake of a legacy server."""
+        result = self.init_result or {}
+        answer = {
+            "resultType": "complete",
+            "cacheScope": "private",
+            "capabilities": result.get("capabilities") or {},
+            "supportedVersions": [MODERN_PROTOCOL],
+            "ttlMs": 0,
+            "_meta": {SERVER_INFO_KEY: result.get("serverInfo") or {"name": self.name, "version": "0"}},
+        }
+        if result.get("instructions"):
+            answer["instructions"] = result["instructions"]
+        return answer
 
     # ------------------------------------------------------------------ HTTP
 
@@ -250,15 +352,37 @@ class StdioBridge:
         # answers at once so the gateway can skip it.
         if not self.ready.wait(timeout=60 if self.state == "starting" else 0):
             return error(-32000, f"local server '{self.name}' is not ready: {self.error or self.state}")
+        params = message.get("params")
+        modern = is_modern(params)
+
+        def done(result):
+            if modern and isinstance(result, dict):
+                result = {**result, "resultType": result.get("resultType", "complete")}
+            return HTTPStatus.OK, {"jsonrpc": "2.0", "id": ident, "result": result}
+
         if method == "initialize":
-            return HTTPStatus.OK, {"jsonrpc": "2.0", "id": ident, "result": self.init_result}
+            return HTTPStatus.OK, {"jsonrpc": "2.0", "id": ident, "result": self._handshake_result(params)}
         if method == "ping":
-            return HTTPStatus.OK, {"jsonrpc": "2.0", "id": ident, "result": {}}
+            return done({})
+        if method == "subscriptions/listen":
+            # Server notifications are not relayed through a shared process.
+            return error(-32601, "subscriptions/listen is not supported by shared local servers")
+        if method == "server/discover" and self.era != "modern":
+            return done(self._discover_result())
+        if self.era == "modern" and not modern:
+            params = add_envelope(params)
+        elif self.era != "modern" and modern:
+            params = strip_envelope(params)
+        outgoing = {k: v for k, v in message.items() if k != "params"}
+        if params is not None:
+            outgoing["params"] = params
         try:
-            answer = self._call(method, message.get("params"), REQUEST_TIMEOUT, original=message)
+            answer = self._call(method, params, REQUEST_TIMEOUT, original=outgoing)
         except RuntimeError as err:
             return error(-32000, str(err))
         answer["id"] = ident
+        if modern and self.era != "modern" and isinstance(answer.get("result"), dict):
+            answer["result"].setdefault("resultType", "complete")
         return HTTPStatus.OK, answer
 
     def _handler(self):
@@ -302,6 +426,40 @@ class StdioBridge:
                 self._reply(HTTPStatus.OK)
 
         return Handler
+
+
+def is_modern(params: Any) -> bool:
+    """A 2026-07-28 request: its `_meta` carries the protocol version key."""
+    meta = params.get("_meta") if isinstance(params, dict) else None
+    return isinstance(meta, dict) and VERSION_KEY in meta
+
+
+def envelope() -> dict[str, Any]:
+    return {
+        VERSION_KEY: MODERN_PROTOCOL,
+        ENVELOPE_PREFIX + "clientInfo": CLIENT_INFO,
+        ENVELOPE_PREFIX + "clientCapabilities": {},
+    }
+
+
+def add_envelope(params: Any) -> dict[str, Any]:
+    params = dict(params) if isinstance(params, dict) else {}
+    meta = dict(params.get("_meta") or {})
+    params["_meta"] = {**envelope(), **meta}
+    return params
+
+
+def strip_envelope(params: Any) -> Any:
+    """Drop the reserved envelope keys; other `_meta` keys (progressToken) stay."""
+    if not isinstance(params, dict):
+        return params
+    params = dict(params)
+    meta = {k: v for k, v in (params.get("_meta") or {}).items() if not k.startswith(ENVELOPE_PREFIX)}
+    if meta:
+        params["_meta"] = meta
+    else:
+        params.pop("_meta", None)
+    return params
 
 
 class StdioHub:

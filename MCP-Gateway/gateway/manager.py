@@ -29,6 +29,7 @@ from typing import Any
 from urllib.parse import unquote, urlparse
 
 import generate_config as gc
+import ha_entities
 import mcp_probe
 from stdio_hub import StdioHub
 
@@ -228,6 +229,8 @@ class Gateway:
         self.placeholder = Placeholder(int(os.environ.get("MCPGW_GATEWAY_PORT", gc.GATEWAY_PORT)))
         # Local servers run once and are shared, see stdio_hub.py.
         self.hub = StdioHub(self._log, cwd=str(DATA_DIR))
+        # Upstreams agentgateway skips (fail_open) are only visible in its log.
+        self.upstream = ha_entities.UpstreamErrors()
 
     def _log(self, line: str) -> None:
         self.logs.append(f"{time.strftime('%H:%M:%S')} {line}")
@@ -296,6 +299,7 @@ class Gateway:
 
     def _watch(self, process: subprocess.Popen) -> None:
         for line in process.stdout:
+            self.upstream.feed(line)
             self._log(line.rstrip())
         code = process.wait()
         with self.lock:
@@ -336,25 +340,49 @@ class Gateway:
             return True
 
     def live(self) -> dict[str, Any]:
-        """Tools currently exposed by the running gateway, grouped by server."""
+        """Tools currently exposed by the running gateway, grouped by server.
+
+        Asked twice, as each protocol era would: `servers` is what a
+        2026-07-28 client such as claude.ai gets, `legacyServers` what a
+        client of the initialize handshake gets. A server missing from one of
+        them is reported in `mismatch`.
+        """
         with self.lock:
             if self.state != "running":
-                return {"ok": False, "servers": {}}
+                return {"ok": False, "servers": {}, "legacyServers": {}, "mismatch": []}
             if self.live_cache and time.time() - self.live_cache[0] < 15:
                 return self.live_cache[1]
             keys = list(self.api_keys)
         spec = {"url": f"http://127.0.0.1:{gc.GATEWAY_PORT}/mcp"}
         if keys:
             spec["headers"] = {"Authorization": f"Bearer {keys[0]}"}
-        result = mcp_probe.probe(spec, timeout=60)
-        grouped: dict[str, int] = {}
-        for tool in result.get("tools", []):
-            prefix = tool["name"].split("_", 1)[0] if "_" in tool["name"] else ""
-            grouped[prefix] = grouped.get(prefix, 0) + 1
-        live = {"ok": result["ok"], "error": result.get("error"), "total": len(result.get("tools", [])), "servers": grouped}
+
+        def grouped(tools):
+            counts: dict[str, int] = {}
+            for tool in tools:
+                prefix = tool["name"].split("_", 1)[0] if "_" in tool["name"] else ""
+                counts[prefix] = counts.get(prefix, 0) + 1
+            return counts
+
+        modern = mcp_probe.list_tools_modern(spec, timeout=60)
+        legacy = mcp_probe.probe(spec, timeout=60)
+        servers, legacy_servers = grouped(modern["tools"]), grouped(legacy.get("tools", []))
+        mismatch = []
+        if modern["ok"] and legacy["ok"]:
+            mismatch = sorted(n for n in set(servers) | set(legacy_servers)
+                              if bool(servers.get(n)) != bool(legacy_servers.get(n)))
+        live = {
+            "ok": modern["ok"] and legacy["ok"],
+            "error": modern.get("error") or legacy.get("error"),
+            "total": len(modern["tools"]),
+            "servers": servers,
+            "legacyTotal": len(legacy.get("tools", [])),
+            "legacyServers": legacy_servers,
+            "mismatch": mismatch,
+        }
         with self.lock:
             # A gateway that just started may still be spawning its servers.
-            if result["ok"] or (self.started_at and time.time() - self.started_at > 30):
+            if live["ok"] or (self.started_at and time.time() - self.started_at > 30):
                 self.live_cache = (time.time(), live)
         return live
 
@@ -399,6 +427,7 @@ def make_handler(servers_file: ServersFile, gateway: Gateway):
             },
             "servers": servers,
             "local": gateway.hub.status(),
+            "upstream": gateway.upstream.snapshot(),
             "fileError": file_error,
             "serversFile": servers_file.name,
             "auth": {"mode": gateway.key_mode, "key": key, "count": len(gateway.api_keys)},
@@ -539,6 +568,24 @@ def main() -> int:
     gateway = Gateway(servers_file)
     gateway.start()
 
+    def collect() -> dict[str, Any]:
+        try:
+            servers = servers_file.load()
+        except gc.ConfigError:
+            servers = {}
+        return {
+            "version": VERSION,
+            "gateway": {"state": gateway.state, "message": gateway.message, "startedAt": gateway.started_at},
+            "servers": servers,
+            "local": gateway.hub.status(),
+            "live": gateway.live(),
+            "upstream": gateway.upstream.snapshot(),
+        }
+
+    publisher = ha_entities.Publisher(collect, log)
+    if options.get("ha_entities", True) is not False:
+        publisher.start()
+
     server = ThreadingHTTPServer(("0.0.0.0", UI_PORT), make_handler(servers_file, gateway))
     server.daemon_threads = True
     stop = threading.Event()
@@ -552,6 +599,7 @@ def main() -> int:
     signal.signal(signal.SIGINT, shutdown)
     log(f"web page ready on the Ingress port {UI_PORT}")
     server.serve_forever()
+    publisher.stop()
     gateway.stop()
     gateway.placeholder.stop()
     gateway.hub.stop()

@@ -34,5 +34,9 @@ configuration:
   log_level:
     name: Log level
     description: Verbosity of the gateway log.
+  ha_entities:
+    name: Home Assistant entities
+    description: >-
+      Publish the gateway state in Home Assistant: status, detected problem, exposed tools, skipped upstream errors and one sensor per server (sensor.mcp_gateway_* and binary_sensor.mcp_gateway_problem entities).
 network:
   8780/tcp: MCP endpoint (/mcp Streamable HTTP, /sse SSE)
