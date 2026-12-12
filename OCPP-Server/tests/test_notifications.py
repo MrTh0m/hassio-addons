@@ -360,7 +360,7 @@ def test_home_assistant_request_format(monkeypatch):
                                          "send_message": {}, "persistent_notification": {"name": "Persistent notification"},
                                          "famille": {}}}]).encode())
         if req.full_url.endswith("/states"):
-            return Resp(_json.dumps([{"entity_id": "device_tracker.pixel_7", "attributes": {"friendly_name": "Pixel 7 de Thomas"}},
+            return Resp(_json.dumps([{"entity_id": "device_tracker.pixel_7", "attributes": {"friendly_name": "Pixel 7 de Camille"}},
                                      {"entity_id": "sensor.x", "attributes": {"friendly_name": "X"}}]).encode())
         return Resp(b"[]")
 
@@ -374,7 +374,7 @@ def test_home_assistant_request_format(monkeypatch):
     assert body["title"] == "Charge terminée" and body["data"]["tag"] == "ocpp-charge_ended-maison-1"
     assert notif.list_ha_notify_services() == [
         {"service": "mobile_app_ipad", "label": "Ipad", "kind": "Application Home Assistant"},
-        {"service": "mobile_app_pixel_7", "label": "Pixel 7 de Thomas", "kind": "Application Home Assistant"},
+        {"service": "mobile_app_pixel_7", "label": "Pixel 7 de Camille", "kind": "Application Home Assistant"},
         {"service": "famille", "label": "Famille", "kind": None},
         {"service": "persistent_notification", "label": "Persistent notification", "kind": None},
     ]
@@ -410,7 +410,7 @@ def _feed(db, txn, t0, minutes, current, offered=27.0, wh_start=0.0, wh_step=0.0
 
 
 def test_charge_completed_when_current_drops_and_no_duplicate_on_unplug(sent):
-    """Cas du 7/11 : 3 h de charge, puis 0 A avec 27 A offerts. « Charge
+    """3 h de charge, puis 0 A avec 27 A offerts. « Charge
     terminée » 10 min après, une seule fois ; rien de plus au débranchement."""
     ids = _world()
     db = TestingSession()

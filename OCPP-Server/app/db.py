@@ -14,7 +14,7 @@ DATA_DIR = os.environ.get("OCPP_DATA_DIR", "/data")
 os.makedirs(DATA_DIR, exist_ok=True)
 DB_PATH = os.path.join(DATA_DIR, "ocpp_server.sqlite")
 
-# Réserve de connexions. Incident du 14/11 vers 00:05 : « QueuePool limit of
+# Réserve de connexions. Symptôme déjà rencontré : « QueuePool limit of
 # size 5 overflow 10 reached, connection timed out, timeout 30.00 ». Les routes
 # synchrones de l'API tournent dans des threads (40 au plus) et prennent
 # chacune une connexion ; avec la réserve par défaut (15), il suffisait que la

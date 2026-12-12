@@ -146,7 +146,7 @@ def _reconcile_stale_transactions():
 # Seuil au-delà duquel un gel de la boucle asyncio est signalé dans les logs
 # serveur. Tout le trafic OCPP passe par cette boucle : gelée plus de
 # quelques secondes, la borne ne reçoit plus de réponse et finit par se
-# déconnecter (incident du 14/11 vers 00:05, gel de plusieurs minutes).
+# déconnecter (un gel de plusieurs minutes s'est déjà produit).
 LOOP_LAG_WARN_S = 3.0
 
 

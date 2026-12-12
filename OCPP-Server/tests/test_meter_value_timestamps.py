@@ -1,5 +1,5 @@
 """
-Tests des relevés rejoués (incident du 09/10).
+Tests des relevés rejoués par une borne.
 
 1. Après un reboot, la borne rejoue sa file de relevés ; le serveur les datait
    de l'heure de réception au lieu de leur `timestamp`.
@@ -140,7 +140,7 @@ def _mv(value, ts):
 
 
 def test_out_of_order_readings_are_not_counted_twice():
-    """Cas réel du 09/10 (tx 34) : 228 Wh, pas 456."""
+    """Relevés reçus dans le désordre : 228 Wh, pas 456."""
     t0 = datetime(2026, 10, 9, 6, 30, 15)
     txn = _txn(323390, 323618, t0, t0)
     mvs = [

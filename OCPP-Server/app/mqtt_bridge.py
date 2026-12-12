@@ -52,8 +52,7 @@ async def _safe_publish(topic: str, payload: str, retain: bool = True):
     connexion à une vraie borne en charge, si. La publication MQTT doit donc
     rester strictement « best effort » du point de vue du protocole OCPP.
 
-    Second volet (incident du 10/10, borne déconnectée en boucle pendant une
-    charge) : rattraper les exceptions ne suffit pas, il ne faut pas non plus
+    Second volet (borne déconnectée en boucle pendant une charge) : rattraper les exceptions ne suffit pas, il ne faut pas non plus
     ATTENDRE le broker. Un broker injoignable ou à moitié mort ne lève pas
     d'erreur tout de suite : chaque publish() attend sa confirmation jusqu'au
     délai d'aiomqtt (10 s). Un seul MeterValues déclenchait une dizaine de

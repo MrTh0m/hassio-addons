@@ -44,8 +44,7 @@ PENDING_REBOOT_KEYS: dict[str, dict[str, datetime]] = {}
 OCCUPIED_CONNECTOR_STATUSES = ("Preparing", "Charging", "SuspendedEV", "SuspendedEVSE", "Finishing")
 
 # --- Relance automatique d'un démarrage avorté ---
-# Observé sur la Schneider (dump du 14/11 : 10 cas en un mois, toujours après
-# un long repos du véhicule) : quelques secondes après le StartTransaction, la
+# Observé sur les bornes Schneider, surtout après un long repos du véhicule : quelques secondes après le StartTransaction, la
 # borne voit le véhicule comme débranché (connecteur Available puis Preparing
 # 2 s plus tard) et clôt la transaction avec reason EVDisconnected, à 0 Wh. La
 # tentative lancée juste après fonctionne. Le serveur relance donc lui-même
@@ -221,8 +220,7 @@ def compute_light_target(mode, occupied: bool, fixed_value, auto_charge_value,
     d'accès base/réseau) pour rester testable sans borne réelle, sur le même
     principe que should_charge_now dans scheduler.py.
 
-    La réduction nocturne est indépendante du mode fixe/auto (voir échange
-    avec Thomas) : en mode "fixed", elle s'applique sur la valeur fixe elle-
+    La réduction nocturne est indépendante du mode fixe/auto : en mode "fixed", elle s'applique sur la valeur fixe elle-
     même ; en mode "auto", par-dessus la valeur "en charge"/"libre" courante.
 
     En mode fixe, tant qu'une valeur fixe est configurée, la fonction renvoie
@@ -294,8 +292,8 @@ def _ocpp_ts(value) -> datetime:
     """Convertit un horodatage OCPP (ISO 8601, en général suffixé par Z) en
     datetime UTC naïf, comme tout le reste de la base. Utilisé pour les
     champs `timestamp` de StartTransaction/StopTransaction : une borne qui
-    rejoue sa file de messages après une coupure (observé le 03/10 : un
-    StopTransaction envoyé 5 jours après l'arrêt réel) donne ainsi la vraie
+    rejoue sa file de messages après une coupure (parfois plusieurs
+    jours après l'arrêt réel) donne ainsi la vraie
     date de l'événement, pas l'heure de réception.
 
     Retombe sur l'heure actuelle si la valeur est absente ou illisible, et
@@ -339,7 +337,7 @@ def _last_register_wh(db, charger_id: str, connector_id: int, transaction_id: in
 # Délai de grâce entre le passage d'un connecteur sur "Finishing" et la
 # clôture côté serveur d'une transaction toujours "active". En temps normal la
 # borne envoie son StopTransaction quelques secondes avant/après Finishing
-# (observé : 2 à 5 s). Observé le 04/10 sur la Schneider : un arrêt à distance
+# (observé : 2 à 5 s). Constaté sur une borne Schneider : un arrêt à distance
 # demandé pendant un état SuspendedEV fait passer le connecteur en Finishing
 # (RemoteStopTransaction accepté) mais AUCUN StopTransaction n'est envoyé, la
 # transaction restait donc "active" indéfiniment (Fin vide dans l'historique,
@@ -784,8 +782,8 @@ class LocalChargePoint(ChargePoint16):
             charger_label = (charger.display_name if charger else None) or self.id
             pending_vehicle_id = PENDING_REMOTE_STARTS.pop((self.id, connector_id), None)
 
-            # Non autorisé ne veut plus dire "ignoré" : voir l'incident du
-            # 26/09, où une borne a démarré une charge locale (idTag par
+            # Non autorisé ne veut plus dire "ignoré" : une borne peut
+            # démarrer une charge locale (idTag par
             # défaut) après un Blocked du serveur, sans qu'aucune trace ne le
             # signale nulle part. Le serveur continue de répondre Blocked (il
             # ne ment pas sur l'autorisation), mais crée et suit quand même la
@@ -1506,7 +1504,7 @@ class LocalChargePoint(ChargePoint16):
         borne (SendLocalList, mise à jour Full). Objectif : que la borne
         puisse elle-même refuser un idTag inconnu (typiquement son propre
         idTag par défaut) au lieu de démarrer une charge que le serveur n'a
-        pas validée (voir l'incident du 26/09). N'a d'effet réel que si la
+        pas validée. N'a d'effet réel que si la
         borne supporte et respecte LocalAuthListEnabled ; comme on l'a
         constaté, rien ne garantit qu'un firmware donné s'y conforme
         strictement, donc à vérifier en conditions réelles après déploiement.

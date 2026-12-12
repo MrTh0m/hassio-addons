@@ -2,7 +2,7 @@
 Tests de la relance automatique d'un démarrage avorté et de la fusion des
 tentatives en une seule charge (0.19.44).
 
-Contexte (dump du 14/11, 10 cas en un mois) : quelques secondes après le
+Contexte : quelques secondes après le
 StartTransaction, la Schneider voit le véhicule comme débranché (connecteur
 Available puis Preparing) et clôt la transaction avec reason EVDisconnected,
 à 0 Wh. La tentative suivante fonctionne. Le serveur relance donc lui-même la
@@ -175,7 +175,7 @@ def test_aborted_start_is_retried_and_merged():
 
 
 def test_manual_restart_before_retry_is_merged_without_double_start():
-    """Cas du 13/11 16:04 : tentative sans véhicule (WEBADMIN) avortée, puis
+    """Tentative sans véhicule (WEBADMIN) avortée, puis
     relance manuelle avec véhicule au même moment. Pas de seconde relance, et
     la charge garde le véhicule de la relance manuelle."""
     vid = _setup()
@@ -249,7 +249,7 @@ def test_retry_gives_up_when_connector_stays_available():
 
 @pytest.mark.parametrize("reason,duration_s,energy_wh", [
     ("Local", 6, 0),            # arrêt volontaire sur la borne
-    ("SoftReset", 6, 0),        # redémarrage de la borne (08:23 le 14/11)
+    ("SoftReset", 6, 0),        # redémarrage de la borne
     ("EVDisconnected", 120, 0), # trop long pour un démarrage avorté
     ("EVDisconnected", 6, 500), # de l'énergie a été délivrée
 ])
@@ -273,7 +273,7 @@ def test_genuine_stops_are_not_retried(reason, duration_s, energy_wh):
 
 
 def test_unauthorized_aborted_start_is_not_retried():
-    """Charge locale freeCharge refusée par le serveur (nuit du 14/11) : il
+    """Charge locale freeCharge refusée par le serveur : il
     n'y a rien à relancer pour le compte d'un véhicule."""
     _setup(vehicle=False)
 
@@ -441,7 +441,7 @@ def test_default_key_still_closes_immediately():
     assert cp.remote_stops == []
 
 
-# --- Base de données (incident du 14/11 vers 00:05) ---
+# --- Base de données (réserve de connexions saturée) ---
 
 def test_engine_pool_and_sqlite_pragmas(tmp_path):
     eng = _app_db.make_engine(f"sqlite:///{tmp_path / 'x.sqlite'}")

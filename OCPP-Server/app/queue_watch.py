@@ -1,8 +1,8 @@
 """Surveillance de la file de messages de transaction des bornes.
 
-Contexte (incidents des 10/10 et 13/10, voir CHANGELOG) : après une coupure du
-serveur pendant une charge (sauvegarde nocturne du Pi, plus de réponse pendant
-10 à 15 minutes), la Schneider cesse d'envoyer tous ses messages liés aux
+Contexte (voir CHANGELOG, 0.19.39) : après une coupure du serveur pendant une
+charge (par exemple une sauvegarde qui sature la machine, plus de réponse
+pendant 10 à 15 minutes), une borne Schneider cesse d'envoyer tous ses messages liés aux
 transactions (MeterValues, StartTransaction, StopTransaction) alors que les
 Heartbeat et les StatusNotification continuent de passer. Rien ne le signale :
 l'énergie reste figée, la charge suivante ne démarre pas ("prête" côté

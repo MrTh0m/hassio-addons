@@ -174,7 +174,7 @@ class Transaction(Base):
     # locale déclenchée par la borne elle-même (idTag par défaut) que le
     # serveur a refusée (StartTransaction.conf -> Blocked) mais dont la borne
     # a quand même entamé la charge. La transaction est quand même créée et
-    # suivie normalement (voir incident du 26/09) : elle ne doit jamais rester
+    # suivie normalement : elle ne doit jamais rester
     # invisible, seul ce champ distingue qu'elle n'était pas autorisée.
     unauthorized = Column(Boolean, default=False, nullable=True)
 
@@ -306,8 +306,8 @@ class VehicleCharger(Base):
     d'autorisation locale (SendLocalList) poussée sur la borne, pour qu'elle
     puisse elle-même refuser un idTag inconnu au lieu de démarrer une charge
     que le serveur n'a pas validée (voir csms_local.sync_local_auth_list et
-    l'incident du 26/09 : idTag par défaut de la borne, non reconnu, ignoré
-    par le firmware malgré un Blocked du serveur)."""
+    le cas d'un idTag par défaut de la borne, non reconnu, démarré par le
+    firmware malgré un Blocked du serveur)."""
     __tablename__ = "vehicle_chargers"
     __table_args__ = (UniqueConstraint("vehicle_id", "charger_id", name="uq_vehicle_charger"),)
 

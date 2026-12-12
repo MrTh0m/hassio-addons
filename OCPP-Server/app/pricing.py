@@ -50,10 +50,10 @@ def _increasing_steps(points):
     Le registre d'énergie d'une borne ne fait que croître : un relevé dont la
     valeur est inférieure au maximum déjà vu est donc hors séquence (relevé
     rejoué après coup, horodatage de borne incohérent) et ignoré, au lieu de
-    « descendre » puis de remonter en recomptant la même énergie. Observé le
-    09/10 : une session de 228 Wh affichait 456 Wh (et le double en coût),
-    car l'arrêt rejoué (323618 Wh) précédait dans le temps des relevés
-    (323390 → 323618 Wh) reçus ensuite pour la même session.
+    « descendre » puis de remonter en recomptant la même énergie. Exemple : une
+    session de 228 Wh affichait 456 Wh (et le double en coût), car l'arrêt
+    rejoué précédait dans le temps des relevés reçus ensuite pour la même
+    session.
     """
     steps = []
     prev = None

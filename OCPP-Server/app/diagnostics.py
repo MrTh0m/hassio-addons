@@ -7,7 +7,7 @@ protégé individuellement (voir compute_health) : une panne de l'un ne doit
 jamais empêcher le calcul des autres ni faire échouer toute la route.
 
 La plupart de ces indicateurs reprennent, sous forme de vigie permanente,
-des incidents réels déjà rencontrés en production (voir CHANGELOG) plutôt
+des incidents réels rencontrés sur borne (voir CHANGELOG) plutôt
 que d'avoir à les reconstituer après coup en fouillant les exports CSV.
 """
 
@@ -128,8 +128,7 @@ def _check_charges_sans_capacite():
 
 
 def _check_charges_duree_nulle():
-    """Repère les sessions "fantômes" comme la transaction 16 du 12/09
-    (12 secondes, 0 kWh) : pas forcément une panne, mais un artefact à
+    """Repère les sessions "fantômes" (quelques secondes, 0 kWh) : pas forcément une panne, mais un artefact à
     vérifier."""
     db = SessionLocal()
     try:
@@ -152,9 +151,8 @@ def _check_charges_duree_nulle():
 
 def _check_orages_reseau():
     """Compte les rafales de "Nouvelle connexion OCPP"/"déconnectée"
-    rapprochées dans le temps (voir l'incident du 11/09 : plantage
-    websocket.send après websocket.close pendant une bourrasque de
-    reconnexions). Ne distingue pas par borne : dans un usage mono-borne,
+    rapprochées dans le temps (une rafale de reconnexions a déjà fait
+    planter websocket.send après websocket.close). Ne distingue pas par borne : dans un usage mono-borne,
     une rafale globale est déjà le signal utile."""
     entries = server_logs.get_entries(limit=2000)
     cutoff = datetime.utcnow() - timedelta(hours=LOOKBACK_H)
@@ -203,8 +201,7 @@ def _check_erreurs_recentes():
 
 
 def _check_anti_tripping_puis_defaut():
-    """L'alerte qu'on avait évoquée dès l'incident du 09/09 sans jamais
-    l'implémenter : une suspension "Anti-Tripping" suivie d'un Faulted peu
+    """Une suspension "Anti-Tripping" suivie d'un Faulted peu
     après, plutôt qu'une StatusNotification isolée."""
     entries = list(reversed(ocpp_logs.get_entries(action="StatusNotification", limit=2000)))
     items = []
@@ -225,8 +222,8 @@ def _check_anti_tripping_puis_defaut():
 
 
 def _check_demarrages_refuses():
-    """Motif de la soirée du 18/09 (1 Accepted puis 5 Rejected en 10 minutes,
-    aucune charge n'a démarré) : repose sur l'enregistrement du résultat
+    """Rafale de démarrages refusés (par exemple 1 Accepted puis 5 Rejected en
+    10 minutes, sans qu'aucune charge ne démarre) : repose sur l'enregistrement du résultat
     Accepted/Rejected/Blocked, ajouté dans csms_local.py spécifiquement pour
     cet indicateur (jusque-là visible uniquement dans le journal brut)."""
     cutoff = datetime.utcnow() - timedelta(minutes=REPEATED_REJECT_WINDOW_MIN)
@@ -287,12 +284,12 @@ def _check_consommation_implausible():
 
 
 def _check_connecteur_bloque_apres_echec():
-    """Signature précise observée deux fois (18/09 et 25/09) : le connecteur
-    reste en Preparing bien après une tentative de démarrage, qu'elle ait été
-    acceptée sans jamais aboutir (25/09) ou rejetée (18/09), sans qu'aucune
+    """Signature précise d'un blocage de borne : le connecteur reste en
+    Preparing bien après une tentative de démarrage, qu'elle ait été
+    acceptée sans jamais aboutir ou rejetée, sans qu'aucune
     charge ne devienne active. Plus parlant qu'un simple comptage de rejets
-    (_check_demarrages_refuses) : c'est le symptôme exact qui a fait
-    suspecter un blocage interne à la borne les deux fois."""
+    (_check_demarrages_refuses) : c'est le symptôme exact d'un blocage interne
+    à la borne."""
     db = SessionLocal()
     try:
         cutoff = datetime.utcnow() - timedelta(minutes=STUCK_PREPARING_AFTER_FAILED_START_MIN)
@@ -336,7 +333,7 @@ def _check_connecteur_bloque_apres_echec():
 
 
 def _check_charge_active_non_suivie():
-    """Motif du 26/09 : après un incident de file OCPP bloquée, la borne a
+    """Après un incident de file OCPP bloquée, une borne peut avoir
     démarré une charge en local (idTag par défaut) alors que le serveur avait
     répondu Blocked à l'Authorize/StartTransaction. Depuis, csms_local crée
     toujours une Transaction même quand elle est refusée (voir
@@ -377,7 +374,7 @@ def _check_charge_active_non_suivie():
 def _check_sessions_non_autorisees():
     """Sessions démarrées avec un idTag que le serveur a refusé (Blocked)
     mais que la borne a quand même lancées (voir Transaction.unauthorized,
-    csms_local.on_start_transaction). Contrairement à avant le 26/09, ces
+    csms_local.on_start_transaction). Depuis la version 0.19.34, ces
     sessions sont désormais toujours créées et suivies : ce badge sert à ce
     qu'elles restent visibles et ne se perdent pas dans l'historique comme
     des sessions normales, pour vérification (idTag à enregistrer comme
@@ -417,7 +414,7 @@ def _check_bornes_hors_ligne():
 
 def _check_file_borne_bloquee():
     """File de messages de transaction de la borne probablement bloquée
-    (incidents des 10/10 et 13/10, voir queue_watch.py) : plus de relevé de
+    (voir queue_watch.py) : plus de relevé de
     compteur pendant une charge, ou démarrage à distance accepté sans suite.
     C'est le symptôme visible par tous les utilisateurs sur l'accueil ; ce
     badge en donne le détail (cause, depuis quand, uptime de la borne)."""

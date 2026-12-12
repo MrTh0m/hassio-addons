@@ -86,8 +86,7 @@ STARTED_NOTIFIED: set[int] = set()
 # --- Fin de charge détectée sur le courant ---
 # La Schneider reste en « Charging » quand le véhicule a fini (aucun
 # SuspendedEV dans les logs) et la transaction ne se ferme qu'au
-# débranchement, parfois des heures plus tard (7/11 : fin réelle 17h15,
-# transaction close à 5h12). La fin de charge est donc déduite des relevés :
+# débranchement, parfois des heures plus tard. La fin de charge est donc déduite des relevés :
 # courant consommé sous COMPLETE_CURRENT_A pendant COMPLETE_AFTER_MIN alors
 # que la borne offre au moins MIN_OFFERED_A et qu'aucune pause programmée
 # n'est en cours, après avoir délivré au moins CHARGED_MIN_WH.
