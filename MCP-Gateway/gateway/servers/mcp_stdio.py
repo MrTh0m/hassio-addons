@@ -22,7 +22,9 @@ class ToolError(Exception):
 
 
 def log(prefix: str, message: str) -> None:
-    print(f"[{prefix}] {message}", file=sys.stderr, flush=True)
+    """A line on stderr. The add-on prefixes it with the server name, so the
+    prefix is only written when the server runs on its own (a terminal)."""
+    print(message if not sys.stderr.isatty() else f"[{prefix}] {message}", file=sys.stderr, flush=True)
 
 
 def compact(value: Any) -> Any:

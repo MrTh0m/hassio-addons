@@ -183,8 +183,8 @@
       "category": "home",
       "homepage": "https://github.com/MrTh0m/hassio-addons/blob/main/MCP-Gateway/DOCS.md#freebox",
       "description": {
-        "en": "Built into the add-on: read-only access to a Freebox (Freebox OS): connection, box state, history, network devices, Wi-Fi, DHCP, port forwarding, switch ports, call log. After Apply, accept the application on the screen of the Freebox.",
-        "fr": "Intégré à l'add-on : accès en lecture seule à une Freebox (Freebox OS) : connexion, état de la box, historique, appareils du réseau, Wi-Fi, DHCP, redirections de ports, ports du switch, journal d'appels. Après Appliquer, validez l'application sur l'écran de la Freebox."
+        "en": "Built into the add-on: a Freebox (Freebox OS): connection, box state, history, network devices, Wi-Fi, guest access, DHCP, port forwarding, parental control, switch ports, call log. Read only by default; writes (Wi-Fi, guest access, forwarding, DHCP, parental control, calls, reboot) can be allowed. After Apply, accept the application on the screen of the Freebox.",
+        "fr": "Intégré à l'add-on : une Freebox (Freebox OS) : connexion, état de la box, historique, appareils du réseau, Wi-Fi, accès invités, DHCP, redirections de ports, contrôle parental, ports du switch, journal d'appels. En lecture seule par défaut ; l'écriture (Wi-Fi, accès invités, redirections, DHCP, contrôle parental, appels, redémarrage) peut être autorisée. Après Appliquer, validez l'application sur l'écran de la Freebox."
       },
       "defaultName": "freebox",
       "fields": [
@@ -210,6 +210,19 @@
             "en": "Check the certificate (https only)",
             "fr": "Vérifier le certificat (https uniquement)"
           }
+        },
+        {
+          "id": "allow_write",
+          "type": "bool",
+          "default": false,
+          "label": {
+            "en": "Allow writes (Wi-Fi, guest access, forwarding, DHCP, parental control, calls, reboot)",
+            "fr": "Autoriser l'écriture (Wi-Fi, accès invités, redirections, DHCP, contrôle parental, appels, redémarrage)"
+          },
+          "help": {
+            "en": "Also give the application the matching rights in Freebox OS (Settings, Parental control, Calls).",
+            "fr": "Donnez aussi à l'application les droits correspondants dans Freebox OS (Réglages, Contrôle parental, Appels)."
+          }
         }
       ],
       "entry": {
@@ -220,7 +233,8 @@
         "env": {
           "FREEBOX_URL": "{{url}}",
           "FREEBOX_VERIFY_SSL": "{{verify_ssl}}",
-          "FREEBOX_TOKEN_FILE": "/data/freebox_token.json"
+          "FREEBOX_TOKEN_FILE": "/data/freebox_token.json",
+          "FREEBOX_ALLOW_WRITE": "{{allow_write}}"
         }
       }
     },

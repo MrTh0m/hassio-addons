@@ -46,7 +46,7 @@ def test_api_key_is_strict():
     policies = build({"a": {"command": "x"}})["mcp"]["policies"]
     assert policies["apiKey"] == {"mode": "strict", "keys": [
         {"key": KEY, "metadata": {"client": "default", "profile": "full"}}]}
-    assert policies["mcpAuthorization"]["rules"] == ["!has(mcp.tool)", 'mcp.tool.target == "a" && apiKey.profile == "full"']
+    assert policies["mcpAuthorization"]["rules"] == ["!has(mcp.tool)", 'mcp.tool.target == "a" && apiKey.client in ["default"]']
 
 
 def test_no_api_key_when_unauthenticated():
@@ -75,10 +75,10 @@ def test_tool_filters_generate_rules():
     assert rules[0] == "!has(mcp.tool)"
     assert rules[1] == (
         'mcp.tool.target == "nas" && mcp.tool.name.matches("^(list_.*|get_info)$")'
-        ' && !mcp.tool.name.matches("^(list_secret)$") && apiKey.profile == "full"'
+        ' && !mcp.tool.name.matches("^(list_secret)$") && apiKey.client in ["default"]'
     )
     # Servers without filters keep all their tools (for full clients).
-    assert rules[2] == 'mcp.tool.target == "ha" && apiKey.profile == "full"'
+    assert rules[2] == 'mcp.tool.target == "ha" && apiKey.client in ["default"]'
 
 
 @pytest.mark.parametrize(
@@ -193,15 +193,37 @@ def test_read_only_rules():
     rules = config["mcp"]["policies"]["mcpAuthorization"]["rules"]
     assert rules == [
         "!has(mcp.tool)",
-        'mcp.tool.target == "nas" && (mcp.tool.name.matches("^(get_x|list_y)$") || apiKey.profile == "full")',
-        'mcp.tool.target == "ha" && mcp.tool.name.matches("^(get_state)$")',
-        'mcp.tool.target == "new" && apiKey.profile == "full"',
+        'mcp.tool.target == "nas" && apiKey.client in ["default"]',
+        'mcp.tool.target == "ha" && (mcp.tool.name.matches("^(get_state)$") && apiKey.client in ["default"])',
+        'mcp.tool.target == "new" && apiKey.client in ["default"]',
     ]  # "blind": read-only without known reads, nothing allowed
     endpoint = config["mcp"]["endpoints"][0]
     assert endpoint["path"] == "/readonly/mcp" and endpoint["targets"] == config["mcp"]["targets"]
     assert endpoint["policies"]["mcpAuthorization"]["rules"] == [{"require": (
         '!has(mcp.tool) || (mcp.tool.target == "nas" && mcp.tool.name.matches("^(get_x|list_y)$"))'
         ' || (mcp.tool.target == "ha" && mcp.tool.name.matches("^(get_state)$"))')}]
+
+
+def test_access_per_client_and_server():
+    clients = [
+        {"name": "desk", "key": "a" * 20, "profile": "full", "servers": {"ha": "read"}},
+        {"name": "phone", "key": "b" * 20, "profile": "readonly", "servers": {"nas": "none", "ha": "full"}},
+        {"name": "kid", "key": "c" * 20, "profile": "none", "servers": {"ro": "read"}},
+    ]
+    rules = gc.build_config({}, {
+        "nas": {"command": "x", "tools": READ_WRITE},
+        "ha": {"command": "y", "tools": READ_WRITE},
+        "ro": {"command": "z", "readOnly": True, "tools": READ_WRITE},
+        "new": {"command": "w"},
+    }, clients)["mcp"]["policies"]["mcpAuthorization"]["rules"]
+    reads = 'mcp.tool.name.matches("^(get_x|list_y)$")'
+    assert rules == [
+        "!has(mcp.tool)",
+        'mcp.tool.target == "nas" && apiKey.client in ["desk"]',
+        f'mcp.tool.target == "ha" && (({reads} && apiKey.client in ["desk"]) || apiKey.client in ["phone"])',
+        f'mcp.tool.target == "ro" && ({reads} && apiKey.client in ["desk", "phone", "kid"])',
+        'mcp.tool.target == "new" && apiKey.client in ["desk"]',  # no known read: readers get nothing
+    ]
 
 
 def test_read_only_without_authentication():
@@ -215,7 +237,8 @@ def test_read_only_without_authentication():
 
 def test_tool_names_are_escaped():
     config = build({"a": {"command": "x", "tools": {"get.x+y": "read"}}})
-    assert r'^(get\\.x\\+y)$' in config["mcp"]["policies"]["mcpAuthorization"]["rules"][1]
+    require = config["mcp"]["endpoints"][0]["policies"]["mcpAuthorization"]["rules"][0]["require"]
+    assert r'^(get\\.x\\+y)$' in require
 
 
 @pytest.mark.parametrize("spec,message", [
