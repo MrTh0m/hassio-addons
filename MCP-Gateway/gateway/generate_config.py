@@ -116,6 +116,8 @@ def build_target(name: str, spec: Any) -> dict[str, Any]:
         )
     if not isinstance(spec, dict):
         raise ConfigError(f"server '{name}': definition must be an object")
+    if "template" in spec and not (isinstance(spec["template"], str) and spec["template"]):
+        raise ConfigError(f"server '{name}': 'template' must be the id of a catalog template")
 
     has_command = "command" in spec
     has_url = "url" in spec

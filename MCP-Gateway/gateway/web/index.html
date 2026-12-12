@@ -52,6 +52,7 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 .server { border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; margin-top: 10px; display: flex; gap: 12px; align-items: flex-start; }
 .server.off { opacity: .6; }
 .server .body { flex: 1; min-width: 0; }
+.chip.origin { font-weight: 600; }
 .server .sub { color: var(--muted); font-size: .85rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .switch { position: relative; width: 38px; height: 22px; flex: none; margin-top: 2px; }
 .switch input { opacity: 0; width: 0; height: 0; }
@@ -117,6 +118,7 @@ const I18N = {
     toolsLive: "%n tool(s) exposed", notLive: "not available, see the log", disabledS: "disabled",
     modernMissing: "%n tool(s), not for claude.ai", modernMissingHelp: "Listed for clients of the initialize handshake, but not for clients of the MCP 2026-07-28 revision such as claude.ai. See the log.",
     filterAllow: "only %n pattern(s)", filterDeny: "%n pattern(s) hidden",
+    origin: "Origin", custom: "Custom", originHelp: "Catalog template this server was added from",
     logs: "Log", refresh: "Refresh", rawEdit: "Edit the file directly", fileErr: "The servers file cannot be read:",
     catalog: "Catalog", manual: "Manual", paste: "Paste JSON",
     back: "Back", cancel: "Cancel", save: "Save", test: "Test", testing: "Testing… the first start of a local server can take a minute while it downloads.",
@@ -147,6 +149,7 @@ const I18N = {
     toolsLive: "%n outil(s) exposé(s)", notLive: "indisponible, voir le journal", disabledS: "désactivé",
     modernMissing: "%n outil(s), pas pour claude.ai", modernMissingHelp: "Visible pour les clients de l'ancien protocole (initialize), mais pas pour ceux de la révision MCP 2026-07-28 comme claude.ai. Voir le journal.",
     filterAllow: "seulement %n motif(s)", filterDeny: "%n motif(s) masqué(s)",
+    origin: "Origine", custom: "Personnalisé", originHelp: "Modèle du catalogue d'où vient ce serveur",
     logs: "Journal", refresh: "Actualiser", rawEdit: "Éditer le fichier directement", fileErr: "Le fichier des serveurs est illisible :",
     catalog: "Catalogue", manual: "Manuel", paste: "Coller du JSON",
     back: "Retour", cancel: "Annuler", save: "Enregistrer", test: "Tester", testing: "Test en cours… le premier lancement d'un serveur local peut prendre une minute, le temps de le télécharger.",
@@ -208,6 +211,7 @@ async function copy(text) {
 }
 
 async function refresh(withLive = true) {
+  if (!TEMPLATES.length) TEMPLATES = (await api("templates").catch(() => ({ templates: [] }))).templates;
   S = await api("state");
   render();
   if (withLive) loadLive();
@@ -228,10 +232,33 @@ function statusPill() {
   return `<span class="pill"${title}><span class="dot ${cls}"></span>${esc(T(g.state))}</span>`;
 }
 
+// Catalog template a server comes from: the "template" key written when it
+// was added from the catalog, or, for servers added before that key existed
+// or pasted by hand, guessed from the command or the URL.
+function originOf(s) {
+  if (!TEMPLATES.length) return null;
+  if (s.template) return TEMPLATES.find((t) => t.id === s.template) || null;
+  return TEMPLATES.find((t) => matchesTemplate(t, s)) || null;
+}
+function matchesTemplate(t, s) {
+  const e = t.entry;
+  if (("url" in s) !== ("url" in e)) return false;
+  if ("url" in s) {
+    if (t.detect?.url) return new RegExp(t.detect.url).test(s.url || "");
+    return !e.url.includes("{{") && (s.url || "").replace(/\/$/, "") === e.url.replace(/\/$/, "");
+  }
+  if (s.command !== e.command) return false;
+  const key = (e.args || []).find((a) => !a.startsWith("-") && !a.includes("{{"));
+  return !!key && (s.args || []).some((a) => a === key || a.startsWith(key + "@") || a.startsWith(key + "=="));
+}
+
 function serverSummary(name, s) {
   const remote = "url" in s;
   const what = remote ? s.url : [s.command, ...(s.args || [])].join(" ");
   const chips = [`<span class="chip">${remote ? T("remote") + " · " + (s.type === "sse" ? "SSE" : "HTTP") : T("local")}</span>`];
+  const origin = originOf(s);
+  chips.unshift(origin ? `<span class="chip origin" title="${esc(T("originHelp"))}">${esc(origin.name)}</span>`
+                       : `<span class="chip" title="${esc(T("originHelp"))}">${T("custom")}</span>`);
   if (s.allowedTools?.length) chips.push(`<span class="chip">${esc(T("filterAllow", { n: s.allowedTools.length }))}</span>`);
   if (s.deniedTools?.length) chips.push(`<span class="chip">${esc(T("filterDeny", { n: s.deniedTools.length }))}</span>`);
   let live = "";
@@ -450,7 +477,7 @@ function openTemplate(t) {
     }
     const fill = (v) => typeof v === "string" ? v.replace(/\{\{(\w+)\}\}/g, (_, k) => values[k] ?? "")
       : Array.isArray(v) ? v.map(fill) : (v && typeof v === "object") ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fill(x)])) : v;
-    openEditor(null, fill(structuredClone(t.entry)), dlg.querySelector("#tf__name").value.trim());
+    openEditor(null, { template: t.id, ...fill(structuredClone(t.entry)) }, dlg.querySelector("#tf__name").value.trim());
   };
 }
 
@@ -515,6 +542,7 @@ function openEditor(oldName, entry, suggested) {
 
   const body = `
     <label class="field"><span>${T("name")} *</span><input type="text" id="e_name" value="${esc(name)}"><small>${esc(T("nameHelp"))}</small></label>
+    <p class="muted small">${T("origin")} : ${esc(originOf(entry)?.name || T("custom"))}</p>
     <div class="field" style="margin-bottom:14px"><div class="seg" id="e_kind">
       <button data-k="local">${T("kLocal")}</button><button data-k="remote">${T("kRemote")}</button></div></div>
     <div id="e_local">
@@ -563,6 +591,7 @@ function openEditor(oldName, entry, suggested) {
   function collect() {
     const out = {};
     const prev = entry;
+    if (prev.template) out.template = prev.template;
     if (prev.disabled) out.disabled = true;
     if (kind === "local") {
       out.command = $("e_cmd").value.trim();
