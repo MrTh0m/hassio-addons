@@ -118,3 +118,91 @@ def test_restarted_after_exit(hub, monkeypatch):
             break
     _, answer = post(urls["fake"], {"jsonrpc": "2.0", "id": 5, "method": "tools/list"})
     assert answer["id"] == 5 and "result" in answer
+
+
+# --------------------------------------------------------------------------- protocol eras
+
+ENV = {
+    "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+    "io.modelcontextprotocol/clientInfo": {"name": "claude", "version": "1"},
+    "io.modelcontextprotocol/clientCapabilities": {},
+}
+MODERN_FAKE = {"command": sys.executable, "args": [str(HERE / "fake_mcp_server.py"), "--modern"]}
+
+
+def seen(bridge):
+    """Requests the fake server received, read straight from the process."""
+    return bridge._call("debug/seen", None, 5)["seen"]
+
+
+def test_legacy_server_serves_2026_clients(hub):
+    """A handshake-only server behind the hub answers 2026-07-28 requests."""
+    url = hub.sync({"fake": FAKE})["fake"]
+    hub.wait_ready(10)
+    bridge = hub.bridges["fake"]
+    assert bridge.era == "legacy" and hub.status()["fake"]["protocol"] == "2025-06-18"
+    # The probe did not leave the server in a bad state: it was started again.
+    assert any("using the initialize handshake" in line for line in LOGS)
+
+    _, discover = post(url, {"jsonrpc": "2.0", "id": 1, "method": "server/discover", "params": {"_meta": ENV}})
+    result = discover["result"]
+    assert result["resultType"] == "complete" and result["supportedVersions"] == ["2026-07-28"]
+    assert result["_meta"]["io.modelcontextprotocol/serverInfo"]["name"] == "fake"
+
+    _, tools = post(url, {"jsonrpc": "2.0", "id": 2, "method": "tools/list",
+                          "params": {"_meta": {**ENV, "progressToken": 9}}})
+    assert tools["id"] == 2 and tools["result"]["resultType"] == "complete"
+    assert [t["name"] for t in tools["result"]["tools"]] == ["echo", "list_items"]
+    # The envelope was removed, the other _meta keys kept.
+    last = seen(bridge)[-1]
+    assert last["method"] == "tools/list" and last["params"]["_meta"] == {"progressToken": 9}
+
+    _, listen = post(url, {"jsonrpc": "2.0", "id": 3, "method": "subscriptions/listen", "params": {"_meta": ENV}})
+    assert listen["error"]["code"] == -32601
+
+    # Handshake clients are unchanged: no resultType added for them.
+    _, old = post(url, {"jsonrpc": "2.0", "id": 4, "method": "tools/list", "params": {}})
+    assert "resultType" not in old["result"]
+
+
+def test_modern_server_serves_both_eras(hub):
+    """A server that speaks 2026-07-28 runs in that era and still serves handshake clients."""
+    url = hub.sync({"m": MODERN_FAKE})["m"]
+    hub.wait_ready(10)
+    bridge = hub.bridges["m"]
+    assert bridge.era == "modern"
+    status = hub.status()["m"]
+    assert status["protocol"] == "2026-07-28" and status["serverInfo"]["name"] == "fake-modern"
+
+    # 2026-07-28 requests pass through unchanged.
+    _, tools = post(url, {"jsonrpc": "2.0", "id": "a", "method": "tools/list", "params": {"_meta": ENV}})
+    assert tools["id"] == "a" and len(tools["result"]["tools"]) == 3
+    assert seen(bridge)[-1]["params"]["_meta"]["io.modelcontextprotocol/clientInfo"]["name"] == "claude"
+
+    # A handshake client: initialize is answered by the hub, its requests get an envelope.
+    _, init = post(url, {"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                         "params": {"protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {}}})
+    assert init["result"]["protocolVersion"] == "2025-03-26"
+    assert init["result"]["serverInfo"]["name"] == "fake-modern"
+    _, tools = post(url, {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {"_meta": {"progressToken": 1}}})
+    assert len(tools["result"]["tools"]) == 3
+    meta = seen(bridge)[-1]["params"]["_meta"]
+    assert meta["io.modelcontextprotocol/protocolVersion"] == "2026-07-28" and meta["progressToken"] == 1
+
+    # An unknown handshake version gets the newest one the hub knows.
+    _, init = post(url, {"jsonrpc": "2.0", "id": 3, "method": "initialize", "params": {"protocolVersion": "1999-01-01"}})
+    assert init["result"]["protocolVersion"] == "2025-11-25"
+
+
+def test_restart_keeps_the_era(hub, monkeypatch):
+    monkeypatch.setattr(stdio_hub, "BACKOFF", [0.1])
+    hub.sync({"fake": FAKE})
+    hub.wait_ready(10)
+    LOGS.clear()
+    hub.bridges["fake"].process.kill()
+    deadline = time.time() + 10
+    while time.time() < deadline and not any("ready" in line for line in LOGS):
+        time.sleep(0.1)
+    assert hub.bridges["fake"].era == "legacy"
+    # Known era: no second probe after a restart.
+    assert not any("using the initialize handshake" in line for line in LOGS)

@@ -115,6 +115,7 @@ const I18N = {
     servers: "MCP servers", add: "Add a server", noServers: "No server yet. Add one from the catalog, or paste a configuration copied from a README.",
     local: "Local", remote: "Network", edit: "Edit", del: "Delete", delConfirm: "Delete the server \"%s\"?",
     toolsLive: "%n tool(s) exposed", notLive: "not available, see the log", disabledS: "disabled",
+    modernMissing: "%n tool(s), not for claude.ai", modernMissingHelp: "Listed for clients of the initialize handshake, but not for clients of the MCP 2026-07-28 revision such as claude.ai. See the log.",
     filterAllow: "only %n pattern(s)", filterDeny: "%n pattern(s) hidden",
     logs: "Log", refresh: "Refresh", rawEdit: "Edit the file directly", fileErr: "The servers file cannot be read:",
     catalog: "Catalog", manual: "Manual", paste: "Paste JSON",
@@ -144,6 +145,7 @@ const I18N = {
     servers: "Serveurs MCP", add: "Ajouter un serveur", noServers: "Aucun serveur pour l'instant. Ajoutez-en un depuis le catalogue, ou collez une configuration copiée d'un README.",
     local: "Local", remote: "Réseau", edit: "Modifier", del: "Supprimer", delConfirm: "Supprimer le serveur « %s » ?",
     toolsLive: "%n outil(s) exposé(s)", notLive: "indisponible, voir le journal", disabledS: "désactivé",
+    modernMissing: "%n outil(s), pas pour claude.ai", modernMissingHelp: "Visible pour les clients de l'ancien protocole (initialize), mais pas pour ceux de la révision MCP 2026-07-28 comme claude.ai. Voir le journal.",
     filterAllow: "seulement %n motif(s)", filterDeny: "%n motif(s) masqué(s)",
     logs: "Journal", refresh: "Actualiser", rawEdit: "Éditer le fichier directement", fileErr: "Le fichier des serveurs est illisible :",
     catalog: "Catalogue", manual: "Manuel", paste: "Coller du JSON",
@@ -240,8 +242,14 @@ function serverSummary(name, s) {
   else if (LIVE === "loading") live = `<span class="muted small">${T("liveWait")}</span>`;
   else if (LIVE && LIVE.ok && S.options.prefixMode === "always" && !S.gateway.dirty) {
     const n = LIVE.servers[name] || 0;
-    live = n ? `<span class="pill"><span class="dot ok"></span>${esc(T("toolsLive", { n }))}</span>`
-             : `<span class="pill"><span class="dot err"></span>${esc(T("notLive"))}</span>`;
+    const old = (LIVE.legacyServers || {})[name] || 0;
+    if (n && (LIVE.mismatch || []).includes(name))
+      live = `<span class="pill"><span class="dot warn"></span>${esc(T("toolsLive", { n }))}</span>`;
+    else if (!n && old)
+      // Visible to handshake clients only: what happened with claude.ai before 0.3.0.
+      live = `<span class="pill" title="${esc(T("modernMissingHelp"))}"><span class="dot err"></span>${esc(T("modernMissing", { n: old }))}</span>`;
+    else live = n ? `<span class="pill"><span class="dot ok"></span>${esc(T("toolsLive", { n }))}</span>`
+                  : `<span class="pill"><span class="dot err"></span>${esc(T("notLive"))}</span>`;
   }
   return `<div class="server ${s.disabled ? "off" : ""}">
     <label class="switch"><input type="checkbox" data-toggle="${esc(name)}" ${s.disabled ? "" : "checked"}><span></span></label>

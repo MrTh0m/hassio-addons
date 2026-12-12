@@ -34,5 +34,33 @@ configuration:
   log_level:
     name: Log level
     description: Verbosity of the gateway log.
+  entities_mode:
+    name: Home Assistant entities
+    description: >-
+      auto: MQTT when a broker is set below or provided by the Mosquitto add-on, else the Home Assistant REST API. mqtt: MQTT discovery (device, renamable entities, availability). rest: REST API, without unique ids. off: nothing is published.
+  mqtt_host:
+    name: MQTT broker
+    description: >-
+      Broker address. Empty: the Mosquitto add-on one, when installed.
+  mqtt_port:
+    name: MQTT port
+    description: >-
+      1883 by default, often 8883 with TLS.
+  mqtt_username:
+    name: MQTT user
+  mqtt_password:
+    name: MQTT password
+  mqtt_tls:
+    name: TLS
+    description: >-
+      Encrypted connection to the broker.
+  mqtt_discovery_prefix:
+    name: Discovery prefix
+    description: >-
+      homeassistant by default, as in Home Assistant.
+  mqtt_topic_prefix:
+    name: Topic prefix
+    description: >-
+      mcp_gateway by default. Change it to run several gateways: it is also the device and entities identifier.
 network:
   8780/tcp: MCP endpoint (/mcp Streamable HTTP, /sse SSE)
