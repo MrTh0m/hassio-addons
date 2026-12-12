@@ -70,6 +70,29 @@ label.check input { margin-top: 3px; }
 .evt .meta { color: var(--muted); font-size: .78rem; overflow-wrap: anywhere; }
 .acts { max-height: 520px; overflow: auto; margin-top: 8px; }
 .chip.err { background: color-mix(in srgb, var(--err) 22%, var(--card)); color: var(--text); }
+/* Tabs: on top on a tablet or a narrow window, on the left on a wide screen,
+   at the bottom on a phone. */
+.layout { display: block; }
+nav.tabs { display: flex; gap: 4px; margin-bottom: 16px; border-bottom: 1px solid var(--line); overflow-x: auto; }
+nav.tabs button { display: inline-flex; align-items: center; gap: 8px; border: none; background: none; border-radius: 8px 8px 0 0;
+  padding: 9px 12px; color: var(--muted); font-weight: 600; white-space: nowrap; border-bottom: 2px solid transparent; position: relative; }
+nav.tabs button.active { color: var(--accent); border-bottom-color: var(--accent); }
+nav.tabs svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+nav.tabs .badge { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--warn); color: #fff; font-size: .7rem;
+  display: inline-flex; align-items: center; justify-content: center; }
+nav.tabs .badge.err { background: var(--err); }
+.server.compact { padding: 10px 12px; align-items: center; cursor: pointer; }
+.server.compact .body h3 { margin: 0; }
+.chev { color: var(--muted); transition: transform .15s; flex: none; }
+.server.open .chev { transform: rotate(90deg); }
+@media (min-width: 1100px) {
+  main { max-width: 1240px; }
+  .layout { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 20px; align-items: start; }
+  nav.tabs { flex-direction: column; border-bottom: none; position: sticky; top: 16px; margin: 0; overflow: visible; }
+  nav.tabs button { border-radius: 8px; border-bottom: none; padding: 10px 12px; }
+  nav.tabs button.active { background: color-mix(in srgb, var(--accent) 12%, var(--card)); }
+  nav.tabs .badge { margin-left: auto; }
+}
 @media (max-width: 640px) {
   main { padding: 12px 10px 40px; }
   .card { padding: 12px; }
@@ -78,6 +101,9 @@ label.check input { margin-top: 3px; }
   .server { flex-wrap: wrap; gap: 8px 10px; }
   .server .body { flex: 1 1 calc(100% - 64px); }
   .server.client .body { flex-basis: 100%; }
+  .server.compact { flex-wrap: nowrap; }
+  .server.compact .body { flex: 1 1 auto; }
+  .top #apply:not(.primary) { display: none; }
   .server > .row:last-child { width: 100%; justify-content: flex-end; }
   .server .spread { align-items: flex-start; }
   .pill { white-space: normal; }
@@ -85,6 +111,14 @@ label.check input { margin-top: 3px; }
   .access { flex-direction: row; align-items: center; gap: 6px; width: 100%; justify-content: flex-end; }
   dialog { width: 100vw; max-width: 100vw; max-height: 100dvh; border-radius: 0; margin: 0; }
   .evt { gap: 2px 8px; }
+  main { padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
+  nav.tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; margin: 0; background: var(--card);
+    border-bottom: none; border-top: 1px solid var(--line); justify-content: space-around; gap: 0;
+    padding: 4px 2px calc(4px + env(safe-area-inset-bottom)); box-shadow: 0 -2px 10px rgba(0,0,0,.06); }
+  nav.tabs button { flex: 1; flex-direction: column; gap: 2px; padding: 6px 2px; font-size: .68rem; border-radius: 8px; border-bottom: none; }
+  nav.tabs button.active { background: color-mix(in srgb, var(--accent) 10%, var(--card)); }
+  nav.tabs .badge { position: absolute; top: 2px; left: calc(50% + 6px); min-width: 16px; height: 16px; font-size: .62rem; }
+  .toast { bottom: calc(90px + env(safe-area-inset-bottom)); }
 }
 .server .sub { color: var(--muted); font-size: .85rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .switch { position: relative; width: 38px; height: 22px; flex: none; margin-top: 2px; }
@@ -183,6 +217,8 @@ const I18N = {
     activity: "Activity", activityHelp: "who called what", allClients: "All clients", allEvents: "All calls", onlyDenied: "Refused only",
     onlyErrors: "Errors only", noActivity: "No activity recorded yet.", stOk: "OK", stDenied: "Refused", stError: "Error",
     connected: "connection", roPath: "read-only endpoint",
+    tab_servers: "Servers", tab_clients: "Clients", tab_activity: "Activity", tab_connection: "Connection", tab_logs: "Log",
+    collapseAll: "Compact view", expandAll: "Detailed view",
   },
   fr: {
     running: "En marche", stopped: "Arrêtée", idle: "Aucun serveur actif", error: "Erreur",
@@ -229,6 +265,8 @@ const I18N = {
     activity: "Activité", activityHelp: "qui appelle quoi", allClients: "Tous les clients", allEvents: "Tous les appels", onlyDenied: "Refus seulement",
     onlyErrors: "Erreurs seulement", noActivity: "Aucune activité enregistrée pour l'instant.", stOk: "OK", stDenied: "Refusé", stError: "Erreur",
     connected: "connexion", roPath: "adresse lecture seule",
+    tab_servers: "Serveurs", tab_clients: "Clients", tab_activity: "Activité", tab_connection: "Connexion", tab_logs: "Journal",
+    collapseAll: "Vue compacte", expandAll: "Vue détaillée",
   }
 };
 const LANG = (navigator.language || "en").toLowerCase().startsWith("fr") ? "fr" : "en";
@@ -245,8 +283,20 @@ const SECRET_RE = /(pass|secret|token|key|auth)/i;
 
 let S = null;          // state from the API
 const SHOWN = new Set(); // clients whose key is shown
-const ACT = { open: false, client: "", status: "", events: [] }; // activity journal
-let LOGS_OPEN = false;
+const ACT = { client: "", status: "", events: [] }; // activity journal
+const store = { get(k) { try { return localStorage.getItem("mcpgw." + k); } catch { return null; } },
+                set(k, v) { try { localStorage.setItem("mcpgw." + k, v); } catch { /* private mode */ } } };
+const TABS = ["servers", "clients", "activity", "connection", "logs"];
+let TAB = TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : (store.get("tab") || "servers");
+let COMPACT = store.get("compact") === null ? window.matchMedia("(max-width: 640px)").matches : store.get("compact") === "1";
+const OPENED = new Set(); // servers unfolded in the compact view
+const ICONS = {
+  servers: '<rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 7h.01M7 17h.01"/>',
+  clients: '<circle cx="8" cy="12" r="4"/><path d="M12 12h9M18 12v3M21 12v2"/>',
+  activity: '<path d="M3 12h4l3-7 4 14 3-7h4"/>',
+  connection: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+  logs: '<path d="M4 5h16M4 10h16M4 15h10M4 20h7"/>',
+};
 let LIVE = null;       // tools exposed by the running gateway
 let TEMPLATES = [];
 
@@ -427,10 +477,15 @@ function serverSummary(name, s) {
                       LIVE.readonlyOk ? " · " + esc(T("liveRo", { n: (LIVE.readonlyServers || {})[name] || 0 })) : ""}</span>`
                   : `<span class="pill"><span class="dot err"></span>${esc(T("notLive"))}</span>`;
   }
-  return `<div class="server ${s.disabled ? "off" : ""}">
+  const folded = COMPACT && !OPENED.has(name);
+  const chev = COMPACT ? `<svg class="chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg>` : "";
+  if (folded) return `<div class="server compact ${s.disabled ? "off" : ""}" data-fold="${esc(name)}">
+    <label class="switch"><input type="checkbox" data-toggle="${esc(name)}" ${s.disabled ? "" : "checked"}><span></span></label>
+    <div class="body"><div class="spread"><h3 class="mono">${esc(name)}</h3>${live}</div></div>${chev}</div>`;
+  return `<div class="server ${s.disabled ? "off" : ""} ${COMPACT ? "open" : ""}" ${COMPACT ? `data-fold="${esc(name)}"` : ""}>
     <label class="switch"><input type="checkbox" data-toggle="${esc(name)}" ${s.disabled ? "" : "checked"}><span></span></label>
     <div class="body">
-      <div class="spread"><h3 class="mono">${esc(name)}</h3>${live}</div>
+      <div class="spread"><h3 class="mono">${esc(name)}${COMPACT ? " " + chev : ""}</h3>${live}</div>
       <div class="sub mono" title="${esc(what)}">${esc(what)}</div>
       <div class="row" style="margin-top:6px">${chips.join("")}</div>
     </div>
@@ -441,13 +496,69 @@ function serverSummary(name, s) {
   </div>`;
 }
 
+function tabs() {
+  const names = Object.keys(S.servers);
+  const unclassified = names.filter((n) => !S.servers[n].disabled && !accessCounts(S.servers[n])).length;
+  const denied = Object.values(S.activity || {}).reduce((sum, a) => sum + (a.denied || 0), 0);
+  const badge = { servers: unclassified ? `<span class="badge">${unclassified}</span>` : "",
+                  activity: denied ? `<span class="badge err">${denied}</span>` : "" };
+  const shown = TABS.filter((t) => !(S.auth.disabled && (t === "clients" || t === "activity")));
+  if (!shown.includes(TAB)) TAB = "servers";
+  return `<nav class="tabs">${shown.map((t) => `<button data-tab="${t}" class="${t === TAB ? "active" : ""}">
+    <svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[t]}</svg><span>${T("tab_" + t)}</span>${badge[t] || ""}</button>`).join("")}</nav>`;
+}
+
+function pane() {
+  const base = `${location.protocol === "https:" ? "http:" : location.protocol}//${location.hostname}:${S.port}`;
+  const names = Object.keys(S.servers);
+  if (TAB === "connection") {
+    const auth = S.auth.disabled ? `<div class="banner err small">${esc(T("keyDisabled"))}</div>`
+      : S.auth.error ? `<div class="banner err small">${esc(S.auth.error)}</div>` : "";
+    return `<section class="card">
+      <h2>${T("connection")}</h2>
+      <div class="muted small">${T("endpointFull")}</div>
+      <div class="copybox"><code>${esc(base + S.paths.full)}</code><button class="link" data-copy="${esc(base + S.paths.full)}">${T("copy")}</button></div>
+      <div class="muted small" style="margin-top:8px">${T("endpointRo")}</div>
+      <div class="copybox"><code>${esc(base + S.paths.readonly)}</code><button class="link" data-copy="${esc(base + S.paths.readonly)}">${T("copy")}</button></div>
+      <div class="muted small" style="margin-top:4px">${T("sse")} : <code>${esc(base + S.paths.sse)}</code></div>
+      <div style="margin-top:12px">${auth}</div>
+      <p class="muted small" style="margin-bottom:0">${esc(T("connHelp"))}</p>
+    </section>`;
+  }
+  if (TAB === "clients") return `<section class="card">
+      <div class="spread"><h2 style="margin:0">${T("clients")}</h2><button id="addclient">+ ${T("addClient")}</button></div>
+      ${S.clients.map(clientRow).join("")}
+      <p class="muted small" style="margin-bottom:0">${esc(T("clientHelp"))}</p>
+    </section>`;
+  if (TAB === "activity") return `<section class="card">
+      <h2 style="margin-bottom:4px">${T("activity")}</h2><div class="muted small">${esc(T("activityHelp"))}</div>
+      <div class="row" style="margin-top:10px">
+        <select id="act_client" style="width:auto"><option value="">${T("allClients")}</option>${
+          S.clients.map((c) => `<option value="${esc(c.name)}" ${ACT.client === c.name ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select>
+        <select id="act_status" style="width:auto">${[["", "allEvents"], ["denied", "onlyDenied"], ["error", "onlyErrors"]].map(([v, k]) =>
+          `<option value="${v}" ${ACT.status === v ? "selected" : ""}>${T(k)}</option>`).join("")}</select>
+        <button id="act_refresh">${T("refresh")}</button>
+      </div>
+      <div class="acts" id="act_list">${activityRows()}</div>
+    </section>`;
+  if (TAB === "logs") return `<section class="card">
+      <div class="spread"><h2 style="margin:0">${T("logs")}</h2><button id="loadlogs">${T("refresh")}</button></div>
+      <pre class="logs" id="logs" style="margin-top:10px"></pre>
+    </section>`;
+  return `<section class="card">
+      <div class="spread"><h2 style="margin:0">${T("servers")}</h2>
+        <div class="row"><button id="compact">${COMPACT ? T("expandAll") : T("collapseAll")}</button>
+        <button class="primary" id="add">+ ${T("add")}</button></div></div>
+      ${unclassifiedBanner(names)}
+      ${names.length ? names.map((n) => serverSummary(n, S.servers[n])).join("") : `<div class="empty">${T("noServers")}</div>`}
+      <div class="row" style="margin-top:12px"><span class="muted small mono">${esc(S.serversFile)}</span><button class="link small" id="raw">${T("rawEdit")}</button></div>
+    </section>`;
+}
+
 function render() {
   if (!S) return;
   const g = S.gateway;
-  const base = `${location.protocol === "https:" ? "http:" : location.protocol}//${location.hostname}:${S.port}`;
-  const auth = S.auth.disabled ? `<div class="banner err small">${esc(T("keyDisabled"))}</div>`
-    : S.auth.error ? `<div class="banner err small">${esc(S.auth.error)}</div>` : "";
-  const names = Object.keys(S.servers);
+  const y = window.scrollY;
   document.getElementById("app").innerHTML = `
     <div class="top">
       <h1>MCP Gateway</h1>${statusPill()}<span class="grow"></span>
@@ -457,46 +568,18 @@ function render() {
     ${g.dirty ? `<div class="banner warn"><span>${T("pending")}</span><button class="primary" id="apply2">${T("apply")}</button></div>` : ""}
     ${g.state === "error" && g.message ? `<div class="banner err"><span>${esc(g.message)}</span></div>` : ""}
     ${S.fileError ? `<div class="banner err"><span>${T("fileErr")} ${esc(S.fileError)}</span><button id="raw2">${T("rawEdit")}</button></div>` : ""}
-    <section class="card">
-      <h2>${T("connection")}</h2>
-      <div class="muted small">${T("endpointFull")}</div>
-      <div class="copybox"><code>${esc(base + S.paths.full)}</code><button class="link" data-copy="${esc(base + S.paths.full)}">${T("copy")}</button></div>
-      <div class="muted small" style="margin-top:8px">${T("endpointRo")}</div>
-      <div class="copybox"><code>${esc(base + S.paths.readonly)}</code><button class="link" data-copy="${esc(base + S.paths.readonly)}">${T("copy")}</button></div>
-      <div class="muted small" style="margin-top:4px">${T("sse")} : <code>${esc(base + S.paths.sse)}</code></div>
-      <div style="margin-top:12px">${auth}</div>
-      <p class="muted small" style="margin-bottom:0">${esc(T("connHelp"))}</p>
-    </section>
-    ${S.auth.disabled ? "" : `<section class="card">
-      <div class="spread"><h2 style="margin:0">${T("clients")}</h2><button id="addclient">+ ${T("addClient")}</button></div>
-      ${S.clients.map(clientRow).join("")}
-      <p class="muted small" style="margin-bottom:0">${esc(T("clientHelp"))}</p>
-    </section>`}
-    <section class="card">
-      <div class="spread"><h2 style="margin:0">${T("servers")}</h2><button class="primary" id="add">+ ${T("add")}</button></div>
-      ${unclassifiedBanner(names)}
-      ${names.length ? names.map((n) => serverSummary(n, S.servers[n])).join("") : `<div class="empty">${T("noServers")}</div>`}
-      <div class="row" style="margin-top:12px"><span class="muted small mono">${esc(S.serversFile)}</span><button class="link small" id="raw">${T("rawEdit")}</button></div>
-    </section>
-    ${S.auth.disabled ? "" : `<section class="card">
-      <details id="actbox" ${ACT.open ? "open" : ""}><summary><strong>${T("activity")}</strong> <span class="muted small">${esc(T("activityHelp"))}</span></summary>
-        <div class="row" style="margin-top:10px">
-          <select id="act_client" style="width:auto"><option value="">${T("allClients")}</option>${
-            S.clients.map((c) => `<option value="${esc(c.name)}" ${ACT.client === c.name ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select>
-          <select id="act_status" style="width:auto">${[["", "allEvents"], ["denied", "onlyDenied"], ["error", "onlyErrors"]].map(([v, k]) =>
-            `<option value="${v}" ${ACT.status === v ? "selected" : ""}>${T(k)}</option>`).join("")}</select>
-          <button id="act_refresh">${T("refresh")}</button>
-        </div>
-        <div class="acts" id="act_list">${activityRows()}</div>
-      </details>
-    </section>`}
-    <section class="card">
-      <details id="logbox" ${LOGS_OPEN ? "open" : ""}><summary><strong>${T("logs")}</strong></summary>
-        <div class="row" style="margin-top:8px"><button id="loadlogs">${T("refresh")}</button></div>
-        <pre class="logs" id="logs"></pre>
-      </details>
-    </section>`;
+    <div class="layout">${tabs()}<div class="pane">${pane()}</div></div>`;
+  window.scrollTo(0, y);
   bindMain();
+}
+
+function showTab(tab) {
+  TAB = tab; store.set("tab", tab);
+  history.replaceState(null, "", "#" + tab);
+  window.scrollTo(0, 0);
+  render();
+  if (tab === "activity") loadActivity();
+  if (tab === "logs") loadLogs();
 }
 
 function bindMain() {
@@ -519,17 +602,17 @@ function bindMain() {
     if (!confirm(T("delClient", { s: d.cdel }))) return S;
     return api("clients/" + encodeURIComponent(d.cdel), { method: "DELETE" }); }));
   on("loadlogs", loadLogs);
-  const lb = document.getElementById("logbox");
-  if (lb) { lb.ontoggle = () => { LOGS_OPEN = lb.open; if (lb.open) loadLogs(); }; if (lb.open) loadLogs(); }
-  const ab = document.getElementById("actbox");
-  if (ab) ab.ontoggle = () => { ACT.open = ab.open; if (ab.open) loadActivity(); };
+  document.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => showTab(b.dataset.tab));
+  on("compact", () => { COMPACT = !COMPACT; OPENED.clear(); store.set("compact", COMPACT ? "1" : "0"); render(); });
+  document.querySelectorAll("[data-fold]").forEach((row) => row.onclick = (e) => {
+    if (e.target.closest("button, input, label.switch, a")) return;
+    const n = row.dataset.fold; OPENED.has(n) ? OPENED.delete(n) : OPENED.add(n); render(); });
   on("act_refresh", loadActivity);
   const ac = document.getElementById("act_client"), as = document.getElementById("act_status");
   if (ac) ac.onchange = () => { ACT.client = ac.value; loadActivity(); };
   if (as) as.onchange = () => { ACT.status = as.value; loadActivity(); };
   document.querySelectorAll("[data-cact]").forEach((b) => b.onclick = () => {
-    ACT.open = true; ACT.client = b.dataset.cact; ACT.status = ""; render(); loadActivity();
-    document.getElementById("actbox")?.scrollIntoView({ behavior: "smooth" }); });
+    ACT.client = b.dataset.cact; ACT.status = ""; showTab("activity"); });
   document.querySelectorAll("[data-copy]").forEach((b) => b.onclick = () => copy(b.dataset.copy));
   document.querySelectorAll("[data-edit]").forEach((b) => b.onclick = () => openEditor(b.dataset.edit, structuredClone(S.servers[b.dataset.edit])));
   document.querySelectorAll("[data-del]").forEach((b) => b.onclick = async () => {
@@ -900,8 +983,14 @@ function openEditor(oldName, entry, suggested) {
   };
 }
 
-refresh().catch((e) => { document.getElementById("app").innerHTML = `<div class="banner err">${esc(e.message)}</div>`; });
-setInterval(() => { if (!dlg.open) refresh(false).catch(() => {}); }, 20000);
+refresh().then(() => { if (TAB === "activity") loadActivity(); if (TAB === "logs") loadLogs(); })
+  .catch((e) => { document.getElementById("app").innerHTML = `<div class="banner err">${esc(e.message)}</div>`; });
+// The open tab keeps its data fresh: the journal and the log are reloaded too.
+setInterval(() => {
+  if (dlg.open) return;
+  refresh(false).then(() => { if (TAB === "activity") loadActivity(); if (TAB === "logs") loadLogs(); }).catch(() => {});
+}, 20000);
+window.addEventListener("hashchange", () => { const t = location.hash.slice(1); if (TABS.includes(t) && t !== TAB) showTab(t); });
 </script>
 </body>
 </html>
