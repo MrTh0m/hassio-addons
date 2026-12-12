@@ -2,8 +2,8 @@ import starlette.websockets as _starlette_ws
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
 # Selon la version de Starlette, un envoi sur un socket déjà fermé lève
-# RuntimeError ou une classe dédiée (WebSocketDisconnected, observée en prod
-# le 13/10) : on les traite toutes pareil, sans dépendre d'un nom précis.
+# RuntimeError ou une classe dédiée (WebSocketDisconnected, observée en
+# production) : on les traite toutes pareil, sans dépendre d'un nom précis.
 _CLOSED_SOCKET_ERRORS = tuple(
     c for c in (WebSocketDisconnect, RuntimeError, getattr(_starlette_ws, "WebSocketDisconnected", None)) if c
 )
@@ -25,8 +25,7 @@ class StarletteWebSocketAdapter:
     async def send(self, message: str):
         # Une réponse peut partir sur un socket déjà fermé (rafale de
         # reconnexions : la nouvelle connexion de la borne ferme l'ancienne
-        # pendant que celle-ci répond encore, observé le 13/10 entre 00h14 et
-        # 00h21). Starlette lève alors WebSocketDisconnect ou RuntimeError
+        # pendant que celle-ci répond encore). Starlette lève alors WebSocketDisconnect ou RuntimeError
         # ("Cannot call send once a close message has been sent"), ce qui
         # remontait jusqu'à ocpp_endpoint comme une erreur ERROR avec trace
         # complète, et gonflait à tort l'indicateur « Erreurs serveur ». On la

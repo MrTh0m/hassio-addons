@@ -38,7 +38,7 @@ TICK_SECONDS = 60
 # d'autorisation. Un connecteur qui y reste bloqué plus longtemps ne s'en
 # sort parfois jamais tout seul (observé en prod : une borne y est restée
 # plusieurs heures après un démarrage local refusé pendant une coupure
-# réseau, cf. l'incident du 18/09).
+# réseau).
 STUCK_FINISHING_THRESHOLD_S = 180
 
 

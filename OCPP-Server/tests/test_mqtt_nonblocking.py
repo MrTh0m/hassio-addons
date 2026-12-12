@@ -2,7 +2,7 @@
 Vérifie que les publications MQTT ne font JAMAIS attendre le chemin de
 réponse OCPP.
 
-Contexte (incident du 10/10) : le broker MQTT devenait injoignable sans lever
+Contexte : le broker MQTT devenait injoignable sans lever
 d'erreur immédiate. Chaque publish() attendait alors sa confirmation (10 s par
 défaut dans aiomqtt) et un seul MeterValues déclenchait une dizaine de
 publications à la suite : la réponse à la borne partait ~40 s trop tard,

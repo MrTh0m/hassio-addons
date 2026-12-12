@@ -2135,8 +2135,8 @@ def power_occupancy(db: Session = Depends(get_db), user=Depends(get_current_user
         # Le dernier relevé ne vaut que tant que la charge est réellement en
         # cours : en SuspendedEV/SuspendedEVSE/Finishing la borne n'envoie plus
         # de MeterValues, donc le dernier relevé (ex. 5,9 kW) resterait compté
-        # indéfiniment alors que plus rien n'est délivré (observé le 04/10 :
-        # 98,2 % affiché pendant 9 h sur une charge suspendue). On exige donc
+        # indéfiniment alors que plus rien n'est délivré (par exemple
+        # 98 % affichés pendant des heures sur une charge suspendue). On exige donc
         # un connecteur sur "Charging" et un relevé récent.
         if power_w:
             conn_row = db.query(ConnectorStatus).filter(

@@ -1,10 +1,10 @@
 """
-Tests des horodatages OCPP rejoués (incident du 03/10).
+Tests des horodatages OCPP rejoués.
 
 Contexte : après un redémarrage, la borne a rejoué sa file de messages, dont
 un StopTransaction vieux de 5 jours. Le serveur enregistrait l'heure de
 réception au lieu du `timestamp` du message, ce qui faussait dates et durées
-(transaction 23 : arrêtée le 27/09, affichée terminée le 03/10).
+(une transaction apparaissait terminée des jours après son arrêt réel).
 
 Vérifie aussi le handler SecurityEventNotification (action hors profil 1.6
 standard, auparavant rejetée en NotImplemented à chaque démarrage).

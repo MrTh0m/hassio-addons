@@ -96,7 +96,7 @@ def test_fixed_mode_without_fixed_value_returns_none():
 
 
 def test_fixed_mode_with_night_reduction_applies_it():
-    # Réduction nocturne indépendante du mode (voir échange avec Thomas) :
+    # Réduction nocturne indépendante du mode :
     # s'applique aussi en mode fixe, sur la valeur fixe elle-même.
     now = datetime(2026, 1, 1, 23, 0)  # dans la fenêtre 22h-06h
     assert compute_light_target(
