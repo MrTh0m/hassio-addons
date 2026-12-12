@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.1
+
+- The servers list shows where each server comes from: the catalog template
+  it was added from, or "Custom". Servers added from the catalog now keep the
+  template id in `mcp_servers.json` (`"template"` key, ignored by the
+  gateway). For servers added before, the template is recognised from the
+  command or the URL.
+
 ## 0.4.0
 
 - New catalog server **TP-Link Omada**, built into the add-on: read-only

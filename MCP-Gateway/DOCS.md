@@ -44,7 +44,10 @@ and it is not published on any port.
   Each server shows how many tools the running gateway exposes for it.
 - **Connection**: endpoint URL, API key (show, copy, create a new one) and the
   exact header to send.
-- **Servers**: enable or disable with the switch, edit, delete. Changes are
+- **Servers**: enable or disable with the switch, edit, delete. A label
+  shows where each server comes from: the catalog template it was added from
+  (for example "Home Assistant (ha-mcp)" or "Home Assistant (built-in MCP
+  server)"), or "Custom" for a server added by hand. Changes are
   saved at once but only become active when you click **Apply**, which
   restarts the gateway in a few seconds. A banner reminds you of pending
   changes.
