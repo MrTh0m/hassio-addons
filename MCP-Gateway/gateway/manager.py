@@ -582,9 +582,8 @@ def main() -> int:
             "upstream": gateway.upstream.snapshot(),
         }
 
-    publisher = ha_entities.Publisher(collect, log)
-    if options.get("ha_entities", True) is not False:
-        publisher.start()
+    publisher = ha_entities.Publisher(collect, log, ha_entities.make_sink(options, log, VERSION))
+    publisher.start()
 
     server = ThreadingHTTPServer(("0.0.0.0", UI_PORT), make_handler(servers_file, gateway))
     server.daemon_threads = True

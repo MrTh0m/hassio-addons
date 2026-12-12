@@ -144,7 +144,8 @@ def test_publisher_posts_and_removes_entities():
     data = {"info": info()}
     logs = []
     try:
-        pub = ha_entities.Publisher(lambda: data["info"], logs.append, token="tok", api_url=ha.url)
+        sink = ha_entities.RestSink("tok", ha.url)
+        pub = ha_entities.Publisher(lambda: data["info"], logs.append, sink)
         assert pub.publish_once()
         posted = {path: body for method, path, auth, body in ha.calls if method == "POST"}
         assert "/api/states/sensor.mcp_gateway_server_time" in posted
@@ -164,19 +165,274 @@ def test_publisher_survives_home_assistant_errors():
     ha = FakeHA(fail=True)
     logs = []
     try:
-        pub = ha_entities.Publisher(info, logs.append, token="tok", api_url=ha.url)
+        pub = ha_entities.Publisher(info, logs.append, ha_entities.RestSink("tok", ha.url))
         assert not pub.publish_once()
         assert not pub.publish_once()
-        assert sum("cannot update" in line for line in logs) == 1  # logged once, not every minute
+        assert sum("cannot publish" in line for line in logs) == 1  # logged once, not every minute
         ha.fail = False
         assert pub.publish_once()
-        assert any("updated again" in line for line in logs)
+        assert any("published again" in line for line in logs)
     finally:
         ha.close()
 
 
-def test_no_token_no_thread():
+def test_no_destination_no_thread():
     logs = []
-    pub = ha_entities.Publisher(info, logs.append, token="")
+    pub = ha_entities.Publisher(info, logs.append, None)
     pub.start()
     assert not pub.enabled and "not published" in logs[0]
+
+
+# --------------------------------------------------------------------------- MQTT
+
+
+import socket  # noqa: E402
+import struct  # noqa: E402
+
+import mqtt_client  # noqa: E402
+
+
+class FakeBroker:
+    """Accepts MQTT 3.1.1 connections and records CONNECT and PUBLISH packets."""
+
+    def __init__(self, refuse=0):
+        self.refuse = refuse
+        self.connects = []
+        self.messages = []  # (topic, payload, retain)
+        self.retained = {}
+        self.sock = socket.socket()
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen()
+        self.port = self.sock.getsockname()[1]
+        self.clients = []
+        self.acceptor = threading.Thread(target=self._accept, daemon=True)
+        self.acceptor.start()
+
+    def _accept(self):
+        while True:
+            try:
+                conn, _ = self.sock.accept()
+            except OSError:
+                return
+            self.clients.append(conn)
+            threading.Thread(target=self._serve, args=(conn,), daemon=True).start()
+
+    @staticmethod
+    def _read(conn, n):
+        data = b""
+        while len(data) < n:
+            chunk = conn.recv(n - len(data))
+            if not chunk:
+                raise EOFError
+            data += chunk
+        return data
+
+    def _serve(self, conn):
+        try:
+            while True:
+                header = self._read(conn, 1)[0]
+                length, mult = 0, 1
+                while True:
+                    byte = self._read(conn, 1)[0]
+                    length += (byte & 0x7F) * mult
+                    mult *= 128
+                    if not byte & 0x80:
+                        break
+                body = self._read(conn, length)
+                kind = header >> 4
+                if kind == 1:
+                    self.connects.append(self._parse_connect(body))
+                    conn.sendall(bytes([0x20, 2, 0, self.refuse]))
+                elif kind == 3:
+                    size = struct.unpack("!H", body[:2])[0]
+                    topic, payload = body[2:2 + size].decode(), body[2 + size:].decode()
+                    self.messages.append((topic, payload, bool(header & 1)))
+                    if header & 1:
+                        self.retained[topic] = payload
+                elif kind == 12:
+                    conn.sendall(b"\xd0\x00")
+                elif kind == 14:
+                    return
+        except (EOFError, OSError):
+            return
+
+    @staticmethod
+    def _parse_connect(body):
+        pos = 2 + 4 + 1
+        flags = body[pos]
+        pos += 3
+
+        def take():
+            nonlocal pos
+            size = struct.unpack("!H", body[pos:pos + 2])[0]
+            value = body[pos + 2:pos + 2 + size].decode()
+            pos += 2 + size
+            return value
+
+        out = {"client_id": take(), "flags": flags}
+        if flags & 0x04:
+            out["will_topic"], out["will_payload"] = take(), take()
+        if flags & 0x80:
+            out["username"] = take()
+        if flags & 0x40:
+            out["password"] = take()
+        return out
+
+    def settle(self, count=None, timeout=5):
+        """QoS 0 publications are asynchronous: wait until no new message arrives."""
+        deadline = time.time() + timeout
+        last = -1
+        while time.time() < deadline:
+            now = len(self.messages)
+            if now == last and (count is None or now >= count):
+                return
+            last = now
+            time.sleep(0.1)
+
+    def drop_clients(self):
+        for conn in self.clients:
+            try:
+                conn.shutdown(socket.SHUT_RDWR)
+                conn.close()
+            except OSError:
+                pass
+        self.clients.clear()
+
+    def close(self):
+        # Wake the accept() thread before closing: a thread still blocked on
+        # a closed descriptor would accept on whatever socket reuses its
+        # number next (a later test's HTTP server).
+        self.drop_clients()
+        try:
+            self.sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+        self.acceptor.join(timeout=2)
+        self.sock.close()
+
+
+def test_mqtt_discovery_device_and_states():
+    broker = FakeBroker()
+    data = {"info": info()}
+    try:
+        client = mqtt_client.MqttClient("127.0.0.1", broker.port, "gw", "pw", client_id="test")
+        sink = ha_entities.MqttSink(client, version="0.3.1")
+        pub = ha_entities.Publisher(lambda: data["info"], [].append, sink)
+        assert pub.publish_once()
+        broker.settle()
+        connect = broker.connects[0]
+        assert connect["username"] == "gw" and connect["password"] == "pw"
+        assert connect["will_topic"] == "mcp_gateway/availability" and connect["will_payload"] == "offline"
+
+        config = json.loads(broker.retained["homeassistant/sensor/mcp_gateway/server_dsm/config"])
+        assert config["unique_id"] == "mcp_gateway_server_dsm"
+        assert config["default_entity_id"] == "sensor.mcp_gateway_server_dsm"
+        assert config["name"] == "MCP Gateway serveur dsm"
+        assert config["device"]["identifiers"] == ["mcp_gateway"] and config["device"]["sw_version"] == "0.3.1"
+        assert config["availability_topic"] == "mcp_gateway/availability"
+        assert broker.retained["mcp_gateway/server_dsm/state"] == "ok"
+        attributes = json.loads(broker.retained["mcp_gateway/server_dsm/attributes"])
+        assert attributes["tools"] == 109 and "friendly_name" not in attributes
+
+        problem = json.loads(broker.retained["homeassistant/binary_sensor/mcp_gateway/problem/config"])
+        assert problem["device_class"] == "problem" and problem["payload_on"] == "on"
+        tools = json.loads(broker.retained["homeassistant/sensor/mcp_gateway/tools/config"])
+        assert tools["state_class"] == "measurement" and "none if value" in tools["value_template"]
+        assert broker.retained["mcp_gateway/availability"] == "online"
+
+        # Second round: configs are not sent again, states are.
+        count = len(broker.messages)
+        assert pub.publish_once()
+        broker.settle()
+        new = [m[0] for m in broker.messages[count:]]
+        assert not any(t.endswith("/config") for t in new) and "mcp_gateway/tools/state" in new
+
+        # A removed server: empty retained config, Home Assistant deletes the entity.
+        data["info"] = info(servers={k: v for k, v in SERVERS.items() if k != "time"})
+        assert pub.publish_once()
+        broker.settle()
+        assert broker.retained["homeassistant/sensor/mcp_gateway/server_time/config"] == ""
+
+        # Graceful stop: offline, then DISCONNECT (no will needed).
+        pub.stop()
+        broker.settle()
+        assert broker.retained["mcp_gateway/availability"] == "offline"
+    finally:
+        broker.close()
+
+
+def test_mqtt_reconnects_and_announces_again():
+    broker = FakeBroker()
+    logs = []
+    try:
+        client = mqtt_client.MqttClient("127.0.0.1", broker.port, client_id="test")
+        pub = ha_entities.Publisher(info, logs.append, ha_entities.MqttSink(client))
+        assert pub.publish_once()
+        broker.drop_clients()
+        time.sleep(0.2)
+        pub.sink.keepalive()  # notices the dead connection
+        assert not client.connected
+        broker.messages.clear()
+        assert pub.publish_once()
+        broker.settle()
+        assert len(broker.connects) == 2
+        assert any(t.endswith("/config") for t, _, _ in broker.messages)  # configs sent again
+    finally:
+        broker.close()
+
+
+def test_mqtt_refused_and_unreachable():
+    broker = FakeBroker(refuse=5)
+    logs = []
+    try:
+        client = mqtt_client.MqttClient("127.0.0.1", broker.port, "gw", "bad", client_id="test")
+        pub = ha_entities.Publisher(info, logs.append, ha_entities.MqttSink(client))
+        assert not pub.publish_once()
+        assert "not authorized" in logs[0]
+    finally:
+        broker.close()
+    client = mqtt_client.MqttClient("127.0.0.1", 1, client_id="test", timeout=2)
+    logs = []
+    assert not ha_entities.Publisher(info, logs.append, ha_entities.MqttSink(client)).publish_once()
+    assert "cannot reach" in logs[0]
+
+
+def test_topic_prefix_for_a_second_gateway():
+    sink = ha_entities.MqttSink(mqtt_client.MqttClient("h"), "ha", "garage_gw")
+    topic, config = sink._config("sensor.mcp_gateway_status", {"friendly_name": "x"})
+    assert topic == "ha/sensor/garage_gw/status/config"
+    assert config["unique_id"] == "garage_gw_status" and config["state_topic"] == "garage_gw/status/state"
+    assert config["device"]["name"] == "MCP Gateway garage_gw"
+
+
+# --------------------------------------------------------------------------- choice of destination
+
+
+def test_make_sink(monkeypatch):
+    for key in list(__import__("os").environ):
+        if key.startswith("MCPGW_"):
+            monkeypatch.delenv(key)
+    logs = []
+    make = ha_entities.make_sink
+    assert make({"entities_mode": "off"}, logs.append, token="t") is None
+    # Broker in the options wins, in auto mode too.
+    sink = make({"mqtt_host": "b", "mqtt_port": 8883, "mqtt_tls": True}, logs.append, token="t")
+    assert sink.name == "mqtt" and sink.client.port == 8883 and sink.client.tls
+    # Standalone: environment variables, no Supervisor.
+    monkeypatch.setenv("MCPGW_MQTT_HOST", "envbroker")
+    monkeypatch.setenv("MCPGW_MQTT_USERNAME", "u")
+    sink = make({}, logs.append, token="")
+    assert sink.name == "mqtt" and sink.client.host == "envbroker" and sink.client.username == "u"
+    monkeypatch.delenv("MCPGW_MQTT_HOST")
+    # Inside Home Assistant without broker: Supervisor MQTT service, else REST.
+    monkeypatch.setattr(ha_entities, "supervisor_mqtt",
+                        lambda token, log: {"host": "core-mosquitto", "port": 1883, "username": "addons",
+                                            "password": "p", "ssl": False})
+    sink = make({}, logs.append, token="t")
+    assert sink.name == "mqtt" and sink.client.host == "core-mosquitto"
+    assert make({"entities_mode": "rest"}, logs.append, token="t").name == "rest"
+    monkeypatch.setattr(ha_entities, "supervisor_mqtt", lambda token, log: None)
+    assert make({}, logs.append, token="t").name == "rest"
+    assert make({"entities_mode": "mqtt"}, logs.append, token="t") is None
+    assert make({}, logs.append, token="") is None
+    assert make({"entities_mode": "rest"}, logs.append, token="") is None

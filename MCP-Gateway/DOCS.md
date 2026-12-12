@@ -156,7 +156,10 @@ Notes:
 | `failure_mode` | `fail_open` | `fail_open`: a server that is down is skipped. `fail_closed`: every request fails. |
 | `sse_keep_alive_seconds` | `30` | Keep-alive on long streams, so a reverse proxy keeps them open. `0` disables. |
 | `log_level` | `info` | `trace`, `debug`, `info`, `warn` or `error`. |
-| `ha_entities` | `true` | Publish the gateway state as Home Assistant entities, see below. |
+| `entities_mode` | `auto` | Where the gateway state is published as Home Assistant entities: `auto`, `mqtt`, `rest` or `off`. See below. |
+| `mqtt_host`, `mqtt_port`, `mqtt_username`, `mqtt_password`, `mqtt_tls` | empty | MQTT broker. Empty host: the Mosquitto add-on, when installed. |
+| `mqtt_discovery_prefix` | `homeassistant` | Home Assistant MQTT discovery prefix. |
+| `mqtt_topic_prefix` | `mcp_gateway` | Topics prefix, also the device and entities id: change it to run several gateways. |
 
 To replace the generated key, use **New key** in the Connection card of the
 web page. Keys set in `api_keys` are managed in the add-on options only, and
@@ -164,8 +167,7 @@ are never shown on the page.
 
 ## Home Assistant entities
 
-With `ha_entities` on, the add-on publishes its state every minute through
-Home Assistant's REST API:
+The add-on publishes its state every minute as Home Assistant entities:
 
 | Entity | State |
 |---|---|
@@ -180,9 +182,36 @@ stateless 2026-07-28 requests of claude.ai, and the `initialize` handshake of
 older clients. A server listed for one era only is `partial` and raises the
 problem sensor: it works for some clients and silently not for others.
 
-These entities have no unique id: they cannot be renamed or assigned to an
-area, and after a Home Assistant restart they come back within a minute.
-A notification automation can watch `binary_sensor.mcp_gateway_problem`.
+### Where they are published (`entities_mode`)
+
+- **`mqtt`**: MQTT discovery. The entities belong to an "MCP Gateway" device,
+  have unique ids (rename them, put them in an area) and become unavailable
+  when the gateway stops or crashes (last will on
+  `mcp_gateway/availability`). Works with any broker, so also outside Home
+  Assistant. Needs the MQTT integration in Home Assistant.
+- **`rest`**: Home Assistant REST API, only inside Home Assistant, nothing to
+  set up. The entities have no unique id: no device, no renaming, and after a
+  Home Assistant restart they come back within a minute.
+- **`auto`** (default): MQTT when `mqtt_host` is set or the Mosquitto add-on
+  is installed (its credentials are provided by the Supervisor), REST
+  otherwise.
+- **`off`**: nothing is published.
+
+### Standalone (Docker...)
+
+Outside Home Assistant, the entities options can also be given as
+environment variables `MCPGW_<OPTION>` in capitals, for instance:
+
+```
+MCPGW_ENTITIES_MODE=mqtt
+MCPGW_MQTT_HOST=192.168.1.10
+MCPGW_MQTT_PORT=1883
+MCPGW_MQTT_USERNAME=mcp
+MCPGW_MQTT_PASSWORD=...
+MCPGW_MQTT_TLS=false
+```
+
+An automation can watch `binary_sensor.mcp_gateway_problem` to notify you.
 
 ## Using it from Claude (claude.ai, desktop and mobile apps)
 

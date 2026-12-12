@@ -36,9 +36,33 @@ configuration:
   log_level:
     name: Niveau de journalisation
     description: Niveau de détail du journal de la passerelle.
-  ha_entities:
+  entities_mode:
     name: Entités Home Assistant
     description: >-
-      Publie l'état de la passerelle dans Home Assistant : état, problème détecté, outils exposés, erreurs des serveurs ignorés et un capteur par serveur (entités sensor.mcp_gateway_* et binary_sensor.mcp_gateway_problem).
+      auto : MQTT si un broker est indiqué ci-dessous ou fourni par l'add-on Mosquitto, sinon l'API REST de Home Assistant. mqtt : découverte MQTT (appareil, entités renommables, disponibilité). rest : API REST, sans identifiant unique. off : rien n'est publié.
+  mqtt_host:
+    name: Broker MQTT
+    description: >-
+      Adresse du broker. Vide : celui de l'add-on Mosquitto, s'il est installé.
+  mqtt_port:
+    name: Port MQTT
+    description: >-
+      1883 par défaut, souvent 8883 avec TLS.
+  mqtt_username:
+    name: Utilisateur MQTT
+  mqtt_password:
+    name: Mot de passe MQTT
+  mqtt_tls:
+    name: TLS
+    description: >-
+      Connexion chiffrée au broker.
+  mqtt_discovery_prefix:
+    name: Préfixe de découverte
+    description: >-
+      homeassistant par défaut, comme dans Home Assistant.
+  mqtt_topic_prefix:
+    name: Préfixe des topics
+    description: >-
+      mcp_gateway par défaut. À changer pour faire tourner plusieurs passerelles : il sert aussi d'identifiant de l'appareil et des entités.
 network:
   8780/tcp: Endpoint MCP (/mcp Streamable HTTP, /sse SSE)

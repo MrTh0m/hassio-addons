@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.3.1
+
+- Home Assistant entities through MQTT discovery: an "MCP Gateway" device,
+  entities with unique ids (renamable, assignable to an area), unavailable
+  when the gateway stops or crashes (last will). Works with any broker, so
+  also for a standalone installation outside Home Assistant.
+- The option `ha_entities` of 0.3.0 becomes `entities_mode`: `auto`
+  (default: MQTT when a broker is set or the Mosquitto add-on is installed,
+  REST API otherwise), `mqtt`, `rest` or `off`. New options `mqtt_host`,
+  `mqtt_port`, `mqtt_username`, `mqtt_password`, `mqtt_tls`,
+  `mqtt_discovery_prefix` and `mqtt_topic_prefix`.
+- The entities options can also be set with `MCPGW_<OPTION>` environment
+  variables, for a standalone installation (Docker).
+- MQTT client written with the standard library: no new dependency.
+
 ## 0.3.0
 
 - Fix: local servers (npx, uvx...) were invisible to claude.ai. Since 0.2.2
