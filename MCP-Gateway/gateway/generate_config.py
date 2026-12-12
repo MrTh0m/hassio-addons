@@ -357,7 +357,16 @@ def build_config(
         "mcp": mcp,
     }
     if clients:
-        config["frontendPolicies"] = {"accessLog": {"add": {"client": "apiKey.client", "profile": "apiKey.profile"}}}
+        # Who made each request, for the activity journal of the page: the
+        # client of the key, its real IP (first X-Forwarded-For hop behind a
+        # reverse proxy) and its application (User-Agent).
+        config["frontendPolicies"] = {"accessLog": {"add": {
+            "client": "apiKey.client",
+            "profile": "apiKey.profile",
+            "ip": '"x-forwarded-for" in request.headers ? request.headers["x-forwarded-for"].split(",")[0].trim()'
+                  " : source.address",
+            "ua": '"user-agent" in request.headers ? request.headers["user-agent"] : ""',
+        }}}
     return config
 
 
