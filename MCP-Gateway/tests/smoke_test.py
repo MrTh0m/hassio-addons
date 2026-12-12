@@ -29,6 +29,7 @@ CATALOG_CHECKS = {
     # Built-in server: lists its tools without reaching a controller.
     "omada": {"url": "https://127.0.0.1:9", "client_id": "smoke", "client_secret": "smoke",
               "omada_id": "", "site": "", "verify_ssl": "false"},
+    "freebox": {"url": "http://127.0.0.1:9", "verify_ssl": "false"},
 }
 PROTOCOL = "2025-06-18"
 
