@@ -219,6 +219,12 @@ const I18N = {
     connected: "connection", roPath: "read-only endpoint",
     tab_servers: "Servers", tab_clients: "Clients", tab_activity: "Activity", tab_connection: "Connection", tab_logs: "Log",
     collapseAll: "Compact view", expandAll: "Detailed view",
+    pairOk: "paired: %s", pair_pending: "Waiting for your approval on the Freebox", pair_denied: "Refused on the Freebox",
+    pair_timeout: "Request expired", pair_unknown: "Request forgotten by the Freebox", pair_none: "Not paired",
+    pairPendingHelp: "On the screen of the Freebox Server, accept the application \"MCP Gateway (lecture seule)\". This page updates by itself.",
+    pairAgainHelp: "Ask the Freebox again, then accept the request on its screen within a few minutes.",
+    pairAgain: "Pair again", pairAgainConfirm: "Forget the current pairing and ask the Freebox again? You will have to accept the new request on its screen.",
+    pairRequested: "A new request is sent to the Freebox: accept it on its screen.",
   },
   fr: {
     running: "En marche", stopped: "Arrêtée", idle: "Aucun serveur actif", error: "Erreur",
@@ -267,6 +273,12 @@ const I18N = {
     connected: "connexion", roPath: "adresse lecture seule",
     tab_servers: "Serveurs", tab_clients: "Clients", tab_activity: "Activité", tab_connection: "Connexion", tab_logs: "Journal",
     collapseAll: "Vue compacte", expandAll: "Vue détaillée",
+    pairOk: "appairée : %s", pair_pending: "En attente de votre validation sur la Freebox", pair_denied: "Refusée sur la Freebox",
+    pair_timeout: "Demande expirée", pair_unknown: "Demande oubliée par la Freebox", pair_none: "Non appairée",
+    pairPendingHelp: "Sur l'écran du Freebox Server, acceptez l'application « MCP Gateway (lecture seule) ». Cette page se met à jour toute seule.",
+    pairAgainHelp: "Relancez la demande, puis acceptez-la sur l'écran de la Freebox dans les minutes qui suivent.",
+    pairAgain: "Relancer l'appairage", pairAgainConfirm: "Oublier l'appairage actuel et redemander à la Freebox ? Il faudra accepter la nouvelle demande sur son écran.",
+    pairRequested: "Nouvelle demande envoyée à la Freebox : acceptez-la sur son écran.",
   }
 };
 const LANG = (navigator.language || "en").toLowerCase().startsWith("fr") ? "fr" : "en";
@@ -345,6 +357,23 @@ function statusPill() {
   const cls = { running: "ok", idle: "warn", error: "err" }[g.state] || "";
   const title = g.message ? ` title="${esc(g.message)}"` : "";
   return `<span class="pill"${title}><span class="dot ${cls}"></span>${esc(T(g.state))}</span>`;
+}
+
+// Pairing of a Freebox server: what to do, in plain words.
+function pairingPill(p) {
+  const dot = p.status === "granted" ? "ok" : p.status === "pending" ? "warn" : "err";
+  const text = p.status === "granted" ? T("pairOk", { s: p.model || "Freebox" }) : T("pair_" + p.status) || T("pair_none");
+  return `<span class="pill"><span class="dot ${dot}"></span>${esc(text)}</span>`;
+}
+
+function pairingBox(name, p) {
+  if (p.status === "granted")
+    return `<div class="row small" style="margin-top:8px">${pairingPill(p)}
+      <button class="link small" data-pair="${esc(name)}" data-paired="1">${T("pairAgain")}</button></div>`;
+  const help = p.status === "pending" ? T("pairPendingHelp") : T("pairAgainHelp");
+  return `<div class="banner ${p.status === "pending" ? "warn" : "err"} small" style="margin:10px 0 0">
+    <span><strong>${esc(T("pair_" + p.status) || T("pair_none"))}</strong><br>${esc(help)}</span>
+    ${p.status === "pending" ? "" : `<button data-pair="${esc(name)}">${T("pairAgain")}</button>`}</div>`;
 }
 
 // Catalog template a server comes from: the "template" key written when it
@@ -452,6 +481,7 @@ function serverSummary(name, s) {
   chips.unshift(origin ? `<span class="chip origin" title="${esc(T("originHelp"))}">${esc(origin.name)}</span>`
                        : `<span class="chip" title="${esc(T("originHelp"))}">${T("custom")}</span>`);
   if (s.readOnly) chips.push(`<span class="chip ro">${T("readOnly")}</span>`);
+  const pairing = (S.pairing || {})[name];
   const counts = accessCounts(s);
   if (counts) chips.push(`<span class="chip">${esc(T("countRW", { r: counts.read, w: counts.write }))}</span>`);
   else if (!s.disabled) chips.push(`<span class="chip warn" title="${esc(T("unclassifiedHelp"))}">${T("unclassified")}</span>`);
@@ -481,13 +511,16 @@ function serverSummary(name, s) {
   const chev = COMPACT ? `<svg class="chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg>` : "";
   if (folded) return `<div class="server compact ${s.disabled ? "off" : ""}" data-fold="${esc(name)}">
     <label class="switch"><input type="checkbox" data-toggle="${esc(name)}" ${s.disabled ? "" : "checked"}><span></span></label>
-    <div class="body"><div class="spread"><h3 class="mono">${esc(name)}</h3>${live}</div></div>${chev}</div>`;
+    <div class="body"><div class="spread"><h3 class="mono">${esc(name)}</h3>${
+      pairing && !s.disabled && pairing.status !== "granted" ? pairingPill(pairing) : live}</div></div>${chev}</div>`;
+  const pairBox = pairing && !s.disabled ? pairingBox(name, pairing) : "";
   return `<div class="server ${s.disabled ? "off" : ""} ${COMPACT ? "open" : ""}" ${COMPACT ? `data-fold="${esc(name)}"` : ""}>
     <label class="switch"><input type="checkbox" data-toggle="${esc(name)}" ${s.disabled ? "" : "checked"}><span></span></label>
     <div class="body">
       <div class="spread"><h3 class="mono">${esc(name)}${COMPACT ? " " + chev : ""}</h3>${live}</div>
       <div class="sub mono" title="${esc(what)}">${esc(what)}</div>
       <div class="row" style="margin-top:6px">${chips.join("")}</div>
+      ${pairBox}
     </div>
     <div class="row">
       <button data-edit="${esc(name)}">${T("edit")}</button>
@@ -498,7 +531,8 @@ function serverSummary(name, s) {
 
 function tabs() {
   const names = Object.keys(S.servers);
-  const unclassified = names.filter((n) => !S.servers[n].disabled && !accessCounts(S.servers[n])).length;
+  const unclassified = names.filter((n) => !S.servers[n].disabled && !accessCounts(S.servers[n])).length
+    + Object.entries(S.pairing || {}).filter(([n, p]) => !S.servers[n]?.disabled && p.status !== "granted").length;
   const denied = Object.values(S.activity || {}).reduce((sum, a) => sum + (a.denied || 0), 0);
   const badge = { servers: unclassified ? `<span class="badge">${unclassified}</span>` : "",
                   activity: denied ? `<span class="badge err">${denied}</span>` : "" };
@@ -603,6 +637,11 @@ function bindMain() {
     return api("clients/" + encodeURIComponent(d.cdel), { method: "DELETE" }); }));
   on("loadlogs", loadLogs);
   document.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => showTab(b.dataset.tab));
+  document.querySelectorAll("[data-pair]").forEach((b) => b.onclick = async () => {
+    if (b.dataset.paired && !confirm(T("pairAgainConfirm"))) return;
+    try { S = await api("servers/" + encodeURIComponent(b.dataset.pair) + "/pair", { method: "POST" }); render(); toast(T("pairRequested")); }
+    catch (e) { alert(e.message); }
+  });
   on("compact", () => { COMPACT = !COMPACT; OPENED.clear(); store.set("compact", COMPACT ? "1" : "0"); render(); });
   document.querySelectorAll("[data-fold]").forEach((row) => row.onclick = (e) => {
     if (e.target.closest("button, input, label.switch, a")) return;
@@ -985,6 +1024,11 @@ function openEditor(oldName, entry, suggested) {
 
 refresh().then(() => { if (TAB === "activity") loadActivity(); if (TAB === "logs") loadLogs(); })
   .catch((e) => { document.getElementById("app").innerHTML = `<div class="banner err">${esc(e.message)}</div>`; });
+// While a Freebox waits for its authorization, follow it closely.
+setInterval(() => {
+  if (dlg.open || !S || !Object.values(S.pairing || {}).some((p) => p.status === "pending")) return;
+  refresh(false).catch(() => {});
+}, 4000);
 // The open tab keeps its data fresh: the journal and the log are reloaded too.
 setInterval(() => {
   if (dlg.open) return;

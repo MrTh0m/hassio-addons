@@ -28,6 +28,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "servers"))
+
 import clients as clients_mod
 import generate_config as gc
 import ha_entities
@@ -424,6 +426,36 @@ class ApiError(Exception):
         self.status = status
 
 
+FREEBOX_SERVER = "freebox_mcp.py"
+FREEBOX_TOKEN_FILE = "/data/freebox_token.json"
+
+
+def freebox_store(spec: Any):
+    """Token store of a Freebox server entry, or None for other servers."""
+    if not isinstance(spec, dict) or not any(str(a).endswith(FREEBOX_SERVER) for a in spec.get("args") or []):
+        return None
+    import freebox_mcp
+
+    path = str((spec.get("env") or {}).get("FREEBOX_TOKEN_FILE") or FREEBOX_TOKEN_FILE)
+    if path == FREEBOX_TOKEN_FILE:  # follow the data folder of the add-on (tests, Docker)
+        path = str(DATA_DIR / "freebox_token.json")
+    return freebox_mcp.TokenStore(path)
+
+
+def pairing_state(servers: dict[str, Any]) -> dict[str, Any]:
+    """Pairing of each Freebox server, from its token file (never the token)."""
+    out = {}
+    for name, spec in servers.items():
+        store = freebox_store(spec)
+        if store is None:
+            continue
+        entries = [e for e in store.read().values() if isinstance(e, dict)]
+        entry = max(entries, key=lambda e: e.get("requested") or 0) if entries else {}
+        out[name] = {k: entry.get(k) for k in ("status", "model", "requested", "granted") if entry.get(k)}
+        out[name].setdefault("status", "none")
+    return out
+
+
 def classify_probe(result: dict[str, Any], entry: dict[str, Any]) -> dict[str, Any]:
     """Add to each probed tool its kind (read/write) and where it comes from.
 
@@ -474,6 +506,7 @@ def make_handler(servers_file: ServersFile, gateway: Gateway):
             "clients": [{k: c.get(k) for k in ("name", "key", "profile", "source", "created")} for c in clients],
             "activity": gateway.activity.snapshot(),
             "paths": {"full": "/mcp", "readonly": gc.READONLY_PATH, "sse": "/sse"},
+            "pairing": pairing_state(servers),
             "options": {
                 "prefixMode": options.get("prefix_mode", "always"),
                 "failureMode": options.get("failure_mode", "fail_open"),
@@ -574,6 +607,17 @@ def make_handler(servers_file: ServersFile, gateway: Gateway):
                 return self._json(HTTPStatus.OK, state())
             if parts[:1] == ["clients"]:
                 return self._clients(method, parts[1:])
+            if method == "POST" and len(parts) == 3 and parts[0] == "servers" and parts[2] == "pair":
+                store = freebox_store(servers_file.load().get(parts[1]))
+                if store is None:
+                    raise ApiError(HTTPStatus.NOT_FOUND, "not a Freebox server")
+                # Forget the saved tokens: the running server asks the Freebox
+                # for a new authorization within a few seconds.
+                with store.locked():
+                    for uid in list(store.read()):
+                        store.put(uid, None)
+                gateway._log(f"[{parts[1]}] pairing reset from the web page: a new authorization will be requested")
+                return self._json(HTTPStatus.OK, state())
             if len(parts) == 2 and parts[0] == "servers":
                 name = parts[1]
                 if method == "PUT":

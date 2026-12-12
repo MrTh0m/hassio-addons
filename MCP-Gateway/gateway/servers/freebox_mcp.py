@@ -180,11 +180,31 @@ class FreeboxClient:
         if not answer.get("success"):
             raise FreeboxError(f"authorization request refused: {answer.get('msg') or answer.get('error_code')}")
         result = answer.get("result") or {}
+        info = self.discovery()
         entry = {"app_token": result.get("app_token"), "track_id": result.get("track_id"),
-                 "status": "pending", "requested": int(time.time())}
-        self.store.put(self.discovery()["uid"], entry)
-        log("authorization requested: accept it on the screen of the Freebox")
+                 "status": "pending", "requested": int(time.time()),
+                 "model": info.get("box_model_name") or info.get("box_model")}
+        self.store.put(info["uid"], entry)
         return entry
+
+    def pairing_step(self) -> str:
+        """One step of the pairing, for the watcher: ask when nothing is
+        saved (first start, or "Pair again" on the page), follow a pending
+        request, and return the status saved for this Freebox."""
+        uid = self.discovery()["uid"]
+        with self.store.locked():
+            entry = self.store.get(uid)
+            if not entry:
+                entry = self.request_authorization()
+            if entry.get("status") == "pending" and entry.get("track_id") is not None:
+                answer = self._raw("GET", f"/login/authorize/{int(entry['track_id'])}")
+                status = str((answer.get("result") or {}).get("status") or "unknown")
+                if status != "pending":
+                    entry["status"] = status
+                    if status == "granted":
+                        entry["granted"] = int(time.time())
+                    self.store.put(uid, entry)
+            return str(entry.get("status") or "unknown")
 
     def ensure_authorized(self, request: bool = True) -> dict[str, Any]:
         """Return the granted token entry, or raise a FreeboxError explaining what to do."""
@@ -196,6 +216,8 @@ class FreeboxClient:
                 status = str((answer.get("result") or {}).get("status") or "unknown")
                 if status != entry["status"]:
                     entry["status"] = status
+                    if status == "granted":
+                        entry["granted"] = int(time.time())
                     self.store.put(uid, entry)
             status = entry.get("status")
             if status == "granted" and entry.get("app_token"):
@@ -435,14 +457,41 @@ def Server(tools: Tools) -> mcp_stdio.Server:  # noqa: N802
     return mcp_stdio.Server(TOOLS, tools.call, SERVER_INFO, INSTRUCTIONS, "freebox")
 
 
-def start_pairing(client: FreeboxClient) -> None:
-    """At startup, request the authorization if there is none yet, so the
-    Freebox shows it while the user is setting the server up."""
+PAIRING_MESSAGES = {
+    "pending": ('ACTION REQUIRED: on the screen of the Freebox Server, accept the application '
+                f'"{APP_NAME}". The request expires after a few minutes.'),
+    "granted": "paired with {model}: the application is authorized, the tools can read the Freebox",
+    "denied": ('the authorization was refused on the Freebox. To ask again: "Pair again" on the server '
+               "in the add-on page, or call a tool"),
+    "timeout": ('the authorization was not accepted in time. To ask again: "Pair again" on the server '
+                "in the add-on page, or call a tool"),
+    "unknown": ('the Freebox no longer knows the request. To ask again: "Pair again" on the server '
+                "in the add-on page, or call a tool"),
+}
+
+
+def start_pairing(client: FreeboxClient) -> str:
+    """One pairing step, with its status logged; returns the status."""
     try:
-        client.ensure_authorized()
-        log(f"ready, {client.discovery().get('box_model_name') or 'Freebox'} at {client.base} (read-only)")
+        return client.pairing_step()
     except FreeboxError as exc:
         log(str(exc))
+        return "unreachable"
+
+
+def watch_pairing(client: FreeboxClient, interval: float = 5.0, stop: threading.Event | None = None) -> None:
+    """Follow the pairing while the server runs and log each change, so the
+    add-on page and its log always say what to do. When the page forgets
+    the token ("Pair again"), a new authorization is requested here."""
+    stop = stop or threading.Event()
+    last = ""
+    while not stop.is_set():
+        status = start_pairing(client)
+        if status != last and status != "unreachable":
+            model = (client._discovery or {}).get("box_model_name") or "the Freebox"
+            log(PAIRING_MESSAGES.get(status, f"pairing status: {status}").format(model=model))
+        last = status
+        stop.wait(interval)
 
 
 def main() -> int:
@@ -458,7 +507,7 @@ def main() -> int:
     except (FreeboxError, ValueError) as exc:
         log(str(exc))
         return 2
-    threading.Thread(target=start_pairing, args=(client,), daemon=True).start()
+    threading.Thread(target=watch_pairing, args=(client,), daemon=True).start()
     Server(Tools(client)).serve()
     return 0
 

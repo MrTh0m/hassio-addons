@@ -355,3 +355,32 @@ def test_stdio_end_to_end(box, tmp_path):
     proc.stdin.close()
     proc.wait(timeout=10)
     assert "tok-" not in proc.stderr.read()
+
+
+def test_watcher_follows_the_pairing(box, store, capsys):
+    """The watcher asks once, logs what to do, sees the approval, and asks
+    again when the page forgets the token ("Pair again")."""
+    client = fb.FreeboxClient(box.url, store)
+    stop = threading.Event()
+    thread = threading.Thread(target=fb.watch_pairing, args=(client, 0.05, stop), daemon=True)
+    thread.start()
+
+    def wait_for(check):
+        deadline = time.time() + 10
+        while not check() and time.time() < deadline:
+            time.sleep(0.05)
+        assert check()
+
+    wait_for(lambda: store.get("box-uid").get("status") == "pending")
+    box.accept_all()
+    wait_for(lambda: store.get("box-uid").get("status") == "granted")
+    entry = store.get("box-uid")
+    assert entry["model"] == "Freebox v9 (r1)" and entry["granted"] >= entry["requested"]
+    with store.locked():
+        store.put("box-uid", None)
+    wait_for(lambda: len(box.apps) == 2)
+    stop.set()
+    thread.join(5)
+    err = capsys.readouterr().err
+    assert "ACTION REQUIRED" in err and "paired with Freebox v9 (r1)" in err
+    assert err.count("ACTION REQUIRED") == 2 and "tok-" not in err

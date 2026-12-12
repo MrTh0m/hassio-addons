@@ -1,5 +1,5 @@
 name: "MCP Gateway"
-version: "0.8.0"
+version: "0.8.1"
 slug: "mcp_gateway"
 image: "ghcr.io/mrth0m/mcp-gateway"
 description: >-

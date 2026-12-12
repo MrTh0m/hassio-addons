@@ -137,8 +137,11 @@ the application is paired once on the box itself.
    (`https://xxxxxxxx.fbxos.fr:port`).
 2. **Save** and **Apply**. The server asks the Freebox for an authorization
    at once: accept **MCP Gateway (lecture seule)** on the screen of the
-   Freebox Server within a few minutes. If you miss it, the next request from
-   the assistant asks again.
+   Freebox Server within a few minutes. The server row on the page shows
+   where the pairing stands (waiting for your approval, paired with the model
+   of the box, refused, expired) and updates by itself; the log says the same.
+   **Pair again** sends a new request, for example after a refusal, an
+   expired request or a revoked application.
 3. In Freebox OS, **Settings > Access management > Applications**, untick
    every right of the application except **Calls** if you want the call log.
    Reading the settings is always allowed, so the server does not need the

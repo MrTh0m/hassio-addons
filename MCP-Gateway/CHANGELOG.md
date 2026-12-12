@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.1
+
+- Freebox: the pairing is visible on the page. The server row says what to
+  do (accept the application on the screen of the Freebox) and then shows
+  the paired model, or a refused or expired request with a **Pair again**
+  button. The page follows a pending request every few seconds.
+- Freebox: the server follows the pending request by itself and logs each
+  step in plain words ("ACTION REQUIRED...", "paired with..."), instead of
+  waiting for the next tool call.
+- Built-in servers no longer repeat their name in the log lines.
+
 ## 0.8.0
 
 - The page is organised in tabs: Servers, Clients, Activity, Connection and

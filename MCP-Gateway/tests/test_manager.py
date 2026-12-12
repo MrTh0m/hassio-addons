@@ -395,3 +395,22 @@ def test_probe_http_with_sse_answers():
         server.shutdown()
     unreachable = mcp_probe.probe({"url": f"http://127.0.0.1:{free_port()}/mcp"}, timeout=5)
     assert not unreachable["ok"] and "cannot reach" in unreachable["error"]
+
+
+def test_freebox_pairing_state_and_reset(app):
+    token_file = app.data / "freebox_token.json"
+    entry = {"command": "python3", "args": ["/opt/mcp-gateway/servers/freebox_mcp.py"],
+             "env": {"FREEBOX_URL": "http://127.0.0.1:9", "FREEBOX_TOKEN_FILE": str(token_file)}}
+    app("PUT", "api/servers/freebox", {"entry": entry, "oldName": None})
+    _, state = app("GET", "api/state")
+    assert state["pairing"] == {"freebox": {"status": "none"}}
+    token_file.write_text(json.dumps({"uid": {"app_token": "secret-token", "track_id": 3, "status": "granted",
+                                              "requested": 10, "granted": 12, "model": "Freebox v9 (r1)"}}))
+    _, state = app("GET", "api/state")
+    assert state["pairing"]["freebox"] == {"status": "granted", "model": "Freebox v9 (r1)", "requested": 10, "granted": 12}
+    assert "secret-token" not in json.dumps(state)
+    _, state = app("POST", "api/servers/freebox/pair")
+    assert state["pairing"]["freebox"]["status"] == "none"
+    assert json.loads(token_file.read_text()) == {}
+    app("PUT", "api/servers/other", {"entry": {"command": "x"}, "oldName": None})
+    assert app("POST", "api/servers/other/pair")[0] == 404
