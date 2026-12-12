@@ -1,8 +1,13 @@
-"""Clients of the gateway: one API key each, with a name and a profile.
+"""Clients of the gateway: one API key each, with a name and its access.
 
-* profile "full": every tool the servers expose (except where a server or
-  the read-only endpoint restricts to reads);
-* profile "readonly": only the tools known to be reads, on every endpoint.
+Access is set per server: "none" (the server is hidden), "read" (only the
+tools known to be reads) or "full" (reads and writes, unless the server or
+the read-only endpoint restricts to reads). The profile is the access to
+every server not listed, new ones included:
+
+* profile "full": full access by default;
+* profile "readonly": read access by default;
+* profile "none": no access by default, only the servers listed.
 
 Clients managed from the web page are kept in /data/clients.json (mode 600).
 Keys set in the add-on options (`api_keys`) are also accepted, as full
@@ -29,12 +34,36 @@ from collections import deque
 from pathlib import Path
 from typing import Any
 
-FULL, READONLY = "full", "readonly"
+FULL, READONLY, NONE = "full", "readonly", "none"
+# Access to one server.
+ACCESS = ("none", "read", "full")
+PROFILE_ACCESS = {FULL: "full", READONLY: "read", NONE: "none"}
 # Internal client of the add-on page (tool counts), left out of the activity.
 PAGE_CLIENT = "_page"
-PROFILES = (FULL, READONLY)
+PROFILES = (FULL, READONLY, NONE)
+SERVER_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 CLIENT_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
 MIN_KEY_LENGTH = 16
+
+
+def access_of(client: dict[str, Any], server: str) -> str:
+    """Access of a client to a server: "none", "read" or "full"."""
+    servers = client.get("servers") if isinstance(client.get("servers"), dict) else {}
+    value = servers.get(server)
+    if value in ACCESS:
+        return value
+    return PROFILE_ACCESS.get(client.get("profile"), "full")
+
+
+def check_servers(servers: Any) -> dict[str, str]:
+    if servers is None:
+        return {}
+    if not isinstance(servers, dict):
+        raise ClientError("servers must map server names to none, read or full")
+    for name, value in servers.items():
+        if not isinstance(name, str) or not SERVER_NAME_RE.match(name) or value not in ACCESS:
+            raise ClientError("servers must map server names to none, read or full")
+    return dict(servers)
 
 
 class ClientError(Exception):
@@ -128,7 +157,7 @@ class ClientStore:
                 return client
         raise ClientError(f"unknown client '{name}'")
 
-    def add(self, name: str, profile: str) -> dict[str, Any]:
+    def add(self, name: str, profile: str, servers: Any = None) -> dict[str, Any]:
         name = str(name or "").strip().lower()
         if not CLIENT_NAME_RE.match(name) or name.startswith("option-"):
             raise ClientError("client name: lowercase letters, digits and '-', up to 32 characters")
@@ -139,18 +168,66 @@ class ClientStore:
             if any(c["name"] == name for c in clients):
                 raise ClientError(f"a client named '{name}' already exists")
             client = {"name": name, "key": new_key(), "profile": profile, "created": int(time.time())}
+            access = check_servers(servers)
+            if access:
+                client["servers"] = access
             clients.append(client)
             self._save(clients)
         self.log(f"new client \"{name}\" ({profile})")
         return dict(client)
 
     def set_profile(self, name: str, profile: str) -> None:
-        if profile not in PROFILES:
+        self.set_access(name, profile=profile)
+
+    def set_access(self, name: str, profile: str | None = None, servers: Any = None) -> None:
+        """Change the default access (profile) and/or the per-server access.
+
+        servers replaces the whole map; entries equal to the default are
+        dropped, so the file only keeps the exceptions."""
+        if profile is not None and profile not in PROFILES:
             raise ClientError(f"profile must be one of {', '.join(PROFILES)}")
+        access = check_servers(servers) if servers is not None else None
         with self.lock:
             clients = self._load()
-            self._find(clients, name)["profile"] = profile
+            client = self._find(clients, name)
+            if profile is not None:
+                client["profile"] = profile
+            if access is not None:
+                default = PROFILE_ACCESS[client["profile"]]
+                kept = {k: v for k, v in access.items() if v != default}
+                if kept:
+                    client["servers"] = kept
+                else:
+                    client.pop("servers", None)
             self._save(clients)
+
+    def rename_server(self, old: str, new: str) -> None:
+        """Keep the access of every client when a server is renamed."""
+        with self.lock:
+            clients = self._load()
+            changed = False
+            for client in clients:
+                servers = client.get("servers") or {}
+                if old in servers:
+                    servers[new] = servers.pop(old)
+                    changed = True
+            if changed:
+                self._save(clients)
+
+    def forget_server(self, name: str) -> None:
+        """A deleted server leaves no access behind (a new one may reuse the name)."""
+        with self.lock:
+            clients = self._load()
+            changed = False
+            for client in clients:
+                servers = client.get("servers") or {}
+                if name in servers:
+                    del servers[name]
+                    if not servers:
+                        client.pop("servers", None)
+                    changed = True
+            if changed:
+                self._save(clients)
 
     def regenerate(self, name: str) -> dict[str, Any]:
         with self.lock:

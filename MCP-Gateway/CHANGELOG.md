@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.9.0
+
+- **Access per client and per server**: each client gets None, Read or Full
+  on each server, with a default access for the other servers and the ones
+  added later (Full, Read or None). The **Access** button of a client opens
+  the list of servers; its row shows the access to each one. Renaming a
+  server keeps the access, deleting it forgets it. Existing clients keep
+  their access: Full stays Full everywhere, Read-only stays Read everywhere.
+  Enforced by agentgateway, per client name.
+- **Freebox writes**, off by default (**Allow writes** in the catalog): Wi-Fi
+  and Wi-Fi networks on or off, guest Wi-Fi access codes, port forwarding,
+  DHCP reservations, parental control (block devices, change or delete a
+  rule), call log (mark as read, delete), reboot. Each write may only send
+  its own method and path. New read tools: guest access codes and parental
+  control rules.
+- The Freebox application is named "MCP Gateway" when writes are allowed.
+
 ## 0.8.1
 
 - Freebox: the pairing is visible on the page. The server row says what to

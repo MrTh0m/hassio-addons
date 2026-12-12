@@ -20,13 +20,13 @@ import sys
 from pathlib import Path
 from typing import Any
 
+import clients as clients_mod
 import tool_access
 
 GATEWAY_PORT = 8780
 # Second MCP endpoint, limited to the tools known to be reads. agentgateway
 # refuses /mcp/readonly, a path that overlaps /mcp.
 READONLY_PATH = "/readonly/mcp"
-FULL_PROFILE = 'apiKey.profile == "full"'
 LOG_PREFIX = "[MCP Gateway]"
 
 # agentgateway prefixes each tool as "<server>_<tool>" and splits on the first
@@ -203,19 +203,37 @@ def read_rule(spec: dict[str, Any]) -> str | None:
     return f"mcp.tool.name.matches({cel_string(exact)})"
 
 
-def build_rule(name: str, spec: dict[str, Any], full: str = FULL_PROFILE) -> str | None:
-    """CEL rule allowing this server's tools on the main endpoint, or None
-    when none can be allowed (read-only server without known reads).
+def cel_list(values: list[str]) -> str:
+    return "[" + ", ".join(cel_string(v) for v in values) + "]"
 
-    full: the condition of a client allowed to write ("true" without keys).
+
+def build_rule(name: str, spec: dict[str, Any], clients: list[dict[str, Any]] | None = None) -> str | None:
+    """CEL rule allowing this server's tools on the main endpoint, or None
+    when nothing can be allowed.
+
+    clients: the clients and their access (see clients.py); None when
+    authentication is disabled, every request then counts as full access.
+    The rule names the clients: readers get the known reads, writers every
+    tool. A read-only server has no writers.
     """
     rule = filter_rule(name, spec)
     reads = read_rule(spec)
-    if spec.get("readOnly") is True:
-        return f"{rule} && {reads}" if reads else None
-    if full == "true":
+    read_only = spec.get("readOnly") is True
+    if clients is None:
+        if read_only:
+            return f"{rule} && {reads}" if reads else None
         return rule
-    return f"{rule} && ({reads} || {full})" if reads else f"{rule} && {full}"
+    readers = [c["name"] for c in clients if clients_mod.access_of(c, name) in ("read", "full")]
+    writers = [] if read_only else [c["name"] for c in clients if clients_mod.access_of(c, name) == "full"]
+    parts = []
+    if writers:
+        parts.append(f"apiKey.client in {cel_list(writers)}")
+    readers_only = [r for r in readers if r not in writers]
+    if reads and readers_only:
+        parts.insert(0, f"({reads} && apiKey.client in {cel_list(readers_only)})")
+    if not parts:
+        return None
+    return f"{rule} && ({' || '.join(parts)})" if len(parts) > 1 else f"{rule} && {parts[0]}"
 
 
 def readonly_rule(servers: dict[str, Any]) -> str:
@@ -271,8 +289,11 @@ def _clients(api_keys: list[Any]) -> list[dict[str, Any]]:
     for index, item in enumerate(api_keys, 1):
         if isinstance(item, str):
             item = {"name": "default" if index == 1 else f"key-{index}", "key": item, "profile": "full"}
-        out.append({"name": str(item["name"]), "key": str(item["key"]),
-                    "profile": "readonly" if item.get("profile") == "readonly" else "full"})
+        profile = item.get("profile") if item.get("profile") in clients_mod.PROFILES else "full"
+        client = {"name": str(item["name"]), "key": str(item["key"]), "profile": profile}
+        if isinstance(item.get("servers"), dict):
+            client["servers"] = dict(item["servers"])
+        out.append(client)
     return out
 
 
@@ -287,7 +308,6 @@ def build_config(
     local_urls: local servers already running behind a shared bridge
     (stdio_hub), reached over HTTP instead of being started per session."""
     clients = _clients(api_keys)
-    full = FULL_PROFILE if clients else "true"
     targets = []
     rules = []
     enabled: dict[str, Any] = {}
@@ -299,7 +319,7 @@ def build_config(
             target = {"name": name, "mcp": {"host": local_urls[name]}}
         targets.append(target)
         enabled[name] = spec
-        rule = build_rule(name, spec, full)
+        rule = build_rule(name, spec, clients or None)
         if rule:
             rules.append(rule)
     if not targets:

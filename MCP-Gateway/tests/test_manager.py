@@ -414,3 +414,27 @@ def test_freebox_pairing_state_and_reset(app):
     assert json.loads(token_file.read_text()) == {}
     app("PUT", "api/servers/other", {"entry": {"command": "x"}, "oldName": None})
     assert app("POST", "api/servers/other/pair")[0] == 404
+
+
+def test_client_access_per_server(app):
+    app("PUT", "api/servers/nas", {"entry": {"command": "a", "tools": {"get_x": "read"}}, "oldName": None})
+    app("PUT", "api/servers/ha", {"entry": {"command": "b"}, "oldName": None})
+    _, state = app("POST", "api/clients", {"name": "kid", "profile": "none", "servers": {"nas": "read"}})
+    kid = next(c for c in state["clients"] if c["name"] == "kid")
+    assert kid["profile"] == "none" and kid["servers"] == {"nas": "read"}
+    # Entries equal to the default are not kept.
+    _, state = app("PUT", "api/clients/kid", {"profile": "readonly", "servers": {"nas": "read", "ha": "none"}})
+    kid = next(c for c in state["clients"] if c["name"] == "kid")
+    assert kid["profile"] == "readonly" and kid["servers"] == {"ha": "none"}
+    assert app("PUT", "api/clients/kid", {"servers": {"nas": "admin"}})[0] == 400
+    assert app("PUT", "api/clients/kid", {"servers": ["nas"]})[0] == 400
+    # Renaming a server keeps its access; deleting it forgets it.
+    app("PUT", "api/servers/home", {"entry": {"command": "b"}, "oldName": "ha"})
+    _, state = app("GET", "api/state")
+    assert next(c for c in state["clients"] if c["name"] == "kid")["servers"] == {"home": "none"}
+    _, state = app("DELETE", "api/servers/home")
+    assert next(c for c in state["clients"] if c["name"] == "kid")["servers"] is None
+    app("POST", "api/apply")
+    generated = json.loads((app.data / "agentgateway.yaml").read_text())
+    rules = generated["mcp"]["policies"]["mcpAuthorization"]["rules"]
+    assert '"kid"' in rules[1] and "_page" in rules[1]

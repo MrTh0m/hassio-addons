@@ -503,7 +503,7 @@ def make_handler(servers_file: ServersFile, gateway: Gateway):
             "fileError": file_error,
             "serversFile": servers_file.name,
             "auth": {"disabled": options.get("allow_unauthenticated") is True, "error": clients_error},
-            "clients": [{k: c.get(k) for k in ("name", "key", "profile", "source", "created")} for c in clients],
+            "clients": [{k: c.get(k) for k in ("name", "key", "profile", "servers", "source", "created")} for c in clients],
             "activity": gateway.activity.snapshot(),
             "paths": {"full": "/mcp", "readonly": gc.READONLY_PATH, "sse": "/sse"},
             "pairing": pairing_state(servers),
@@ -626,13 +626,17 @@ def make_handler(servers_file: ServersFile, gateway: Gateway):
                     if not isinstance(entry, dict):
                         raise ApiError(HTTPStatus.BAD_REQUEST, "missing entry")
                     old_name = body.get("oldName")
-                    servers_file.upsert(name, entry, old_name if isinstance(old_name, str) else None)
+                    old_name = old_name if isinstance(old_name, str) else None
+                    servers_file.upsert(name, entry, old_name)
+                    if old_name and old_name != name:
+                        gateway.clients.rename_server(old_name, name)
                     return self._json(HTTPStatus.OK, state())
                 if method == "DELETE":
                     try:
                         servers_file.delete(name)
                     except KeyError as err:
                         raise ApiError(HTTPStatus.NOT_FOUND, f"unknown server '{name}'") from err
+                    gateway.clients.forget_server(name)
                     return self._json(HTTPStatus.OK, state())
             raise ApiError(HTTPStatus.NOT_FOUND, "unknown API route")
 
@@ -641,9 +645,12 @@ def make_handler(servers_file: ServersFile, gateway: Gateway):
             try:
                 if method == "POST" and not parts:
                     body = self._body()
-                    store.add(str(body.get("name") or ""), str(body.get("profile") or clients_mod.FULL))
+                    store.add(str(body.get("name") or ""), str(body.get("profile") or clients_mod.FULL),
+                              body.get("servers"))
                 elif method == "PUT" and len(parts) == 1:
-                    store.set_profile(parts[0], str(self._body().get("profile") or ""))
+                    body = self._body()
+                    profile = body.get("profile")
+                    store.set_access(parts[0], str(profile) if profile is not None else None, body.get("servers"))
                 elif method == "POST" and len(parts) == 2 and parts[1] == "regenerate":
                     store.regenerate(parts[0])
                 elif method == "DELETE" and len(parts) == 1:

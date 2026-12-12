@@ -78,7 +78,7 @@ and it is not published on any port.
 |---|---|---|
 | Synology NAS | local (`uvx mcp-server-synology`) | DSM 7. Use a dedicated DSM account. |
 | TP-Link Omada | built in, read-only | Omada SDN controller through its Open API. See below. |
-| Freebox | built in, read-only | Freebox OS (Ultra, Pop, Delta, Revolution, mini 4K). See below. |
+| Freebox | built in | Freebox OS (Ultra, Pop, Delta, Revolution, mini 4K), read only unless writes are allowed. See below. |
 | Home Assistant (built-in MCP server) | network | Needs the Model Context Protocol integration and a long-lived token. |
 | Home Assistant (ha-mcp) | network | The URL with its secret path given by ha-mcp. |
 | Fetch | local | Fetches web pages as Markdown. |
@@ -127,43 +127,62 @@ Security:
 
 ### Freebox
 
-A read-only server for Freebox servers running Freebox OS, shipped with the
-add-on. It uses the official Freebox OS API and never the Freebox password:
-the application is paired once on the box itself.
+A server for Freebox servers running Freebox OS, shipped with the add-on. It
+uses the official Freebox OS API and never the Freebox password: the
+application is paired once on the box itself. It reads by default; writes
+are an option.
 
 1. Pick **Freebox** in the catalog. Keep the default address
    `http://mafreebox.freebox.fr` on a Free line (it usually also answers when
    the Freebox is in bridge mode), or give the remote access address
-   (`https://xxxxxxxx.fbxos.fr:port`).
+   (`https://xxxxxxxx.fbxos.fr:port`). Tick **Allow writes** only if you want
+   the write tools.
 2. **Save** and **Apply**. The server asks the Freebox for an authorization
-   at once: accept **MCP Gateway (lecture seule)** on the screen of the
-   Freebox Server within a few minutes. The server row on the page shows
-   where the pairing stands (waiting for your approval, paired with the model
-   of the box, refused, expired) and updates by itself; the log says the same.
-   **Pair again** sends a new request, for example after a refusal, an
-   expired request or a revoked application.
-3. In Freebox OS, **Settings > Access management > Applications**, untick
-   every right of the application except **Calls** if you want the call log.
-   Reading the settings is always allowed, so the server does not need the
-   **Settings** right; `get_box_info` warns when the application has it.
+   at once: accept **MCP Gateway** (named **MCP Gateway (lecture seule)**
+   without writes) on the screen of the Freebox Server within a few minutes.
+   The server row on the page shows where the pairing stands (waiting for
+   your approval, paired with the model of the box, refused, expired) and
+   updates by itself; the log says the same. **Pair again** sends a new
+   request, for example after a refusal, an expired request or a revoked
+   application.
+3. In Freebox OS, **Settings > Access management > Applications**, give the
+   application only the rights it needs. Reading the settings is always
+   allowed. Writes need **Settings** (Wi-Fi, guest access, port forwarding,
+   DHCP, reboot), **Parental control** and **Calls** (call log, also needed to
+   read it). `get_box_info` lists the rights the application has.
 
 The application token is kept in the add-on data (`/data/freebox_token.json`,
 readable by the add-on only). Revoking the application in Freebox OS is
 enough to cut the access; the server then forgets the token.
 
-Tools: `get_box_info`, `get_connection`, `get_history` (rates, temperatures,
-xDSL line or switch ports over the last hours), `list_lan_hosts`, `get_wifi`,
-`list_dhcp_leases`, `list_port_forwards`, `get_switch_status`, `list_calls`.
+Read tools: `get_box_info`, `get_connection`, `get_history` (rates,
+temperatures, xDSL line or switch ports over the last hours),
+`list_lan_hosts`, `get_wifi`, `list_guest_wifi_access`, `list_dhcp_leases`,
+`list_port_forwards`, `list_parental_filters`, `get_switch_status`,
+`list_calls`.
+
+Write tools, with **Allow writes**: `set_wifi_enabled`,
+`set_wifi_network_enabled`, `create_guest_wifi_access` (returns the code to
+give to a visitor; Internet only by default), `delete_guest_wifi_access`,
+`add_port_forward`, `set_port_forward_enabled`, `delete_port_forward`,
+`add_dhcp_static_lease`, `delete_dhcp_static_lease`, `block_devices`,
+`set_parental_filter_mode`, `delete_parental_filter`, `mark_calls_read`,
+`delete_call`, `reboot_freebox` (asks for `confirm=true`). They are declared
+as writes, so read-only access (server, endpoint or client) never sees them.
+
 In bridge mode the Freebox does not route: devices, DHCP and port forwarding
 are then on the router behind it.
 
 The API does not give the system log of the Freebox. The history, the line
 statistics and the call log are what it offers.
 
-Security: requests are `GET`, except the pairing, the session opening and
-the history query (`POST /rrd/`, a read the API defines as POST); the client
-refuses any other method or path. Wi-Fi keys and any field that looks like a
-key or a password are replaced with `<hidden>`.
+Security: the client sends `GET` requests, the pairing, the session opening
+and the history query (`POST /rrd/`, a read the API defines as POST). With
+writes allowed, it also sends the changes of the write tools, and only
+those: each method and path is checked against a fixed list before leaving
+the add-on. Wi-Fi keys and any field that looks like a key or a password are
+replaced with `<hidden>`, except the guest code that
+`create_guest_wifi_access` creates for you.
 
 ## Servers file
 
@@ -282,8 +301,11 @@ save the server again.
 2. **Endpoint**: `/mcp` exposes everything the clients may use;
    `/readonly/mcp` only exposes reads, whatever the key. Give this address to
    a client you want to keep on the safe side.
-3. **Client**: each client has its own key and a profile, **Full** or
-   **Read-only**. A read-only client only gets reads, on both endpoints.
+3. **Client**: each client has its own key, and its own access to each
+   server: **None** (the server is hidden), **Read** or **Full**. The
+   **Access** button of a client sets it server by server; the default access
+   applies to the servers not set and to the servers added later. A default
+   of **None** gives a client only the servers you pick.
 
 The gateway enforces it: the tools a client may not use are missing from its
 tool list, and a direct call to one of them is refused.

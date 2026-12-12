@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
-"""Read-only MCP server (stdio) for Freebox servers running Freebox OS.
+"""MCP server (stdio) for Freebox servers running Freebox OS: reads, and
+writes when they are allowed.
 
 Uses the official Freebox OS API. The application is paired once: the server
 asks for an authorization, which is accepted on the screen of the Freebox,
 and keeps the application token in the add-on data. The Freebox password is
 never used.
 
-It only reads. Requests are GET, apart from the authorization and session
-requests and the history (RRD) query, which the API defines as POST even
-though it changes nothing. There is no tool that calls an arbitrary path.
+By default it only reads: requests are GET, apart from the authorization and
+session requests and the history (RRD) query, which the API defines as POST
+even though it changes nothing. With FREEBOX_ALLOW_WRITE=true it also offers
+write tools (Wi-Fi, guest access, port forwarding, DHCP, parental control,
+call log, reboot); each one may only send the method and path listed in
+WRITE_ROUTES. There is no tool that calls an arbitrary path.
 
 Standard library only, like the rest of the add-on.
 
@@ -19,6 +23,7 @@ Environment:
                        (default /data/freebox_token.json)
   FREEBOX_DEVICE_NAME  Name shown on the Freebox for this application
   FREEBOX_TIMEOUT      HTTP timeout in seconds (default 20)
+  FREEBOX_ALLOW_WRITE  "true" to offer the write tools (default: read only)
 """
 
 from __future__ import annotations
@@ -30,6 +35,7 @@ import hmac
 import json
 import os
 import re
+import secrets
 import ssl
 import threading
 import time
@@ -44,10 +50,30 @@ from mcp_stdio import read_only, schema
 SERVER_INFO = {"name": "freebox", "version": "1.0.0"}
 APP_ID = "fr.mcpgateway.readonly"
 APP_NAME = "MCP Gateway (lecture seule)"
+APP_NAME_WRITE = "MCP Gateway"  # when writes are allowed, at pairing time
 APP_VERSION = "1.0.0"
 # Session errors after which a new session is opened once.
 SESSION_ERRORS = {"auth_required", "invalid_session", "invalid_token", "session_expired"}
 POST_PATHS = {"/login/authorize/", "/login/session/", "/rrd/"}
+# The only changes the write tools may send, when writes are allowed.
+WRITE_ROUTES = [(method, re.compile(pattern)) for method, pattern in (
+    ("PUT", r"^/wifi/config/$"),
+    ("PUT", r"^/wifi/bss/[^/]+$"),
+    ("POST", r"^/wifi/custom_key/$"),
+    ("DELETE", r"^/wifi/custom_key/\d+$"),
+    ("POST", r"^/system/reboot/$"),
+    ("POST", r"^/fw/redir/$"),
+    ("PUT", r"^/fw/redir/\d+$"),
+    ("DELETE", r"^/fw/redir/\d+$"),
+    ("POST", r"^/dhcp/static_lease/$"),
+    ("DELETE", r"^/dhcp/static_lease/[^/]+$"),
+    ("POST", r"^/parental/filter/$"),
+    ("PUT", r"^/parental/filter/\d+$"),
+    ("DELETE", r"^/parental/filter/\d+$"),
+    ("POST", r"^/call/log/mark_all_as_read/$"),
+    ("PUT", r"^/call/log/\d+$"),
+    ("DELETE", r"^/call/log/\d+$"),
+)]
 RRD_DBS = ("net", "temp", "dsl", "switch")
 
 
@@ -106,7 +132,9 @@ class TokenStore:
 class FreeboxClient:
     def __init__(self, url: str, store: TokenStore, device_name: str = "MCP Gateway",
                  verify_ssl: bool = False, timeout: float = 20.0,
-                 opener: Callable[..., Any] | None = None) -> None:
+                 opener: Callable[..., Any] | None = None, allow_write: bool = False) -> None:
+        self.allow_write = allow_write
+        self.app_name = APP_NAME_WRITE if allow_write else APP_NAME
         if not re.match(r"^https?://", url):
             raise FreeboxError("FREEBOX_URL must start with http:// or https://")
         self.base = url.rstrip("/")
@@ -165,13 +193,16 @@ class FreeboxClient:
 
     def _raw(self, method: str, path: str, body: Any = None, session: str = "") -> Any:
         if method != "GET" and path not in POST_PATHS:
-            raise FreeboxError(f"refused: {method} {path} (read-only server)")
+            writable = self.allow_write and any(m == method and r.match(path) for m, r in WRITE_ROUTES)
+            if not writable:
+                raise FreeboxError(f"refused: {method} {path} (read-only server)" if not self.allow_write
+                                   else f"refused: {method} {path} is not a write this server makes")
         return self._http(method, self._api(path), body, session)
 
     # ----------------------------------------------------------------- pairing
 
     def _app(self) -> dict[str, str]:
-        return {"app_id": APP_ID, "app_name": APP_NAME, "app_version": APP_VERSION,
+        return {"app_id": APP_ID, "app_name": self.app_name, "app_version": APP_VERSION,
                 "device_name": self.device_name}
 
     def request_authorization(self) -> dict[str, Any]:
@@ -224,7 +255,7 @@ class FreeboxClient:
                 return entry
             if status == "pending":
                 raise FreeboxError(
-                    f"waiting for the authorization of \"{APP_NAME}\": accept it on the screen of the "
+                    f"waiting for the authorization of \"{self.app_name}\": accept it on the screen of the "
                     "Freebox (Freebox Server), then ask again")
             if not request:
                 raise FreeboxError("the application is not authorized on the Freebox yet")
@@ -233,7 +264,7 @@ class FreeboxClient:
                 "unknown": "the Freebox forgot it"}.get(str(status), "")
         raise FreeboxError(
             ("A new authorization was requested" + (f" ({hint})" if hint else "") + ": accept "
-             f"\"{APP_NAME}\" on the screen of the Freebox (Freebox Server), then ask again"))
+             f"\"{self.app_name}\" on the screen of the Freebox (Freebox Server), then ask again"))
 
     def _open_session(self) -> str:
         entry = self.ensure_authorized()
@@ -313,10 +344,89 @@ TOOLS = read_only([
     {"name": "get_switch_status", "title": "Switch ports",
      "description": "Ethernet ports of the Freebox: link, speed, duplex and connected MAC addresses.",
      "inputSchema": schema()},
+    {"name": "list_guest_wifi_access", "title": "Guest Wi-Fi access",
+     "description": "Guest Wi-Fi access codes of the Freebox, with their remaining time and uses. The codes are hidden.",
+     "inputSchema": schema()},
+    {"name": "list_parental_filters", "title": "Parental control",
+     "description": "Parental control rules: devices (MAC), mode (allowed, denied, web only) and schedule. Needs the 'parental' right.",
+     "inputSchema": schema()},
     {"name": "list_calls", "title": "Call log",
      "description": "Recent calls of the Freebox phone line. Needs the 'calls' right for the application.",
      "inputSchema": schema({"limit": {"type": "integer", "minimum": 1, "maximum": 500, "description": "Default 50"}})},
 ])
+
+
+def _write(tool: dict[str, Any], destructive: bool, idempotent: bool = False) -> dict[str, Any]:
+    tool["annotations"] = {"title": tool["title"], "readOnlyHint": False, "destructiveHint": destructive,
+                           "idempotentHint": idempotent, "openWorldHint": False}
+    return tool
+
+
+ID_ARG = {"type": "integer", "minimum": 0, "description": "Id, as listed by the matching list tool"}
+ENABLED_ARG = {"type": "boolean"}
+MAC_LIST = {"type": "array", "items": {"type": "string"}, "minItems": 1, "description": "MAC addresses, e.g. AA:BB:CC:DD:EE:FF"}
+WRITE_TOOLS = [
+    _write({"name": "set_wifi_enabled", "title": "Wi-Fi on or off",
+            "description": "Turn the whole Wi-Fi of the Freebox on or off. Turning it off cuts every wireless device.",
+            "inputSchema": schema({"enabled": ENABLED_ARG}, ["enabled"])}, True, True),
+    _write({"name": "set_wifi_network_enabled", "title": "Wi-Fi network on or off",
+            "description": "Turn one Wi-Fi network (BSS, id from get_wifi) on or off.",
+            "inputSchema": schema({"network_id": {"type": "string", "description": "BSS id from get_wifi, e.g. 00:24:D4:AA:BB:CC"},
+                                   "enabled": ENABLED_ARG}, ["network_id", "enabled"])}, True, True),
+    _write({"name": "create_guest_wifi_access", "title": "Create guest Wi-Fi access",
+            "description": "Create a guest Wi-Fi access code and return it, to give to a visitor.",
+            "inputSchema": schema({"description": {"type": "string", "description": "Who it is for"},
+                                   "hours": {"type": "integer", "minimum": 0, "maximum": 8760, "description": "Validity in hours, 0 = no limit (default 24)"},
+                                   "max_uses": {"type": "integer", "minimum": 0, "maximum": 100, "description": "Devices allowed, 0 = no limit (default 0)"},
+                                   "internet_only": {"type": "boolean", "description": "Only Internet, no access to the home network (default true)"},
+                                   "code": {"type": "string", "minLength": 8, "maxLength": 63, "description": "Code to use; generated when omitted"}},
+                                  ["description"])}, False),
+    _write({"name": "delete_guest_wifi_access", "title": "Delete guest Wi-Fi access",
+            "description": "Delete a guest Wi-Fi access code (id from list_guest_wifi_access).",
+            "inputSchema": schema({"id": ID_ARG}, ["id"])}, True, True),
+    _write({"name": "add_port_forward", "title": "Add port forwarding",
+            "description": "Forward ports of the public IP to a device of the network (router mode only).",
+            "inputSchema": schema({"lan_ip": {"type": "string", "description": "Device IPv4"},
+                                   "lan_port": {"type": "integer", "minimum": 1, "maximum": 65535},
+                                   "wan_port": {"type": "integer", "minimum": 1, "maximum": 65535, "description": "First public port"},
+                                   "wan_port_end": {"type": "integer", "minimum": 1, "maximum": 65535, "description": "Last public port (default wan_port)"},
+                                   "protocol": {"type": "string", "enum": ["tcp", "udp"], "description": "Default tcp"},
+                                   "comment": {"type": "string"},
+                                   "source_ip": {"type": "string", "description": "Only from this IP (default any)"}},
+                                  ["lan_ip", "lan_port", "wan_port"])}, False),
+    _write({"name": "set_port_forward_enabled", "title": "Port forwarding on or off",
+            "description": "Enable or disable a port forwarding rule (id from list_port_forwards).",
+            "inputSchema": schema({"id": ID_ARG, "enabled": ENABLED_ARG}, ["id", "enabled"])}, True, True),
+    _write({"name": "delete_port_forward", "title": "Delete port forwarding",
+            "description": "Delete a port forwarding rule (id from list_port_forwards).",
+            "inputSchema": schema({"id": ID_ARG}, ["id"])}, True, True),
+    _write({"name": "add_dhcp_static_lease", "title": "Add DHCP reservation",
+            "description": "Always give the same IP to a device (router mode only).",
+            "inputSchema": schema({"mac": {"type": "string"}, "ip": {"type": "string"}, "comment": {"type": "string"}},
+                                  ["mac", "ip"])}, False),
+    _write({"name": "delete_dhcp_static_lease", "title": "Delete DHCP reservation",
+            "description": "Delete a DHCP reservation (id from list_dhcp_leases, usually the MAC address).",
+            "inputSchema": schema({"id": {"type": "string"}}, ["id"])}, True, True),
+    _write({"name": "block_devices", "title": "Block devices",
+            "description": "Cut the Internet access of devices with a parental control rule. Needs the 'parental' right.",
+            "inputSchema": schema({"macs": MAC_LIST, "description": {"type": "string"}}, ["macs"])}, True),
+    _write({"name": "set_parental_filter_mode", "title": "Parental control mode",
+            "description": "Set the mode of a parental control rule: 'allowed', 'denied', 'webonly', or 'schedule' to follow its planning.",
+            "inputSchema": schema({"id": ID_ARG, "mode": {"type": "string", "enum": ["allowed", "denied", "webonly", "schedule"]}},
+                                  ["id", "mode"])}, True, True),
+    _write({"name": "delete_parental_filter", "title": "Delete parental control rule",
+            "description": "Delete a parental control rule (id from list_parental_filters).",
+            "inputSchema": schema({"id": ID_ARG}, ["id"])}, True, True),
+    _write({"name": "mark_calls_read", "title": "Mark calls as read",
+            "description": "Mark one call (id) or every call of the call log as read. Needs the 'calls' right.",
+            "inputSchema": schema({"id": ID_ARG})}, False, True),
+    _write({"name": "delete_call", "title": "Delete a call",
+            "description": "Delete one call of the call log. Needs the 'calls' right.",
+            "inputSchema": schema({"id": ID_ARG}, ["id"])}, True, True),
+    _write({"name": "reboot_freebox", "title": "Reboot the Freebox",
+            "description": "Reboot the Freebox Server: Internet, phone and TV are cut for a few minutes. Pass confirm=true.",
+            "inputSchema": schema({"confirm": {"type": "boolean", "const": True}}, ["confirm"])}, True),
+]
 
 
 def _int(args: dict[str, Any], key: str, default: int, low: int, high: int) -> int:
@@ -447,19 +557,119 @@ class Tools:
         calls = self.client.get("/call/log/") or []
         return calls[:_int(args, "limit", 50, 1, 500)]
 
+    def tool_list_guest_wifi_access(self, args: dict[str, Any]) -> Any:
+        return self.client.get("/wifi/custom_key/") or []
 
-INSTRUCTIONS = ("Read-only access to a Freebox (Freebox OS): box state, Internet connection, history, "
-                "network devices, Wi-Fi, DHCP, port forwarding, switch ports and call log. The first "
-                "call may ask the user to accept the application on the screen of the Freebox.")
+    def tool_list_parental_filters(self, args: dict[str, Any]) -> Any:
+        return self.client.get("/parental/filter/") or []
+
+    # ---------------------------------------------------------------- writes
+
+    def _id(self, args: dict[str, Any], key: str = "id") -> int:
+        try:
+            return int(args[key])
+        except (KeyError, TypeError, ValueError):
+            raise FreeboxError(f"'{key}' must be a number") from None
+
+    def tool_set_wifi_enabled(self, args: dict[str, Any]) -> Any:
+        return self.client.call("PUT", "/wifi/config/", {"enabled": bool(args.get("enabled"))})
+
+    def tool_set_wifi_network_enabled(self, args: dict[str, Any]) -> Any:
+        bss = urllib.parse.quote(str(args.get("network_id") or ""), safe=":")
+        if not bss:
+            raise FreeboxError("'network_id' is required")
+        return self.client.call("PUT", f"/wifi/bss/{bss}", {"config": {"enabled": bool(args.get("enabled"))}})
+
+    def tool_create_guest_wifi_access(self, args: dict[str, Any]) -> Any:
+        code = str(args.get("code") or "") or "".join(secrets.choice("abcdefghjkmnpqrstuvwxyz23456789") for _ in range(12))
+        if not 8 <= len(code) <= 63:
+            raise FreeboxError("'code' must be 8 to 63 characters long")
+        params = {"description": str(args.get("description") or "Guest"),
+                  "duration": _int(args, "hours", 24, 0, 8760) * 3600 if args.get("hours") != 0 else 0,
+                  "maxUseCount": _int(args, "max_uses", 0, 0, 100) if args.get("max_uses") else 0,
+                  "accessType": "net_only" if args.get("internet_only", True) is not False else "full",
+                  "key": code}
+        result = self.client.call("POST", "/wifi/custom_key/", {"params": params}) or {}
+        # The code is the point of this tool: returned under a name the
+        # secret filter lets through.
+        return {"accessCode": code, "id": result.get("id"), "description": params["description"],
+                "hours": params["duration"] // 3600, "maxUses": params["maxUseCount"],
+                "internetOnly": params["accessType"] == "net_only"}
+
+    def tool_delete_guest_wifi_access(self, args: dict[str, Any]) -> Any:
+        return self.client.call("DELETE", f"/wifi/custom_key/{self._id(args)}")
+
+    def tool_add_port_forward(self, args: dict[str, Any]) -> Any:
+        wan = _int(args, "wan_port", 0, 1, 65535)
+        rule = {"enabled": True, "ip_proto": "udp" if args.get("protocol") == "udp" else "tcp",
+                "lan_ip": str(args.get("lan_ip") or ""), "lan_port": _int(args, "lan_port", 0, 1, 65535),
+                "wan_port_start": wan, "wan_port_end": _int(args, "wan_port_end", wan, wan, 65535),
+                "comment": str(args.get("comment") or ""), "src_ip": str(args.get("source_ip") or "0.0.0.0")}
+        return self.client.call("POST", "/fw/redir/", rule)
+
+    def tool_set_port_forward_enabled(self, args: dict[str, Any]) -> Any:
+        return self.client.call("PUT", f"/fw/redir/{self._id(args)}", {"enabled": bool(args.get("enabled"))})
+
+    def tool_delete_port_forward(self, args: dict[str, Any]) -> Any:
+        return self.client.call("DELETE", f"/fw/redir/{self._id(args)}")
+
+    def tool_add_dhcp_static_lease(self, args: dict[str, Any]) -> Any:
+        lease = {"mac": str(args.get("mac") or ""), "ip": str(args.get("ip") or ""), "comment": str(args.get("comment") or "")}
+        return self.client.call("POST", "/dhcp/static_lease/", lease)
+
+    def tool_delete_dhcp_static_lease(self, args: dict[str, Any]) -> Any:
+        lease = urllib.parse.quote(str(args.get("id") or ""), safe=":")
+        if not lease:
+            raise FreeboxError("'id' is required")
+        return self.client.call("DELETE", f"/dhcp/static_lease/{lease}")
+
+    def tool_block_devices(self, args: dict[str, Any]) -> Any:
+        macs = [str(m) for m in args.get("macs") or [] if str(m).strip()]
+        if not macs:
+            raise FreeboxError("'macs' lists at least one MAC address")
+        rule = {"macs": macs, "desc": str(args.get("description") or "MCP Gateway"), "forced": True, "forced_mode": "denied"}
+        return self.client.call("POST", "/parental/filter/", rule)
+
+    def tool_set_parental_filter_mode(self, args: dict[str, Any]) -> Any:
+        mode = args.get("mode")
+        if mode not in ("allowed", "denied", "webonly", "schedule"):
+            raise FreeboxError("'mode' must be allowed, denied, webonly or schedule")
+        body = {"forced": False} if mode == "schedule" else {"forced": True, "forced_mode": mode}
+        return self.client.call("PUT", f"/parental/filter/{self._id(args)}", body)
+
+    def tool_delete_parental_filter(self, args: dict[str, Any]) -> Any:
+        return self.client.call("DELETE", f"/parental/filter/{self._id(args)}")
+
+    def tool_mark_calls_read(self, args: dict[str, Any]) -> Any:
+        if args.get("id") is not None:
+            return self.client.call("PUT", f"/call/log/{self._id(args)}", {"new": False})
+        return self.client.call("POST", "/call/log/mark_all_as_read/")
+
+    def tool_delete_call(self, args: dict[str, Any]) -> Any:
+        return self.client.call("DELETE", f"/call/log/{self._id(args)}")
+
+    def tool_reboot_freebox(self, args: dict[str, Any]) -> Any:
+        if args.get("confirm") is not True:
+            raise FreeboxError("pass confirm=true to reboot the Freebox")
+        self.client.call("POST", "/system/reboot/")
+        return {"rebooting": True, "note": "The Freebox restarts: Internet, phone and TV come back in a few minutes."}
+
+
+INSTRUCTIONS = ("Access to a Freebox (Freebox OS): box state, Internet connection, history, network devices, "
+                "Wi-Fi, guest access, DHCP, port forwarding, parental control, switch ports and call log. {writes} "
+                "The first call may ask the user to accept the application on the screen of the Freebox.")
 
 
 def Server(tools: Tools) -> mcp_stdio.Server:  # noqa: N802
-    return mcp_stdio.Server(TOOLS, tools.call, SERVER_INFO, INSTRUCTIONS, "freebox")
+    writes = tools.client.allow_write
+    text = INSTRUCTIONS.format(writes="Write tools change the Freebox: confirm with the user before using them."
+                               if writes else "Read only.")
+    return mcp_stdio.Server(TOOLS + (WRITE_TOOLS if writes else []), tools.call, SERVER_INFO, text, "freebox")
 
 
 PAIRING_MESSAGES = {
     "pending": ('ACTION REQUIRED: on the screen of the Freebox Server, accept the application '
-                f'"{APP_NAME}". The request expires after a few minutes.'),
+                '"{app}". The request expires after a few minutes.'),
     "granted": "paired with {model}: the application is authorized, the tools can read the Freebox",
     "denied": ('the authorization was refused on the Freebox. To ask again: "Pair again" on the server '
                "in the add-on page, or call a tool"),
@@ -489,7 +699,7 @@ def watch_pairing(client: FreeboxClient, interval: float = 5.0, stop: threading.
         status = start_pairing(client)
         if status != last and status != "unreachable":
             model = (client._discovery or {}).get("box_model_name") or "the Freebox"
-            log(PAIRING_MESSAGES.get(status, f"pairing status: {status}").format(model=model))
+            log(PAIRING_MESSAGES.get(status, f"pairing status: {status}").format(model=model, app=client.app_name))
         last = status
         stop.wait(interval)
 
@@ -503,6 +713,7 @@ def main() -> int:
             (env.get("FREEBOX_DEVICE_NAME") or "MCP Gateway").strip(),
             env.get("FREEBOX_VERIFY_SSL", "").strip().lower() == "true",
             float(env.get("FREEBOX_TIMEOUT") or 20),
+            allow_write=env.get("FREEBOX_ALLOW_WRITE", "").strip().lower() == "true",
         )
     except (FreeboxError, ValueError) as exc:
         log(str(exc))

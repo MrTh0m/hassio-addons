@@ -152,6 +152,13 @@ textarea.big { min-height: 320px; }
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .seg button { border: none; border-radius: 0; }
 .seg button.active { background: var(--accent); color: var(--accent-text); }
+.chip.a-full { background: color-mix(in srgb, var(--accent) 16%, var(--card)); color: var(--text); }
+.chip.a-read { background: color-mix(in srgb, var(--ok) 18%, var(--card)); color: var(--text); }
+.chip.a-none { text-decoration: line-through; opacity: .7; }
+.acc { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.acc:last-child { border-bottom: none; }
+.acc .seg button { padding: 5px 10px; font-size: .85rem; }
+.acc .seg button.def:not(.active) { box-shadow: inset 0 -2px 0 var(--accent); }
 .tools { border: 1px solid var(--line); border-radius: 8px; max-height: 300px; overflow: auto; margin-top: 8px; }
 .tool { display: flex; gap: 8px; padding: 7px 10px; border-bottom: 1px solid var(--line); align-items: flex-start; }
 .tool:last-child { border-bottom: none; }
@@ -203,7 +210,7 @@ const I18N = {
     rawSaved: "File saved.", liveWait: "checking…", localStarting: "starting…",
     isolated: "Start a separate process for each client session (slower; only for servers that need sampling or elicitation)",
     endpointFull: "Full endpoint (Streamable HTTP)", endpointRo: "Read-only endpoint: only the tools known to be reads",
-    clients: "Clients", addClient: "New client", clientName: "Client name", clientHelp: "Each client gets its own key, sent as the header Authorization: Bearer <key>. A read-only client only gets read tools, whatever the endpoint. Changes take effect when you apply them.",
+    clients: "Clients", addClient: "New client", clientName: "Client name", clientHelp: "Each client gets its own key, sent as the header Authorization: Bearer <key>. Access is set per server with the Access button. Changes take effect when you apply them.",
     pFull: "Full", pReadonly: "Read-only", fromOptions: "set in the add-on options", delClient: "Delete the client \"%s\"? It will not be able to connect any more.",
     regenClient: "Create a new key for \"%s\"? It will have to be updated in that client.",
     seen: "seen %t ago", notSeen: "not seen since the add-on started", calls: "%n call(s) in 24 h", deniedN: "%n refused", lastTool: "last: %s",
@@ -221,10 +228,14 @@ const I18N = {
     collapseAll: "Compact view", expandAll: "Detailed view",
     pairOk: "paired: %s", pair_pending: "Waiting for your approval on the Freebox", pair_denied: "Refused on the Freebox",
     pair_timeout: "Request expired", pair_unknown: "Request forgotten by the Freebox", pair_none: "Not paired",
-    pairPendingHelp: "On the screen of the Freebox Server, accept the application \"MCP Gateway (lecture seule)\". This page updates by itself.",
+    pairPendingHelp: "On the screen of the Freebox Server, accept the application \"MCP Gateway\". This page updates by itself.",
     pairAgainHelp: "Ask the Freebox again, then accept the request on its screen within a few minutes.",
     pairAgain: "Pair again", pairAgainConfirm: "Forget the current pairing and ask the Freebox again? You will have to accept the new request on its screen.",
     pairRequested: "A new request is sent to the Freebox: accept it on its screen.",
+    aFull: "Full", aRead: "Read", aNone: "None", byDefault: "default: %s ·", access: "Access", accessOf: "Access of %s",
+    defaultAccess: "Default access", defaultAccessHelp: "For the servers not set below, and the servers added later.",
+    accessHelp2: "Choose what this client may use on each server: nothing, only the reads, or everything. A read-only server and the read-only endpoint stay limited to reads. Apply the changes to take them into account.",
+    followsDefault: "default", serverRo: "read-only server", disabled: "disabled", saved: "Saved. Apply the changes.",
   },
   fr: {
     running: "En marche", stopped: "Arrêtée", idle: "Aucun serveur actif", error: "Erreur",
@@ -257,7 +268,7 @@ const I18N = {
     rawSaved: "Fichier enregistré.", liveWait: "vérification…", localStarting: "démarrage…",
     isolated: "Lancer un processus séparé pour chaque session client (plus lent ; seulement pour les serveurs qui ont besoin de sampling ou d'elicitation)",
     endpointFull: "Adresse complète (Streamable HTTP)", endpointRo: "Adresse lecture seule : uniquement les outils reconnus comme lecture",
-    clients: "Clients", addClient: "Nouveau client", clientName: "Nom du client", clientHelp: "Chaque client a sa propre clé, à envoyer dans l'en-tête Authorization: Bearer <clé>. Un client en lecture seule n'obtient que les outils de lecture, quelle que soit l'adresse. Les changements prennent effet quand vous les appliquez.",
+    clients: "Clients", addClient: "Nouveau client", clientName: "Nom du client", clientHelp: "Chaque client a sa propre clé, à envoyer dans l'en-tête Authorization: Bearer <clé>. L'accès se règle serveur par serveur avec le bouton Accès. Les changements prennent effet quand vous les appliquez.",
     pFull: "Complet", pReadonly: "Lecture seule", fromOptions: "défini dans les options de l'add-on", delClient: "Supprimer le client « %s » ? Il ne pourra plus se connecter.",
     regenClient: "Créer une nouvelle clé pour « %s » ? Il faudra la mettre à jour dans ce client.",
     seen: "vu il y a %t", notSeen: "pas vu depuis le démarrage de l'add-on", calls: "%n appel(s) en 24 h", deniedN: "%n refusé(s)", lastTool: "dernier : %s",
@@ -275,10 +286,14 @@ const I18N = {
     collapseAll: "Vue compacte", expandAll: "Vue détaillée",
     pairOk: "appairée : %s", pair_pending: "En attente de votre validation sur la Freebox", pair_denied: "Refusée sur la Freebox",
     pair_timeout: "Demande expirée", pair_unknown: "Demande oubliée par la Freebox", pair_none: "Non appairée",
-    pairPendingHelp: "Sur l'écran du Freebox Server, acceptez l'application « MCP Gateway (lecture seule) ». Cette page se met à jour toute seule.",
+    pairPendingHelp: "Sur l'écran du Freebox Server, acceptez l'application « MCP Gateway ». Cette page se met à jour toute seule.",
     pairAgainHelp: "Relancez la demande, puis acceptez-la sur l'écran de la Freebox dans les minutes qui suivent.",
     pairAgain: "Relancer l'appairage", pairAgainConfirm: "Oublier l'appairage actuel et redemander à la Freebox ? Il faudra accepter la nouvelle demande sur son écran.",
     pairRequested: "Nouvelle demande envoyée à la Freebox : acceptez-la sur son écran.",
+    aFull: "Complet", aRead: "Lecture", aNone: "Aucun", byDefault: "par défaut : %s ·", access: "Accès", accessOf: "Accès de %s",
+    defaultAccess: "Accès par défaut", defaultAccessHelp: "Pour les serveurs non réglés ci-dessous, et ceux ajoutés plus tard.",
+    accessHelp2: "Choisissez ce que ce client peut utiliser sur chaque serveur : rien, seulement la lecture, ou tout. Un serveur en lecture seule et l'adresse lecture seule restent limités à la lecture. Appliquez les modifications pour les prendre en compte.",
+    followsDefault: "par défaut", serverRo: "serveur en lecture seule", disabled: "désactivé", saved: "Enregistré. Appliquez les modifications.",
   }
 };
 const LANG = (navigator.language || "en").toLowerCase().startsWith("fr") ? "fr" : "en";
@@ -401,6 +416,17 @@ function ago(ts) {
   return s < 60 ? `${s} s` : s < 3600 ? `${Math.round(s / 60)} min` : s < 86400 ? `${Math.round(s / 3600)} h` : `${Math.round(s / 86400)} j`;
 }
 
+const PROFILE_ACCESS = { full: "full", readonly: "read", none: "none" };
+function accessOf(c, server) {
+  const v = (c.servers || {})[server];
+  return v || PROFILE_ACCESS[c.profile] || "full";
+}
+// What a client really gets on a server: a read-only server caps it to reads.
+function effectiveAccess(c, server) {
+  const a = accessOf(c, server);
+  return a === "full" && S.servers[server]?.readOnly ? "read" : a;
+}
+
 function clientRow(c) {
   const shown = SHOWN.has(c.name);
   const key = shown ? c.key : "•".repeat(20) + c.key.slice(-4);
@@ -409,10 +435,13 @@ function clientRow(c) {
     a.denied ? T("deniedN", { n: a.denied }) : ""].filter(Boolean).join(" · ") : T("notSeen");
   const from = a ? [a.lastIp, appName(a.lastUa), a.lastTool ? T("lastTool", { s: a.lastTool }) : ""].filter(Boolean).join(" · ") : "";
   const fromPage = c.source === "page";
-  const profile = fromPage ? `<select data-cprofile="${esc(c.name)}" style="width:auto">
-      <option value="full" ${c.profile === "full" ? "selected" : ""}>${T("pFull")}</option>
-      <option value="readonly" ${c.profile === "readonly" ? "selected" : ""}>${T("pReadonly")}</option></select>`
-    : `<span class="chip">${T("pFull")} · ${T("fromOptions")}</span>`;
+  const servers = Object.keys(S.servers).filter((n) => !S.servers[n].disabled);
+  const label = { full: T("aFull"), read: T("aRead"), none: T("aNone") };
+  const profile = fromPage
+    ? `<span class="muted small">${esc(T("byDefault", { s: label[PROFILE_ACCESS[c.profile]] }))}</span>${servers.map((n) => {
+        const a = effectiveAccess(c, n);
+        return `<span class="chip a-${a}" title="${esc(label[a])}">${esc(n)} · ${esc(label[a])}</span>`; }).join("")}`
+    : `<span class="chip">${T("aFull")} · ${T("fromOptions")}</span>`;
   return `<div class="server client"><div class="body">
       <div class="spread"><h3 class="mono" style="margin:0">${esc(c.name)}</h3>
         <span class="small ${a?.denied ? "" : "muted"}">${esc(activity)}</span></div>
@@ -422,14 +451,15 @@ function clientRow(c) {
         <button class="link" data-copy="${esc("Bearer " + c.key)}">${T("copy")}</button></div>
       <div class="row" style="margin-top:8px">${profile}</div>
     </div>
-    <div class="row"><button data-cact="${esc(c.name)}">${T("activity")}</button>${fromPage ? `<button data-cregen="${esc(c.name)}">${T("regenerate")}</button>
+    <div class="row">${fromPage ? `<button class="primary" data-caccess="${esc(c.name)}">${T("access")}</button>` : ""}<button data-cact="${esc(c.name)}">${T("activity")}</button>${fromPage ? `<button data-cregen="${esc(c.name)}">${T("regenerate")}</button>
       <button class="danger" data-cdel="${esc(c.name)}">${T("del")}</button>` : ""}</div>
   </div>`;
 }
 
 function openClient() {
   openDialog(T("addClient"), `<label class="field"><span>${T("clientName")} *</span><input type="text" id="c_name" placeholder="claude-ai"><small>${esc(T("nameHelp").split(".")[0])}.</small></label>
-    <div class="field"><div class="seg" id="c_prof"><button data-p="full" class="active">${T("pFull")}</button><button data-p="readonly">${T("pReadonly")}</button></div></div>`,
+    <div class="field"><span>${T("defaultAccess")}</span><div class="seg" id="c_prof"><button data-p="full" class="active">${T("aFull")}</button><button data-p="readonly">${T("aRead")}</button><button data-p="none">${T("aNone")}</button></div>
+    <small>${esc(T("defaultAccessHelp"))}</small></div>`,
     `<button id="c_cancel">${T("cancel")}</button><button class="primary" id="c_save">${T("save")}</button>`);
   let profile = "full";
   dlg.querySelectorAll("#c_prof button").forEach((b) => b.onclick = () => {
@@ -439,8 +469,52 @@ function openClient() {
   dlg.querySelector("#c_cancel").onclick = () => dlg.close();
   dlg.querySelector("#c_save").onclick = async () => {
     try {
-      S = await api("clients", { method: "POST", body: { name: input.value.trim(), profile } });
-      SHOWN.add(input.value.trim()); dlg.close(); render();
+      const name = input.value.trim();
+      S = await api("clients", { method: "POST", body: { name, profile } });
+      SHOWN.add(name); dlg.close(); render();
+      openAccess(name); // choose the servers right away
+    } catch (e) { toast(e.message); }
+  };
+}
+
+// Access of a client, server by server: none, read or full.
+function openAccess(name) {
+  const c = S.clients.find((x) => x.name === name);
+  if (!c) return;
+  let profile = c.profile;
+  const chosen = { ...(c.servers || {}) }; // exceptions to the default
+  const label = { full: T("aFull"), read: T("aRead"), none: T("aNone") };
+  const seg = (id, value, def, disabled = []) => `<div class="seg" data-acc="${esc(id)}">${["none", "read", "full"].map((v) =>
+    `<button type="button" data-v="${v}" class="${v === value ? "active" : ""} ${v === def ? "def" : ""}" ${disabled.includes(v) ? "disabled" : ""}>${label[v]}</button>`).join("")}</div>`;
+  const draw = () => {
+    const def = PROFILE_ACCESS[profile];
+    const names = Object.keys(S.servers).sort();
+    dlg.querySelector("#acc_body").innerHTML = `
+      <div class="acc"><div><strong>${T("defaultAccess")}</strong><div class="muted small">${esc(T("defaultAccessHelp"))}</div></div>
+        <div class="seg" id="acc_def">${[["none", "none"], ["readonly", "read"], ["full", "full"]].map(([p, v]) =>
+          `<button type="button" data-p="${p}" class="${p === profile ? "active" : ""}">${label[v]}</button>`).join("")}</div></div>
+      ${names.map((n) => {
+        const s = S.servers[n];
+        const value = chosen[n] || def;
+        const notes = [chosen[n] ? "" : T("followsDefault"), s.readOnly ? T("serverRo") : "", s.disabled ? T("disabled") : "",
+                       !accessCounts(s) ? T("unclassified") : ""].filter(Boolean).join(" · ");
+        return `<div class="acc"><div style="min-width:0"><span class="mono">${esc(n)}</span>
+          ${notes ? `<div class="muted small">${esc(notes)}</div>` : ""}</div>${seg(n, value, def, s.readOnly ? ["full"] : [])}</div>`;
+      }).join("")}`;
+    dlg.querySelectorAll("#acc_def button").forEach((b) => b.onclick = () => { profile = b.dataset.p; draw(); });
+    dlg.querySelectorAll("[data-acc]").forEach((g) => g.querySelectorAll("button").forEach((b) => b.onclick = () => {
+      const n = g.dataset.acc, v = b.dataset.v;
+      if (v === PROFILE_ACCESS[profile]) delete chosen[n]; else chosen[n] = v;
+      draw(); }));
+  };
+  openDialog(T("accessOf", { s: name }), `<p class="muted small" style="margin-top:0">${esc(T("accessHelp2"))}</p><div id="acc_body"></div>`,
+    `<button id="acc_cancel">${T("cancel")}</button><button class="primary" id="acc_save">${T("save")}</button>`);
+  draw();
+  dlg.querySelector("#acc_cancel").onclick = () => dlg.close();
+  dlg.querySelector("#acc_save").onclick = async () => {
+    try {
+      S = await api("clients/" + encodeURIComponent(name), { method: "PUT", body: { profile, servers: chosen } });
+      dlg.close(); render(); toast(T("saved"));
     } catch (e) { toast(e.message); }
   };
 }
@@ -626,8 +700,7 @@ function bindMain() {
   const act = (fn) => async (e) => { try { S = await fn(e.currentTarget.dataset); render(); } catch (err) { alert(err.message); } };
   document.querySelectorAll("[data-ceye]").forEach((b) => b.onclick = () => {
     const n = b.dataset.ceye; SHOWN.has(n) ? SHOWN.delete(n) : SHOWN.add(n); render(); });
-  document.querySelectorAll("[data-cprofile]").forEach((sel) => sel.onchange = act(() =>
-    api("clients/" + encodeURIComponent(sel.dataset.cprofile), { method: "PUT", body: { profile: sel.value } })));
+  document.querySelectorAll("[data-caccess]").forEach((b) => b.onclick = () => openAccess(b.dataset.caccess));
   document.querySelectorAll("[data-cregen]").forEach((b) => b.onclick = act(async (d) => {
     if (!confirm(T("regenClient", { s: d.cregen }))) return S;
     SHOWN.add(d.cregen);

@@ -42,6 +42,7 @@ class FakeFreebox:
         self.challenge = "chal-1"
         self.expire_next = False
         self.methods = []
+        self.writes = []
         self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
         self.url = f"http://127.0.0.1:{self.httpd.server_address[1]}"
@@ -104,12 +105,34 @@ class FakeFreebox:
                             fake.sessions.add(token)
                             return self._ok({"session_token": token, "permissions": fake.rights})
                     return self._err("invalid_token", 403)
+                if path in ("/api/v15/wifi/custom_key/", "/api/v15/fw/redir/", "/api/v15/dhcp/static_lease/",
+                            "/api/v15/parental/filter/", "/api/v15/call/log/mark_all_as_read/", "/api/v15/system/reboot/"):
+                    if not self._authed():
+                        return
+                    fake.writes.append(("POST", path[len("/api/v15"):], body))
+                    if path.endswith("parental/filter/") and not fake.rights.get("parental"):
+                        return self._err("insufficient_rights", 403, missing_right="parental")
+                    return self._ok({"id": 7, **(body or {})})
                 if path == "/api/v15/rrd/":
                     if not self._authed():
                         return
                     rows = [{"time": body["date_start"] + i * 60, "rate_down": i} for i in range(1000)]
                     return self._ok({"date_start": body["date_start"], "date_end": body["date_end"], "data": rows})
                 self._err("invalid_request", 404)
+
+            def _change(self, method):
+                fake.methods.append((method, self.path))
+                body = self._body()
+                if not self._authed():
+                    return
+                fake.writes.append((method, urlparse(self.path).path[len("/api/v15"):], body))
+                return self._ok(body or {})
+
+            def do_PUT(self):
+                self._change("PUT")
+
+            def do_DELETE(self):
+                self._change("DELETE")
 
             def do_GET(self):
                 fake.methods.append(("GET", self.path))
@@ -151,6 +174,7 @@ class FakeFreebox:
                     "/fw/redir/": [{"lan_port": 443, "wan_port_start": 443, "lan_ip": "192.168.1.41"}],
                     "/switch/status/": [{"id": 1, "link": "up", "speed": "10000"}],
                     "/call/log/": [{"number": "0102030405", "type": "missed"}] * 80,
+                    "/wifi/custom_key/": [{"id": 1, "remaining": 3600, "params": {"key": "guestsecret", "description": "Paul"}}],
                 }
                 if path in routes:
                     return self._ok(routes[path])
@@ -384,3 +408,103 @@ def test_watcher_follows_the_pairing(box, store, capsys):
     err = capsys.readouterr().err
     assert "ACTION REQUIRED" in err and "paired with Freebox v9 (r1)" in err
     assert err.count("ACTION REQUIRED") == 2 and "tok-" not in err
+
+
+def write_tools(box, store, **rights):
+    box.rights.update(rights)
+    tools = fb.Tools(fb.FreeboxClient(box.url, store, allow_write=True))
+    error, text = call(tools, "get_box_info")
+    box.accept_all()
+    return tools
+
+
+def test_write_tools_are_off_by_default(box, store):
+    tools = paired(box, store)
+    listed = fb.Server(tools).handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
+    assert {t["name"] for t in listed} == {t["name"] for t in fb.TOOLS}
+    error, text = call(tools, "reboot_freebox", {"confirm": True})
+    assert error and "unknown tool" in text
+    with pytest.raises(fb.FreeboxError, match="read-only"):
+        tools.client.call("POST", "/system/reboot/")
+    assert box.writes == []
+
+
+def test_write_tools_when_allowed(box, store):
+    tools = write_tools(box, store, parental=True, calls=True)
+    server = fb.Server(tools)
+    listed = {t["name"]: t for t in server.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]}
+    assert set(listed) == {t["name"] for t in fb.TOOLS + fb.WRITE_TOOLS}
+    assert listed["reboot_freebox"]["annotations"]["destructiveHint"] is True
+    assert all(listed[t["name"]]["annotations"]["readOnlyHint"] is False for t in fb.WRITE_TOOLS)
+    assert "confirm with the user" in server.instructions
+
+    def ok(name, args):
+        error, value = call(tools, name, args)
+        assert not error, value
+        return value
+
+    ok("set_wifi_enabled", {"enabled": False})
+    ok("set_wifi_network_enabled", {"network_id": "00:24:D4:AA:BB:CC", "enabled": True})
+    guest = ok("create_guest_wifi_access", {"description": "Paul", "hours": 48})
+    assert len(guest["accessCode"]) == 12 and guest["hours"] == 48 and guest["internetOnly"] is True
+    unlimited = ok("create_guest_wifi_access", {"description": "Famille", "hours": 0, "code": "bienvenue123",
+                                                "internet_only": False})
+    assert unlimited["accessCode"] == "bienvenue123" and unlimited["hours"] == 0
+    ok("delete_guest_wifi_access", {"id": 1})
+    ok("add_port_forward", {"lan_ip": "192.168.1.41", "lan_port": 443, "wan_port": 8443})
+    ok("set_port_forward_enabled", {"id": 3, "enabled": False})
+    ok("delete_port_forward", {"id": 3})
+    ok("add_dhcp_static_lease", {"mac": "00:11:22:33:44:55", "ip": "192.168.1.50"})
+    ok("delete_dhcp_static_lease", {"id": "00:11:22:33:44:55"})
+    ok("block_devices", {"macs": ["00:11:22:33:44:55"], "description": "console"})
+    ok("set_parental_filter_mode", {"id": 7, "mode": "schedule"})
+    ok("set_parental_filter_mode", {"id": 7, "mode": "webonly"})
+    ok("delete_parental_filter", {"id": 7})
+    ok("mark_calls_read", {})
+    ok("mark_calls_read", {"id": 12})
+    ok("delete_call", {"id": 12})
+    assert call(tools, "reboot_freebox", {})[0]  # needs confirm=true
+    ok("reboot_freebox", {"confirm": True})
+    writes = [(m, p) for m, p, _ in box.writes]
+    assert writes == [
+        ("PUT", "/wifi/config/"), ("PUT", "/wifi/bss/00:24:D4:AA:BB:CC"),
+        ("POST", "/wifi/custom_key/"), ("POST", "/wifi/custom_key/"), ("DELETE", "/wifi/custom_key/1"),
+        ("POST", "/fw/redir/"), ("PUT", "/fw/redir/3"), ("DELETE", "/fw/redir/3"),
+        ("POST", "/dhcp/static_lease/"), ("DELETE", "/dhcp/static_lease/00:11:22:33:44:55"),
+        ("POST", "/parental/filter/"), ("PUT", "/parental/filter/7"), ("PUT", "/parental/filter/7"),
+        ("DELETE", "/parental/filter/7"),
+        ("POST", "/call/log/mark_all_as_read/"), ("PUT", "/call/log/12"), ("DELETE", "/call/log/12"),
+        ("POST", "/system/reboot/"),
+    ]
+    bodies = {i: b for i, (_, _, b) in enumerate(box.writes)}
+    assert bodies[0] == {"enabled": False}
+    assert bodies[2]["params"]["duration"] == 48 * 3600 and bodies[2]["params"]["accessType"] == "net_only"
+    assert bodies[3]["params"]["duration"] == 0 and bodies[3]["params"]["accessType"] == "full"
+    assert bodies[5] == {"enabled": True, "ip_proto": "tcp", "lan_ip": "192.168.1.41", "lan_port": 443,
+                         "wan_port_start": 8443, "wan_port_end": 8443, "comment": "", "src_ip": "0.0.0.0"}
+    assert bodies[10] == {"macs": ["00:11:22:33:44:55"], "desc": "console", "forced": True, "forced_mode": "denied"}
+    assert bodies[11] == {"forced": False} and bodies[12] == {"forced": True, "forced_mode": "webonly"}
+    assert bodies[15] == {"new": False}
+
+
+def test_guest_codes_hidden_when_listed(box, store):
+    tools = paired(box, store)
+    _, keys = call(tools, "list_guest_wifi_access")
+    assert keys[0]["params"]["key"] == "<hidden>" and "guestsecret" not in json.dumps(keys)
+
+
+def test_only_listed_writes_even_when_allowed(box, store):
+    tools = write_tools(box, store)
+    for method, path in [("PUT", "/lan/config/"), ("POST", "/system/shutdown/"), ("DELETE", "/wifi/bss/x"),
+                         ("PUT", "/wifi/bss/a/b"), ("POST", "/fw/redir/1"), ("DELETE", "/fw/redir/abc")]:
+        with pytest.raises(fb.FreeboxError, match="not a write"):
+            tools.client.call(method, path, {})
+    error, text = call(tools, "block_devices", {"macs": ["aa"]})
+    assert error and "'parental' right" in text
+    assert call(tools, "set_parental_filter_mode", {"id": 1, "mode": "off"})[0]
+
+
+def test_application_name_follows_the_mode(box, store):
+    write_tools(box, store)
+    assert fb.FreeboxClient(box.url, store, allow_write=True).app_name == "MCP Gateway"
+    assert fb.FreeboxClient(box.url, store).app_name == "MCP Gateway (lecture seule)"
