@@ -5,8 +5,9 @@ of MCP servers run inside the add-on (stdio, via `npx`/`uvx`) or reached over
 the network (Streamable HTTP or SSE). Built on
 [agentgateway](https://agentgateway.dev).
 
-- Web page in the sidebar, with a catalog of ready-made servers and of MCP bundles (`.mcpb`)
-  from bundle repositories, installed in one click and kept up to date
+- Web page in the sidebar, with a catalog of MCP servers from repositories in the MCP Registry
+  format (bundles `.mcpb`, pypi and npm packages, remote servers), installed in one click and kept
+  up to date
 - Same `mcpServers` format as Claude Desktop
 - One API key per client, Full or Read-only, with its last activity
 - Tools classified as read or write; read-only servers, and a `/readonly/mcp`

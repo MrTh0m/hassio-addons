@@ -12,6 +12,8 @@ Standard library only.
 from __future__ import annotations
 
 import collections
+import contextlib
+import fcntl
 import hashlib
 import secrets
 import json
@@ -28,7 +30,6 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 
-sys.path.insert(0, str(Path(__file__).resolve().parent / "servers"))
 
 import bundles as bundles_mod
 import clients as clients_mod
@@ -432,16 +433,47 @@ FREEBOX_SERVER = "freebox_mcp.py"
 FREEBOX_TOKEN_FILE = "/data/freebox_token.json"
 
 
+class FreeboxTokens:
+    """The token file of a Freebox server (one entry per box), read for the
+    pairing state and emptied to pair again. Same file format and lock as
+    the Freebox server, which may write it at the same time."""
+
+    def __init__(self, path: str) -> None:
+        self.path = path
+
+    @contextlib.contextmanager
+    def locked(self):
+        os.makedirs(os.path.dirname(self.path) or ".", exist_ok=True)
+        with open(self.path + ".lock", "a+") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(lock, fcntl.LOCK_UN)
+
+    def read(self) -> dict[str, Any]:
+        try:
+            data = json.loads(Path(self.path).read_text(encoding="utf-8"))
+            return data if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def clear(self) -> None:
+        tmp = self.path + ".tmp"
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write("{}")
+        os.replace(tmp, self.path)
+
+
 def freebox_store(spec: Any):
-    """Token store of a Freebox server entry, or None for other servers."""
+    """Token file of a Freebox server entry, or None for other servers."""
     if not isinstance(spec, dict) or not any(str(a).endswith(FREEBOX_SERVER) for a in spec.get("args") or []):
         return None
-    import freebox_mcp
-
     path = str((spec.get("env") or {}).get("FREEBOX_TOKEN_FILE") or FREEBOX_TOKEN_FILE)
     if path == FREEBOX_TOKEN_FILE:  # follow the data folder of the add-on (tests, Docker)
         path = str(DATA_DIR / "freebox_token.json")
-    return freebox_mcp.TokenStore(path)
+    return FreeboxTokens(path)
 
 
 def pairing_state(servers: dict[str, Any]) -> dict[str, Any]:
@@ -478,7 +510,6 @@ def classify_probe(result: dict[str, Any], entry: dict[str, Any]) -> dict[str, A
 
 
 def make_handler(servers_file: ServersFile, gateway: Gateway):
-    templates_path = APP_DIR / "templates.json"
     index_path = APP_DIR / "web" / "index.html"
 
     def state() -> dict[str, Any]:
@@ -576,8 +607,6 @@ def make_handler(servers_file: ServersFile, gateway: Gateway):
             parts = [unquote(p) for p in route.split("/")] if route else []
             if method == "GET" and parts == ["state"]:
                 return self._json(HTTPStatus.OK, state())
-            if method == "GET" and parts == ["templates"]:
-                return self._send(HTTPStatus.OK, templates_path.read_bytes(), "application/json; charset=utf-8")
             if method == "GET" and parts == ["live"]:
                 return self._json(HTTPStatus.OK, gateway.live())
             if method == "GET" and parts == ["activity"]:
@@ -629,8 +658,7 @@ def make_handler(servers_file: ServersFile, gateway: Gateway):
                 # Forget the saved tokens: the running server asks the Freebox
                 # for a new authorization within a few seconds.
                 with store.locked():
-                    for uid in list(store.read()):
-                        store.put(uid, None)
+                    store.clear()
                 gateway._log(f"[{parts[1]}] pairing reset from the web page: a new authorization will be requested")
                 return self._json(HTTPStatus.OK, state())
             if len(parts) == 2 and parts[0] == "servers":
@@ -710,6 +738,28 @@ def make_handler(servers_file: ServersFile, gateway: Gateway):
     return Handler
 
 
+def migrate_templates(servers_file: ServersFile, store: bundles_mod.Store) -> None:
+    """Move the servers made from the built-in templates of older versions to
+    the catalog entries that replace them. Tried at every start until done."""
+    try:
+        servers = servers_file.load()
+        moved = store.migrate(servers)
+    except (gc.ConfigError, bundles_mod.BundleError, OSError) as err:
+        log(f"servers of older templates not moved yet: {err}")
+        return
+    for name, entry in moved.items():
+        try:
+            servers_file.upsert(name, entry, name)
+        except gc.ConfigError as err:
+            log(f"[{name}] not moved: {err}")
+    left = [n for n, s in servers_file.load().items()
+            if isinstance(s, dict) and s.get("template") in ("omada", "freebox")]
+    if left:
+        log(f"WARNING: {', '.join(left)} still use a built-in server removed from the add-on; "
+            "they will be moved to their bundle at the next start once the bundle repository is reachable, "
+            "or add them again from the catalog")
+
+
 def main() -> int:
     options = load_options()
     try:
@@ -718,6 +768,7 @@ def main() -> int:
         log(f"configuration error: {err}")
         return 2
     gateway = Gateway(servers_file)
+    migrate_templates(servers_file, gateway.bundles)
     try:  # unpacked bundles left behind (an install that was not saved)
         gateway.bundles.cleanup(servers_file.load())
     except gc.ConfigError:

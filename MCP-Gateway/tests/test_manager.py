@@ -297,29 +297,6 @@ def test_crashed_gateway_is_restarted(app, tmp_path):
     assert any("code 7" in line for line in app.gateway.logs)
 
 
-def test_templates_are_valid(app):
-    _, templates = app("GET", "api/templates")
-    gc = app.manager.gc
-    for template in templates["templates"]:
-        values = {f["id"]: ("true" if f["type"] == "bool" else "http://h:1/x" if f["type"] == "url" else "value")
-                  for f in template["fields"]}
-
-        def fill(v):
-            if isinstance(v, str):
-                for k, val in values.items():
-                    v = v.replace("{{" + k + "}}", val)
-                assert "{{" not in v, f"{template['id']}: unknown placeholder in {v}"
-                return v
-            if isinstance(v, list):
-                return [fill(x) for x in v]
-            if isinstance(v, dict):
-                return {k: fill(x) for k, x in v.items()}
-            return v
-
-        gc.validate_entry(template["defaultName"], fill(template["entry"]))
-        assert template["description"]["fr"] and template["description"]["en"]
-
-
 def test_probe_endpoint_stdio(app):
     entry = {"command": FAKE_SERVER[0], "args": FAKE_SERVER[1:]}
     status, result = app("POST", "api/probe", {"name": "fake", "entry": entry})
@@ -399,7 +376,7 @@ def test_probe_http_with_sse_answers():
 
 def test_freebox_pairing_state_and_reset(app):
     token_file = app.data / "freebox_token.json"
-    entry = {"command": "python3", "args": ["/opt/mcp-gateway/servers/freebox_mcp.py"],
+    entry = {"command": "python3", "args": ["/data/bundles/freebox/1.1.0/server/freebox_mcp.py"],
              "env": {"FREEBOX_URL": "http://127.0.0.1:9", "FREEBOX_TOKEN_FILE": str(token_file)}}
     app("PUT", "api/servers/freebox", {"entry": entry, "oldName": None})
     _, state = app("GET", "api/state")

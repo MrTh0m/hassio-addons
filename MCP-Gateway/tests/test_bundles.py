@@ -71,7 +71,12 @@ class Repo:
         self.base = f"http://127.0.0.1:{self.httpd.server_address[1]}"
         self.catalog = self.base + "/catalog.json"
 
-    def publish(self, data, version="1.0.0", name="io.github.t/demo", sha=None, packages=None):
+    def add(self, server, meta=None):
+        """A catalog entry that is not a bundle (package or remote)."""
+        self.entries = [e for e in self.entries if e["server"]["name"] != server["name"]]
+        self.entries.append({"server": server, "_meta": {"io.github.t": meta or {}}})
+
+    def publish(self, data, version="1.0.0", name="io.github.t/demo", sha=None, packages=None, meta=None):
         path = f"/releases/demo-mcp-{version}.mcpb"
         self.files[path] = data
         package = {"registryType": "mcpb", "identifier": self.base + path,
@@ -79,7 +84,7 @@ class Repo:
         self.entries = [e for e in self.entries if e["server"]["name"] != name]
         self.entries.append({"server": {"name": name, "title": "Demo", "description": "A demo", "version": version,
                                         "packages": packages if packages is not None else [package]},
-                             "_meta": {"io.github.t": {"summary_fr": "Une démo"}}})
+                             "_meta": {"io.github.t": {"summary_fr": "Une démo", **(meta or {})}}})
 
     def close(self):
         self.httpd.shutdown()
@@ -259,3 +264,109 @@ def test_versions_compare():
 def test_http_is_refused():
     with pytest.raises(bd.BundleError, match="https"):
         bd.fetch("http://127.0.0.1:9/catalog.json", 10)
+
+
+SYNO = {
+    "name": "io.github.t/synology", "title": "Synology", "description": "NAS", "version": "1.10.0",
+    "packages": [{
+        "registryType": "pypi", "identifier": "mcp-server-synology", "version": "1.10.0", "transport": {"type": "stdio"},
+        "environmentVariables": [
+            {"name": "SYNOLOGY_URL", "value": "{url}", "variables": {"url": {"description": "DSM", "isRequired": True}}},
+            {"name": "SYNOLOGY_PASSWORD", "value": "{password}",
+             "variables": {"password": {"description": "Password", "isRequired": True, "isSecret": True}}},
+            {"name": "VERIFY_SSL", "value": "{verify_ssl}", "variables": {"verify_ssl": {"format": "boolean", "default": "false"}}},
+            {"name": "AUTO_LOGIN", "value": "true"},
+            {"name": "API_TOKEN", "description": "A token", "isSecret": True},
+        ],
+        "packageArguments": [{"type": "named", "name": "--zone", "value": "{tz}", "variables": {"tz": {"default": "Europe/Paris"}}}],
+    }],
+}
+FILES = {
+    "name": "io.github.t/files", "title": "Files", "description": "Files", "version": "2.4.3",
+    "packages": [{"registryType": "npm", "identifier": "@mcp/server-files", "version": "2.4.3", "transport": {"type": "stdio"},
+                  "packageArguments": [{"type": "positional", "valueHint": "path", "default": "/share", "isRequired": True}]}],
+}
+REMOTE = {
+    "name": "io.github.t/ha", "title": "HA", "description": "Home Assistant", "version": "1.0.0",
+    "remotes": [{"type": "streamable-http", "url": "{url}",
+                 "variables": {"url": {"default": "http://homeassistant:8123/api/mcp"}},
+                 "headers": [{"name": "Authorization", "value": "Bearer {token}",
+                              "variables": {"token": {"isRequired": True, "isSecret": True}}}]}],
+}
+DOCKER = {"name": "io.github.t/docker", "title": "D", "description": "D", "version": "1",
+          "packages": [{"registryType": "oci", "identifier": "x/y", "version": "1", "transport": {"type": "stdio"}}]}
+
+
+def test_packages_and_remotes_become_templates(store, repo):
+    gc = pytest.importorskip("generate_config")
+    meta = {"replaces": ["synology"], "deniedTools": ["*delete*"], "defaultName": "nas", "description_fr": "Un NAS",
+            "fields": {"url": {"label": {"en": "DSM address", "fr": "Adresse de DSM"}, "type": "url"}}}
+    repo.add(SYNO, meta)
+    repo.add(FILES)
+    repo.add(REMOTE)
+    repo.add(DOCKER)
+    items = {i["name"]: i for i in store.catalog(refresh=True)["items"]}
+    assert [items[n]["kind"] for n in ("io.github.t/synology", "io.github.t/files", "io.github.t/ha")] == ["pypi", "npm", "remote"]
+    assert not items["io.github.t/docker"]["installable"] and items["io.github.t/docker"]["notInstallable"] == "oci"
+
+    syno = store.install(repo.catalog, "io.github.t/synology")
+    fields = {f["id"]: f for f in syno["fields"]}
+    assert set(fields) == {"url", "password", "verify_ssl", "api_token", "tz"}
+    assert fields["url"]["label"]["fr"] == "Adresse de DSM" and fields["url"]["type"] == "url"
+    assert fields["password"]["type"] == "password" and fields["api_token"]["type"] == "password"
+    assert fields["verify_ssl"]["type"] == "bool" and fields["verify_ssl"]["default"] is False
+    entry = syno["entry"]
+    assert entry["command"] == "uvx" and entry["args"] == ["mcp-server-synology==1.10.0", "--zone", "{{tz}}"]
+    assert entry["env"]["AUTO_LOGIN"] == "true" and entry["env"]["SYNOLOGY_URL"] == "{{url}}"
+    assert entry["deniedTools"] == ["*delete*"] and syno["defaultName"] == "nas" and syno["description"]["fr"] == "Un NAS"
+    assert entry["bundle"]["kind"] == "pypi"
+    gc.validate_entry("nas", bd.fill(entry, {"url": "https://n:5001", "password": "p", "verify_ssl": "false",
+                                             "api_token": "t", "tz": "UTC"}))
+
+    files = store.install(repo.catalog, "io.github.t/files")
+    assert files["entry"]["args"] == ["-y", "@mcp/server-files@2.4.3", "{{path}}"]
+    assert files["fields"][0]["default"] == "/share"
+
+    ha = store.install(repo.catalog, "io.github.t/ha")
+    assert ha["entry"]["url"] == "{{url}}" and ha["entry"]["type"] == "http"
+    assert ha["entry"]["headers"] == {"Authorization": "Bearer {{token}}"}
+    filled = bd.fill(ha["entry"], {"url": "http://homeassistant:8123/api/mcp", "token": "abc"})
+    gc.validate_entry("ha", filled)
+
+
+def test_older_template_entries_are_moved(store, repo, tmp_path):
+    repo.add(SYNO, {"replaces": ["synology"], "deniedTools": ["*delete*"]})
+    repo.publish(make_bundle(), meta={"replaces": ["demo-old"]})
+    old_syno = {"template": "synology", "command": "uvx", "args": ["mcp-server-synology", "--zone", "UTC"],
+                "env": {"SYNOLOGY_URL": "https://nas:5001", "SYNOLOGY_PASSWORD": "secret", "VERIFY_SSL": "true",
+                        "AUTO_LOGIN": "true"},
+                "readOnly": True, "tools": {"list_files": "read"}, "deniedTools": ["*prune*"]}
+    old_demo = {"template": "demo-old", "command": "python3", "args": ["/opt/old/demo.py"],
+                "env": {"DEMO_TOKEN": "tok", "DEMO_FLAG": "true"}}
+    other = {"template": "unknown", "command": "x"}
+    moved = store.migrate({"nas": old_syno, "demo": old_demo, "other": other, "plain": {"command": "y"}})
+    assert set(moved) == {"nas", "demo"}
+    nas = moved["nas"]
+    assert "template" not in nas and nas["bundle"]["name"] == "io.github.t/synology"
+    assert nas["args"] == ["mcp-server-synology==1.10.0", "--zone", "UTC"]
+    assert nas["env"]["SYNOLOGY_PASSWORD"] == "secret" and nas["env"]["VERIFY_SSL"] == "true"
+    assert nas["env"]["API_TOKEN"] == ""  # not in the old entry: its default
+    assert nas["readOnly"] is True and nas["tools"] == {"list_files": "read"} and nas["deniedTools"] == ["*prune*"]
+    assert nas["bundle"]["config"]["password"] == "secret"
+    demo = moved["demo"]
+    assert demo["env"]["DEMO_TOKEN"] == "tok" and demo["env"]["DEMO_FLAG"] == "true"
+    assert demo["args"][0].endswith("/bundles/demo/1.0.0/server/demo.py")
+
+
+def test_package_update_moves_the_version(store, repo):
+    repo.add(SYNO)
+    template = store.install(repo.catalog, "io.github.t/synology")
+    entry = bd.fill(template["entry"], {"url": "https://n", "password": "p", "verify_ssl": "true", "api_token": "", "tz": "UTC"})
+    entry["readOnly"] = True
+    newer = json.loads(json.dumps(SYNO))
+    newer["version"] = newer["packages"][0]["version"] = "1.11.0"
+    repo.add(newer)
+    store.catalog(refresh=True)
+    updated = store.updated_entry(entry)
+    assert updated["args"][0] == "mcp-server-synology==1.11.0" and updated["env"]["SYNOLOGY_PASSWORD"] == "p"
+    assert updated["readOnly"] is True and updated["bundle"]["version"] == "1.11.0"

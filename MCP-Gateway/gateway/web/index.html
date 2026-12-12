@@ -242,12 +242,12 @@ const I18N = {
     defaultAccess: "Default access", defaultAccessHelp: "For the servers not set below, and the servers added later.",
     accessHelp2: "Choose what this client may use on each server: nothing, only the reads, or everything. A read-only server and the read-only endpoint stay limited to reads. Apply the changes to take them into account.",
     followsDefault: "default", serverRo: "read-only server", disabled: "disabled", saved: "Saved. Apply the changes.",
-    repos: "Repositories", bundlesTitle: "Bundles (MCPB)", templatesTitle: "Other servers", trusted: "verified", untrusted: "not verified",
-    installed: "installed", notInstallable: "not installable here: %s", noBundles: "No bundle in the repositories.",
-    reposHelp: "Bundle repositories publish MCP servers as .mcpb files, with a catalog in the MCP Registry format. Give a GitHub repository (its catalog.json), a catalog URL ending with .json, or the address of an MCP registry.",
+    repos: "Repositories", kind_mcpb: "Bundle", kind_package: "Package", kind_remote: "Remote", trusted: "verified", untrusted: "not verified",
+    installed: "installed", notInstallable: "not installable here: %s", noBundles: "No server in this repository.",
+    reposHelp: "A repository publishes a catalog of MCP servers in the MCP Registry format: bundles (.mcpb files), packages (pypi, npm) and remote servers. Give a GitHub repository (its catalog.json), a catalog URL ending with .json, or the address of an MCP registry.",
     addRepo: "Add", repoCount: "%n server(s)", noRepos: "No repository.", repoDelConfirm: "Remove the repository %s? Installed servers are kept.",
-    untrustedConfirm: "This bundle comes from %s, a repository that is not verified: its code will run in the gateway. Install it?",
-    installing: "Downloading %s and checking it…", bundleInfo: "Bundle from %s, file checked against its SHA-256.",
+    untrustedConfirm: "This server comes from %s, a repository that is not verified: check its source before adding it (bundles and packages run their code in the gateway). Continue?",
+    installing: "Preparing %s…", bundleInfo: "Bundle from %s, file checked against its SHA-256.", fromRepo: "From %s.",
     updateAvail: "update %s", update: "Update", updating: "Updating…", updated: "Updated. Apply the changes.",
     updateConfirm: "Install the new version (%s)? The settings, access and tool classification of the server are kept.",
   },
@@ -308,12 +308,12 @@ const I18N = {
     defaultAccess: "Accès par défaut", defaultAccessHelp: "Pour les serveurs non réglés ci-dessous, et ceux ajoutés plus tard.",
     accessHelp2: "Choisissez ce que ce client peut utiliser sur chaque serveur : rien, seulement la lecture, ou tout. Un serveur en lecture seule et l'adresse lecture seule restent limités à la lecture. Appliquez les modifications pour les prendre en compte.",
     followsDefault: "par défaut", serverRo: "serveur en lecture seule", disabled: "désactivé", saved: "Enregistré. Appliquez les modifications.",
-    repos: "Dépôts", bundlesTitle: "Bundles (MCPB)", templatesTitle: "Autres serveurs", trusted: "vérifié", untrusted: "non vérifié",
-    installed: "installé", notInstallable: "non installable ici : %s", noBundles: "Aucun bundle dans les dépôts.",
-    reposHelp: "Les dépôts de bundles publient des serveurs MCP en fichiers .mcpb, avec un catalogue au format du registre MCP. Donnez un dépôt GitHub (son catalog.json), l'URL d'un catalogue en .json, ou l'adresse d'un registre MCP.",
+    repos: "Dépôts", kind_mcpb: "Bundle", kind_package: "Paquet", kind_remote: "Distant", trusted: "vérifié", untrusted: "non vérifié",
+    installed: "installé", notInstallable: "non installable ici : %s", noBundles: "Aucun serveur dans ce dépôt.",
+    reposHelp: "Un dépôt publie un catalogue de serveurs MCP au format du registre MCP : bundles (fichiers .mcpb), paquets (pypi, npm) et serveurs distants. Donnez un dépôt GitHub (son catalog.json), l'URL d'un catalogue en .json, ou l'adresse d'un registre MCP.",
     addRepo: "Ajouter", repoCount: "%n serveur(s)", noRepos: "Aucun dépôt.", repoDelConfirm: "Retirer le dépôt %s ? Les serveurs installés sont conservés.",
-    untrustedConfirm: "Ce bundle vient de %s, un dépôt non vérifié : son code s'exécutera dans la passerelle. L'installer ?",
-    installing: "Téléchargement de %s et vérification…", bundleInfo: "Bundle de %s, fichier vérifié avec son SHA-256.",
+    untrustedConfirm: "Ce serveur vient de %s, un dépôt non vérifié : vérifiez sa source avant de l'ajouter (bundles et paquets exécutent leur code dans la passerelle). Continuer ?",
+    installing: "Préparation de %s…", bundleInfo: "Bundle de %s, fichier vérifié avec son SHA-256.", fromRepo: "Du dépôt %s.",
     updateAvail: "mise à jour %s", update: "Mettre à jour", updating: "Mise à jour…", updated: "Mis à jour. Appliquez les modifications.",
     updateConfirm: "Installer la nouvelle version (%s) ? Les réglages, les accès et le classement des outils du serveur sont conservés.",
   }
@@ -348,7 +348,6 @@ const ICONS = {
   logs: '<path d="M4 5h16M4 10h16M4 15h10M4 20h7"/>',
 };
 let LIVE = null;       // tools exposed by the running gateway
-let TEMPLATES = [];
 
 async function api(path, opts = {}) {
   const res = await fetch("api/" + path, {
@@ -376,7 +375,6 @@ async function copy(text) {
 }
 
 async function refresh(withLive = true) {
-  if (!TEMPLATES.length) TEMPLATES = (await api("templates").catch(() => ({ templates: [] }))).templates;
   S = await api("state");
   render();
   if (withLive) loadLive();
@@ -442,21 +440,8 @@ function pairingBox(name, p) {
 // was added from the catalog, or, for servers added before that key existed
 // or pasted by hand, guessed from the command or the URL.
 function originOf(s) {
-  if (s.bundle) return { name: `${s.bundle.title || s.bundle.name} ${s.bundle.version}`, bundle: true };
-  if (!TEMPLATES.length) return null;
-  if (s.template) return TEMPLATES.find((t) => t.id === s.template) || null;
-  return TEMPLATES.find((t) => matchesTemplate(t, s)) || null;
-}
-function matchesTemplate(t, s) {
-  const e = t.entry;
-  if (("url" in s) !== ("url" in e)) return false;
-  if ("url" in s) {
-    if (t.detect?.url) return new RegExp(t.detect.url).test(s.url || "");
-    return !e.url.includes("{{") && (s.url || "").replace(/\/$/, "") === e.url.replace(/\/$/, "");
-  }
-  if (s.command !== e.command) return false;
-  const key = (e.args || []).find((a) => !a.startsWith("-") && !a.includes("{{"));
-  return !!key && (s.args || []).some((a) => a === key || a.startsWith(key + "@") || a.startsWith(key + "=="));
+  if (!s.bundle) return null;
+  return { name: `${s.bundle.title || s.bundle.name} ${s.bundle.version}`, kind: s.bundle.kind || "mcpb" };
 }
 
 function ago(ts) {
@@ -862,16 +847,21 @@ function openDialog(title, body, foot) {
   if (!dlg.open) dlg.showModal();
 }
 
+// Tabs of the "Add a server" dialog, also shown above the manual editor.
+function addTabs(tab) {
+  return `<div class="tabs">${["catalog", "repos", "manual", "paste"].map((t) =>
+    `<button data-tab="${t}" class="${t === tab ? "active" : ""}">${T(t)}</button>`).join("")}</div>`;
+}
+function bindAddTabs() {
+  dlg.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => openAdd(b.dataset.tab));
+}
+
 async function openAdd(tab = "catalog") {
-  if (!TEMPLATES.length) TEMPLATES = (await api("templates")).templates;
-  const tabs = ["catalog", "repos", "manual", "paste"].map((t) => `<button data-tab="${t}" class="${t === tab ? "active" : ""}">${T(t)}</button>`).join("");
-  let body = `<div class="tabs">${tabs}</div>`;
+  if (tab === "manual") return openEditor(null, { command: "", args: [] }, undefined, { tabs: true });
+  let body = addTabs(tab);
   if (tab === "catalog") {
-    body += `<div class="section-title">${T("bundlesTitle")}<button class="link small" id="bref">${T("refresh")}</button></div>
-      <div id="bundlelist">${BUNDLES ? bundleCards() : `<p class="muted"><span class="spin"></span></p>`}</div>
-      <div class="section-title">${T("templatesTitle")}</div>
-      <div class="tpl-grid">${TEMPLATES.filter((t) => !t.hidden).map((t) => `<button class="tpl" data-tpl="${esc(t.id)}">
-      <h3>${esc(t.name)}</h3><div class="muted small">${esc(L(t.description))}</div></button>`).join("")}</div>`;
+    body += `<div class="row" style="justify-content:flex-end;margin-bottom:4px"><button class="link small" id="bref">${T("refresh")}</button></div>
+      <div id="bundlelist">${BUNDLES ? bundleCards() : `<p class="muted"><span class="spin"></span></p>`}</div>`;
   } else if (tab === "repos") {
     body += `<p class="muted small">${esc(T("reposHelp"))}</p><div id="repolist">${BUNDLES ? repoRows() : `<span class="spin"></span>`}</div>
       <div class="row" style="margin-top:12px"><input type="url" id="repourl" placeholder="https://github.com/owner/repository" style="flex:1;min-width:200px">
@@ -881,11 +871,7 @@ async function openAdd(tab = "catalog") {
       <div class="row" style="margin-top:8px"><button id="pasteread">${T("pasteRead")}</button></div><div id="pasteout"></div>`;
   }
   openDialog(T("add"), body, "");
-  dlg.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => {
-    if (b.dataset.tab === "manual") openEditor(null, { command: "", args: [] });
-    else openAdd(b.dataset.tab);
-  });
-  dlg.querySelectorAll("[data-tpl]").forEach((b) => b.onclick = () => openTemplate(TEMPLATES.find((t) => t.id === b.dataset.tpl)));
+  bindAddTabs();
   const pr = dlg.querySelector("#pasteread");
   if (pr) pr.onclick = readPaste;
   const redraw = () => { if (dlg.open) openAdd(tab); };
@@ -899,17 +885,27 @@ async function openAdd(tab = "catalog") {
 
 function bundleCards() {
   const items = BUNDLES.items || [];
-  const errors = (BUNDLES.repositories || []).filter((r) => !r.ok);
   const fr = LANG === "fr";
   const used = new Set(Object.values(S.servers).filter((s) => s.bundle).map((s) => s.bundle.repo + "|" + s.bundle.name));
-  return `${errors.map((r) => `<div class="result err small">${esc(r.url)} : ${esc(r.error)}</div>`).join("")}
-    ${items.length ? `<div class="tpl-grid">${items.map((it, i) => `<button class="tpl ${it.installable ? "" : "off"}" data-bundle="${i}" ${it.installable ? "" : "disabled"}>
+  const groups = (BUNDLES.repositories || []).map((r) => {
+    const own = items.map((it, i) => [it, i]).filter(([it]) => it.repo === r.url);
+    const head = `<div class="section-title"><span style="min-width:0;overflow-wrap:anywhere">${esc(repoLabel(r.url))}
+      <span class="chip ${r.trusted ? "k-read" : "warn"}">${r.trusted ? T("trusted") : T("untrusted")}</span></span></div>`;
+    if (!r.ok) return head + `<div class="result err small">${esc(r.error)}</div>`;
+    if (!own.length) return head + `<div class="empty">${T("noBundles")}</div>`;
+    return head + `<div class="tpl-grid">${own.map(([it, i]) => `<button class="tpl ${it.installable ? "" : "off"}" data-bundle="${i}" ${it.installable ? "" : "disabled"}>
       <h3>${esc(it.title)}</h3><div class="muted small">${esc(fr && it.descriptionFr ? it.descriptionFr : it.description)}</div>
-      <div class="meta"><span class="chip">v${esc(it.version)}</span>
-        <span class="chip ${it.trusted ? "k-read" : "warn"}">${it.trusted ? T("trusted") : T("untrusted")}</span>
+      <div class="meta">${it.installable ? `<span class="chip">${T("kind_" + (it.kind === "pypi" || it.kind === "npm" ? "package" : it.kind))}</span>` : ""}
+        <span class="chip">v${esc(it.version)}</span>
         ${used.has(it.repo + "|" + it.name) ? `<span class="chip a-full">${T("installed")}</span>` : ""}
-        ${it.installable ? "" : `<span class="chip">${esc(T("notInstallable", { s: it.notInstallable }))}</span>`}</div></button>`).join("")}</div>`
-      : `<div class="empty">${T("noBundles")}</div>`}`;
+        ${it.installable ? "" : `<span class="chip">${esc(T("notInstallable", { s: it.notInstallable }))}</span>`}</div></button>`).join("")}</div>`;
+  });
+  return groups.join("") || `<div class="empty">${T("noRepos")}</div>`;
+}
+
+function repoLabel(url) {
+  const m = url.match(/^https:\/\/github\.com\/([^/]+\/[^/]+?)(?:\.git)?\/?$/);
+  return m ? m[1] : url.replace(/^https:\/\//, "");
 }
 
 function repoRows() {
@@ -983,9 +979,10 @@ function openTemplate(t) {
     return f.type === "bool" ? `<div class="field" style="margin-bottom:12px">${input}</div>`
       : `<label class="field"><span>${esc(L(f.label))}${f.required ? " *" : ""}</span>${input}${f.help ? `<small>${esc(L(f.help))}</small>` : ""}</label>`;
   }).join("");
-  const bundleInfo = t.bundle ? `<p class="small"><span class="chip">v${esc(t.bundle.version)}</span>
+  const kindLabel = t.bundle ? T("kind_" + ({ pypi: "package", npm: "package" }[t.bundle.kind] || t.bundle.kind || "mcpb")) : "";
+  const bundleInfo = t.bundle ? `<p class="small"><span class="chip">${esc(kindLabel)}</span> <span class="chip">v${esc(t.bundle.version)}</span>
       <span class="chip ${t.bundle.trusted ? "k-read" : "warn"}">${t.bundle.trusted ? T("trusted") : T("untrusted")}</span>
-      <span class="muted">${esc(T("bundleInfo", { s: t.bundle.repo }))}</span></p>` : "";
+      <span class="muted">${esc(T(t.bundle.kind === "mcpb" || !t.bundle.kind ? "bundleInfo" : "fromRepo", { s: t.bundle.repo }))}</span></p>` : "";
   const body = `${bundleInfo}<p class="muted">${esc(L(t.description))} <a href="${esc(t.homepage)}" target="_blank" rel="noopener">${T("homepage")}</a></p>
     <label class="field"><span>${T("name")} *</span><input type="text" id="tf__name" value="${esc(uniqueName(t.defaultName))}"><small>${esc(T("nameHelp"))}</small></label>
     ${fields}`;
@@ -1000,7 +997,7 @@ function openTemplate(t) {
     }
     const fill = (v) => typeof v === "string" ? v.replace(/\{\{(\w+)\}\}/g, (_, k) => values[k] ?? "")
       : Array.isArray(v) ? v.map(fill) : (v && typeof v === "object") ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fill(x)])) : v;
-    openEditor(null, { ...(t.bundle ? {} : { template: t.id }), ...fill(structuredClone(t.entry)) }, dlg.querySelector("#tf__name").value.trim());
+    openEditor(null, fill(structuredClone(t.entry)), dlg.querySelector("#tf__name").value.trim());
   };
 }
 
@@ -1056,7 +1053,7 @@ function readKv(root, id) {
   return out;
 }
 
-function openEditor(oldName, entry, suggested) {
+function openEditor(oldName, entry, suggested, opts = {}) {
   const isNew = oldName === null;
   let kind = "url" in entry ? "remote" : "local";
   let mode = entry.allowedTools?.length ? "allow" : entry.deniedTools?.length ? "deny" : "all";
@@ -1064,7 +1061,7 @@ function openEditor(oldName, entry, suggested) {
   const kinds = { ...(entry.tools || {}) }; // read/write per tool, saved with the server
   const name = isNew ? (suggested || uniqueName("server")) : oldName;
 
-  const body = `
+  const body = `${opts.tabs ? addTabs("manual") : ""}
     <label class="field"><span>${T("name")} *</span><input type="text" id="e_name" value="${esc(name)}"><small>${esc(T("nameHelp"))}</small></label>
     <p class="muted small">${T("origin")} : ${esc(originOf(entry)?.name || T("custom"))}</p>
     <div class="field" style="margin-bottom:14px"><div class="seg" id="e_kind">
@@ -1093,6 +1090,7 @@ function openEditor(oldName, entry, suggested) {
     </div>`;
   openDialog(isNew ? T("add") : oldName, body,
     `<button id="e_test">${T("test")}</button><span style="flex:1"></span><button id="e_cancel">${T("cancel")}</button><button class="primary" id="e_save">${T("save")}</button>`);
+  if (opts.tabs) bindAddTabs();
   const $ = (id) => dlg.querySelector("#" + id);
   $("e_type").value = entry.type === "sse" ? "sse" : "http";
   $("e_name").oninput = () => { const el = $("e_name"); const v = el.value.toLowerCase().replace(/_/g, "-"); if (v !== el.value) el.value = v; };
