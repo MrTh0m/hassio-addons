@@ -123,6 +123,11 @@ def build_target(name: str, spec: Any) -> dict[str, Any]:
         raise ConfigError(f"server '{name}': definition must be an object")
     if "template" in spec and not (isinstance(spec["template"], str) and spec["template"]):
         raise ConfigError(f"server '{name}': 'template' must be the id of a catalog template")
+    bundle = spec.get("bundle")
+    if bundle is not None and not (
+        isinstance(bundle, dict) and all(isinstance(bundle.get(k), str) and bundle.get(k) for k in ("repo", "name", "version"))
+    ):
+        raise ConfigError(f"server '{name}': 'bundle' must name the repository, name and version of the bundle")
     if "readOnly" in spec and not isinstance(spec["readOnly"], bool):
         raise ConfigError(f"server '{name}': 'readOnly' must be true or false")
     tools = spec.get("tools")

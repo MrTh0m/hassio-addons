@@ -175,7 +175,8 @@
           "OMADA_SITE": "{{site}}",
           "OMADA_VERIFY_SSL": "{{verify_ssl}}"
         }
-      }
+      },
+      "hidden": true
     },
     {
       "id": "freebox",
@@ -236,7 +237,8 @@
           "FREEBOX_TOKEN_FILE": "/data/freebox_token.json",
           "FREEBOX_ALLOW_WRITE": "{{allow_write}}"
         }
-      }
+      },
+      "hidden": true
     },
     {
       "id": "home-assistant",

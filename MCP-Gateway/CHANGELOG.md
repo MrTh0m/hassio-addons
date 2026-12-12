@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.10.0
+
+- **MCP bundles (`.mcpb`)**: the catalog lists the servers of bundle
+  repositories. One click downloads the bundle, checks its SHA-256 against
+  the catalog, unpacks it and opens the form made from its settings.
+- **Repositories** tab in **Add a server**: add or remove repositories (a
+  GitHub repository, a catalog URL or an MCP registry). The repository of the
+  add-on, MrTh0m/mcp-bundles, is there by default and verified; bundles from
+  other repositories are marked not verified and ask for a confirmation.
+- **Updates**: the server row shows a newer version of its bundle with an
+  **Update** button, which keeps the settings, access and tool
+  classification.
+- TP-Link Omada and Freebox now come from the bundle repository. Their
+  built-in templates leave the catalog; servers already added with them keep
+  working unchanged.
+
 ## 0.9.0
 
 - **Access per client and per server**: each client gets None, Read or Full
