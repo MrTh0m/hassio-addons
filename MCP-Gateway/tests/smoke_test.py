@@ -22,7 +22,14 @@ BASE, KEY = sys.argv[1].rstrip("/"), sys.argv[2]
 TIMEOUT = int(sys.argv[3]) if len(sys.argv) > 3 else 240
 UI = sys.argv[4].rstrip("/") if len(sys.argv) > 4 else None
 ENDPOINT = BASE + "/mcp"
-CATALOG_CHECKS = {"time": {"timezone": "Europe/Paris"}, "fetch": {}, "memory": {}}
+CATALOG_CHECKS = {
+    "time": {"timezone": "Europe/Paris"},
+    "fetch": {},
+    "memory": {},
+    # Built-in server: lists its tools without reaching a controller.
+    "omada": {"url": "https://127.0.0.1:9", "client_id": "smoke", "client_secret": "smoke",
+              "omada_id": "", "site": "", "verify_ssl": "false"},
+}
 PROTOCOL = "2025-06-18"
 
 
