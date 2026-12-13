@@ -123,9 +123,12 @@ and it is not published on any port.
 - **Paste JSON**: a configuration copied from a README (`mcpServers`).
 
 **Updates**: when a repository publishes a newer version of an installed
-server, its row shows it with an **Update** button. The update keeps the
-settings, the read-only switch, the tool classification and the client
-access. The unpacked files of a bundle version no server uses any more are
+server, its row shows it with an **Update** button. It opens what changed
+between the installed version and the new one, from the change notes of the
+catalog (for a package, a link to the release notes of its project), before
+anything is installed. The update keeps the settings, the read-only switch,
+the tool classification and the client access. The install form of a
+catalog entry shows the notes of its latest version. The unpacked files of a bundle version no server uses any more are
 deleted.
 
 Servers added from the built-in templates of versions before 0.11.0 are

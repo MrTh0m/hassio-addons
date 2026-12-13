@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.14.0
+
+- **Update** opens what changed between the installed version and the new
+  one (change notes of the catalog, newest first), or a link to the release
+  notes of the project for a package, before installing it.
+- The install form of a catalog entry shows the notes of its latest version.
+
 ## 0.13.1
 
 - Editor of a server: real tabs; the result of **Test** shows above both
