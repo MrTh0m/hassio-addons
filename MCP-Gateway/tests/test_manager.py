@@ -486,6 +486,13 @@ def test_settings_of_catalog_servers(app, monkeypatch):
         assert status == 200 and body["template"]["entry"]["args"][0] == "mcp-server-synology==1.10.0"
         status, body = app("GET", "api/servers/demo/settings")
         assert status == 200 and {f["id"] for f in body["template"]["fields"]} == {"token", "url", "flag"}
+        # The diagnostic knows the tools a bundle declares, offered or not.
+        folder = Path(app("GET", "api/state")[1]["servers"]["demo"]["bundle"]["dir"])
+        manifest = json.loads((folder / "manifest.json").read_text())
+        manifest["tools"] = [{"name": "get_x", "description": "x"}, {"name": "set_x", "description": "x"}]
+        (folder / "manifest.json").write_text(json.dumps(manifest))
+        _, state = app("GET", "api/state")
+        assert state["declaredTools"] == {"demo": ["get_x", "set_x"]}
         app("PUT", "api/servers/plain", {"entry": {"command": "x"}, "oldName": None})
         status, body = app("GET", "api/servers/plain/settings")
         assert status == 400 and "catalog" in body["error"]

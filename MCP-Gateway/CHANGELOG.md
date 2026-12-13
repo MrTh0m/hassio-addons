@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.13.0
+
+- **Diagnostic** tab: for a client and an address, each server lists its
+  tools, visible or blocked, with the layer that blocks them (tool filters,
+  read-only server, access of the client, read-only address, settings of the
+  bundle) and a link to change it. Opened from a client, or from **Why?** on
+  a refused call in **Activity**.
+
 ## 0.12.0
 
 - **Edit a server** has two tabs: **Server** (connection and settings) and

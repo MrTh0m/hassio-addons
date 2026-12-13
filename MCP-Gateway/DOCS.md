@@ -36,8 +36,8 @@ MCP client ── HTTPS + API key ──► reverse proxy ──► MCP Gateway 
 
 ## The web page
 
-The page has five tabs: **Servers**, **Clients**, **Activity**,
-**Connection** and **Log**. They sit at the bottom of the screen on a phone,
+The page has six tabs: **Servers**, **Clients**, **Activity**,
+**Diagnostic**, **Connection** and **Log**. They sit at the bottom of the screen on a phone,
 at the top on a tablet or a narrow window, and on the left on a wide screen.
 A badge shows the servers with unclassified tools and the calls refused over
 24 hours. **Compact view** folds the servers list to one line per server (tap
@@ -384,6 +384,28 @@ The three gateway levels in detail:
 
 The gateway enforces it: the tools a client may not use are missing from its
 tool list, and a direct call to one of them is refused.
+
+### Diagnostic
+
+The **Diagnostic** tab answers "why can't this client use this tool?". Pick
+a client and the address it uses (`/mcp` or `/readonly/mcp`): each server
+lists its tools, read or write, visible or blocked, with the layer that
+blocks it and a link to where it is changed:
+
+- hidden by the tool filters of the server, or the server is read-only:
+  **Tools** tab of the server;
+- the client has no access, or read access, to the server: **Access** of
+  the client;
+- the read-only address: give the client the full address;
+- tools a bundle declares but its server does not offer with its current
+  settings (for example the changes of Omada or Freebox while **Allow
+  changes** is off): **Server** tab of the server.
+
+It is opened from the **Diagnostic** button of a client, or from **Why?** on
+a refused call in **Activity**. It works from the saved classification of
+the tools: a server never tested shows no tools. A visible tool can still
+fail on the device or service itself, when the account the server uses
+lacks the rights.
 
 ### Clients
 
