@@ -145,6 +145,12 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
 .section-title { font-weight: 600; font-size: .9rem; margin: 16px 0 8px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .repo { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .repo:last-child { border-bottom: none; }
+.diag { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-top: 10px; }
+.drow { display: grid; grid-template-columns: minmax(0, 1.2fr) auto minmax(0, 2fr); gap: 4px 10px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); font-size: .85rem; }
+.drow .mono { overflow-wrap: anywhere; }
+.drow.no > span:last-child { color: var(--err); }
+.drow.gone > span:last-child, .drow.gone .mono { color: var(--muted); }
+@media (max-width: 640px) { .drow { grid-template-columns: minmax(0, 1fr) auto; } .drow > span:last-child { grid-column: 1 / -1; } }
 .repo code { overflow-wrap: anywhere; }
 label.field { display: block; margin-bottom: 12px; }
 label.field > span { display: block; font-size: .85rem; font-weight: 600; margin-bottom: 4px; }
@@ -229,6 +235,15 @@ const I18N = {
     newTools: "%n new tool(s) not classified", roNothing: "no known read tool yet",
     activity: "Activity", activityHelp: "who called what", allClients: "All clients", allEvents: "All calls", onlyDenied: "Refused only",
     onlyErrors: "Errors only", noActivity: "No activity recorded yet.", stOk: "OK", stDenied: "Refused", stError: "Error",
+    tab_diagnostic: "Diagnostic", why: "Why?", accessInOptions: "(set in the add-on options)", noClients: "No client.",
+    diagHelp: "What a client sees, server by server, and what stops each tool: pick the client and the address it uses.",
+    diagAccess: "access: %s", diagVisible: "%n visible", diagBlocked: "%n blocked", diagGone: "%n not offered",
+    diagDevice: "A visible tool can still fail on the device or service, when the account the server uses lacks the rights (e.g. the role of the Omada Open API application).",
+    diagNotOffered: "%n tool(s) of the bundle not offered by the server with its current settings (e.g. changes not allowed)", vFiltered: "Hidden by the tool filters of the server",
+    vNoAccess: "The client has no access to this server", vServerRo: "Read-only server", vClientRead: "The client has read access to this server",
+    vAddressRo: "Read-only address", vVisible: "Visible", vVisibleUnknown: "Visible (not classified: counted as a write)",
+    vDisabled: "Server disabled.", vUnclassified: "Tools not classified yet: test the server (Tools tab) to see them here.",
+    kRead: "read", kWrite: "write", kUnknown: "unknown",
     paneServer: "Server", paneTools: "Tools", advanced: "Advanced connection (command, variables, URL)",
     advancedHelp: "Made from the settings above, which rewrite it when they change. Change it here only if you know why.",
     noSettings: "This server has no settings.",
@@ -298,6 +313,15 @@ const I18N = {
     newTools: "%n nouvel(s) outil(s) non classé(s)", roNothing: "aucun outil de lecture connu",
     activity: "Activité", activityHelp: "qui appelle quoi", allClients: "Tous les clients", allEvents: "Tous les appels", onlyDenied: "Refus seulement",
     onlyErrors: "Erreurs seulement", noActivity: "Aucune activité enregistrée pour l'instant.", stOk: "OK", stDenied: "Refusé", stError: "Erreur",
+    tab_diagnostic: "Diagnostic", why: "Pourquoi ?", accessInOptions: "(défini dans les options de l'add-on)", noClients: "Aucun client.",
+    diagHelp: "Ce que voit un client, serveur par serveur, et ce qui bloque chaque outil : choisissez le client et l'adresse qu'il utilise.",
+    diagAccess: "accès : %s", diagVisible: "%n visible(s)", diagBlocked: "%n bloqué(s)", diagGone: "%n non proposé(s)",
+    diagDevice: "Un outil visible peut encore échouer sur l'équipement ou le service, si le compte utilisé par le serveur n'a pas les droits (par exemple le rôle de l'application Open API d'Omada).",
+    diagNotOffered: "%n outil(s) du bundle non proposé(s) par le serveur avec ses réglages actuels (par exemple, modifications non autorisées)", vFiltered: "Masqué par les filtres d'outils du serveur",
+    vNoAccess: "Le client n'a pas accès à ce serveur", vServerRo: "Serveur en lecture seule", vClientRead: "Le client a un accès en lecture à ce serveur",
+    vAddressRo: "Adresse en lecture seule", vVisible: "Visible", vVisibleUnknown: "Visible (non classé : compté comme écriture)",
+    vDisabled: "Serveur désactivé.", vUnclassified: "Outils pas encore classés : testez le serveur (onglet Outils) pour les voir ici.",
+    kRead: "lecture", kWrite: "écriture", kUnknown: "inconnu",
     paneServer: "Serveur", paneTools: "Outils", advanced: "Connexion avancée (commande, variables, URL)",
     advancedHelp: "Construite à partir des réglages ci-dessus, qui la réécrivent quand ils changent. Ne la modifiez ici qu'en connaissance de cause.",
     noSettings: "Ce serveur n'a pas de réglage.",
@@ -341,7 +365,8 @@ const SHOWN = new Set(); // clients whose key is shown
 const ACT = { client: "", status: "", path: "", events: [] }; // activity journal
 const store = { get(k) { try { return localStorage.getItem("mcpgw." + k); } catch { return null; } },
                 set(k, v) { try { localStorage.setItem("mcpgw." + k, v); } catch { /* private mode */ } } };
-const TABS = ["servers", "clients", "activity", "connection", "logs"];
+const TABS = ["servers", "clients", "activity", "diagnostic", "connection", "logs"];
+const DIAG = { client: "", path: "" }; // diagnostic: seen as this client, on this address
 let TAB = TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : (store.get("tab") || "servers");
 let COMPACT = store.get("compact") === null ? window.matchMedia("(max-width: 640px)").matches : store.get("compact") === "1";
 const OPENED = new Set(); // servers unfolded in the compact view
@@ -350,6 +375,7 @@ const ICONS = {
   servers: '<rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 7h.01M7 17h.01"/>',
   clients: '<circle cx="8" cy="12" r="4"/><path d="M12 12h9M18 12v3M21 12v2"/>',
   activity: '<path d="M3 12h4l3-7 4 14 3-7h4"/>',
+  diagnostic: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.3-4.3M9 11l1.5 1.5L13.5 9.5"/>',
   connection: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
   logs: '<path d="M4 5h16M4 10h16M4 15h10M4 20h7"/>',
 };
@@ -490,7 +516,7 @@ function clientRow(c) {
         <button class="link" data-copy="${esc("Bearer " + c.key)}">${T("copy")}</button></div>
       <div class="row" style="margin-top:8px">${profile}</div>
     </div>
-    <div class="row">${fromPage ? `<button class="primary" data-caccess="${esc(c.name)}">${T("access")}</button>` : ""}<button data-cact="${esc(c.name)}">${T("activity")}</button>${fromPage ? `<button data-cregen="${esc(c.name)}">${T("regenerate")}</button>
+    <div class="row">${fromPage ? `<button class="primary" data-caccess="${esc(c.name)}">${T("access")}</button>` : ""}<button data-cact="${esc(c.name)}">${T("activity")}</button><button data-cdiag="${esc(c.name)}">${T("tab_diagnostic")}</button>${fromPage ? `<button data-cregen="${esc(c.name)}">${T("regenerate")}</button>
       <button class="danger" data-cdel="${esc(c.name)}">${T("del")}</button>` : ""}</div>
   </div>`;
 }
@@ -652,7 +678,7 @@ function tabs() {
   const denied = Object.values(S.activity || {}).reduce((sum, a) => sum + (a.denied || 0), 0);
   const badge = { servers: unclassified ? `<span class="badge">${unclassified}</span>` : "",
                   activity: denied ? `<span class="badge err">${denied}</span>` : "" };
-  const shown = TABS.filter((t) => !(S.auth.disabled && (t === "clients" || t === "activity")));
+  const shown = TABS.filter((t) => !(S.auth.disabled && (t === "clients" || t === "activity" || t === "diagnostic")));
   if (!shown.includes(TAB)) TAB = "servers";
   return `<nav class="tabs">${shown.map((t) => `<button data-tab="${t}" class="${t === TAB ? "active" : ""}">
     <svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[t]}</svg><span>${T("tab_" + t)}</span>${badge[t] || ""}</button>`).join("")}</nav>`;
@@ -693,6 +719,7 @@ function pane() {
       </div>
       <div class="acts" id="act_list">${activityRows()}</div>
     </section>`;
+  if (TAB === "diagnostic") return diagnosticPane();
   if (TAB === "logs") return `<section class="card">
       <div class="spread"><h2 style="margin:0">${T("logs")}</h2><button id="loadlogs">${T("refresh")}</button></div>
       <pre class="logs" id="logs" style="margin-top:10px"></pre>
@@ -745,6 +772,15 @@ function bindMain() {
   document.querySelectorAll("[data-ceye]").forEach((b) => b.onclick = () => {
     const n = b.dataset.ceye; SHOWN.has(n) ? SHOWN.delete(n) : SHOWN.add(n); render(); });
   document.querySelectorAll("[data-caccess]").forEach((b) => b.onclick = () => openAccess(b.dataset.caccess));
+  document.querySelectorAll("[data-cdiag]").forEach((b) => b.onclick = () => { DIAG.client = b.dataset.cdiag; DIAG.path = ""; showTab("diagnostic"); });
+  const dc = document.getElementById("diag_client"), dp = document.getElementById("diag_path");
+  if (dc) dc.onchange = () => { DIAG.client = dc.value; render(); };
+  if (dp) dp.onchange = () => { DIAG.path = dp.value; render(); };
+  document.querySelectorAll("[data-dtools]").forEach((b) => b.onclick = () =>
+    openEditor(b.dataset.dtools, structuredClone(S.servers[b.dataset.dtools]), undefined, { pane: b.dataset.pane || "tools" }));
+  document.querySelectorAll("[data-dfull]").forEach((b) => b.onclick = () => { DIAG.path = ""; render(); });
+  document.querySelectorAll("[data-why]").forEach((b) => b.onclick = () => {
+    DIAG.client = b.dataset.why; DIAG.path = b.dataset.path || ""; showTab("diagnostic"); });
   document.querySelectorAll("[data-cregen]").forEach((b) => b.onclick = act(async (d) => {
     if (!confirm(T("regenClient", { s: d.cregen }))) return S;
     SHOWN.add(d.cregen);
@@ -821,6 +857,70 @@ function calledUrl(host, path) {
   return (host ? host.replace(/:443$/, "") : "") + path;
 }
 
+// ------------------------------------------------------------------ diagnostic
+
+// Why a tool of a server is visible or not for a client on an address: the
+// first layer that stops it, in the order the gateway applies them. The
+// device itself (rights of the account the server uses) is not known here.
+function toolVerdict(name, s, tool, kind, client, ro) {
+  const access = accessOf(client, name);
+  const write = kind !== "read";
+  if (!visibleTool(s, tool)) return ["no", T("vFiltered"), "tools"];
+  if (access === "none") return ["no", T("vNoAccess"), "access"];
+  if (write && s.readOnly) return ["no", T("vServerRo"), "tools"];
+  if (write && access === "read") return ["no", T("vClientRead"), "access"];
+  if (write && ro) return ["no", T("vAddressRo"), "address"];
+  return ["ok", kind ? T("vVisible") : T("vVisibleUnknown"), ""];
+}
+
+function diagnosticPane() {
+  if (!S.clients.length) return `<section class="card"><h2>${T("tab_diagnostic")}</h2><div class="empty">${T("noClients")}</div></section>`;
+  if (!S.clients.some((c) => c.name === DIAG.client)) DIAG.client = S.clients[0].name;
+  const client = S.clients.find((c) => c.name === DIAG.client);
+  const ro = DIAG.path === S.paths.readonly;
+  let total = { ok: 0, no: 0, gone: 0 };
+  const cards = Object.keys(S.servers).sort().map((name) => {
+    const s = S.servers[name];
+    const access = effectiveAccess(client, name);
+    const head = `<div class="spread"><div><strong>${esc(name)}</strong>
+      <span class="chip ${access === "full" ? "a-full" : access === "read" ? "k-read" : ""}">${esc(T("diagAccess", { s: T({ full: "aFull", read: "aRead", none: "aNone" }[access]) }))}</span>
+      ${s.readOnly ? `<span class="chip ro">${T("readOnly")}</span>` : ""}</div>
+      <button class="small" data-dtools="${esc(name)}">${T("edit")}</button></div>`;
+    if (s.disabled) return `<div class="diag">${head}<p class="muted small">${T("vDisabled")}</p></div>`;
+    const kinds = s.tools && typeof s.tools === "object" ? s.tools : null;
+    if (!kinds) return `<div class="diag">${head}<p class="small" style="color:var(--warn)">${T("vUnclassified")}</p></div>`;
+    const declared = (S.declaredTools || {})[name] || [];
+    const missing = declared.filter((t) => !(t in kinds));
+    total.gone += missing.length;
+    const rows = Object.keys(kinds).map((tool) => {
+      const [state, why, where] = toolVerdict(name, s, tool, kinds[tool], client, ro);
+      total[state]++;
+      const fix = where === "access" && client.source !== "page" ? `<span class="muted small">${T("accessInOptions")}</span>`
+        : where === "access" ? `<button class="link small" data-caccess="${esc(client.name)}">${T("access")}</button>`
+        : where === "tools" || where === "server" ? `<button class="link small" data-dtools="${esc(name)}" data-pane="${where}">${T(where === "server" ? "paneServer" : "paneTools")}</button>`
+        : where === "address" ? `<button class="link small" data-dfull="1">${esc(S.paths.full)}</button>` : "";
+      const kind = kinds[tool] ? `<span class="chip ${kinds[tool] === "read" ? "k-read" : "k-write"}">${T(kinds[tool] === "read" ? "kRead" : "kWrite")}</span>` : `<span class="chip">${T("kUnknown")}</span>`;
+      return `<div class="drow ${state}"><span class="mono">${esc(tool)}</span>${kind}<span>${state === "ok" ? "✓" : state === "no" ? "⛔" : "○"} ${esc(why)} ${fix}</span></div>`;
+    }).join("");
+    const gone = missing.length ? `<details class="drow gone" style="display:block"><summary class="small" style="cursor:pointer">○ ${
+      esc(T("diagNotOffered", { n: missing.length }))} <button class="link small" data-dtools="${esc(name)}" data-pane="server">${T("paneServer")}</button></summary>
+      <div class="mono small" style="margin-top:6px">${missing.map(esc).join(", ")}</div></details>` : "";
+    return `<div class="diag">${head}${rows}${gone}</div>`;
+  }).join("");
+  return `<section class="card">
+    <h2 style="margin-bottom:4px">${T("tab_diagnostic")}</h2><div class="muted small">${esc(T("diagHelp"))}</div>
+    <div class="row" style="margin-top:10px">
+      <select id="diag_client" style="width:auto">${S.clients.map((c) => `<option value="${esc(c.name)}" ${c.name === DIAG.client ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select>
+      <select id="diag_path" style="width:auto"><option value="">${esc(T("pathFull", { s: S.paths.full }))}</option>
+        <option value="${esc(S.paths.readonly)}" ${ro ? "selected" : ""}>${esc(T("pathRo", { s: S.paths.readonly }))}</option></select>
+    </div>
+    <p class="small"><span style="color:var(--ok)">${esc(T("diagVisible", { n: total.ok }))}</span> · <span style="color:var(--err)">${esc(T("diagBlocked", { n: total.no }))}</span>${
+      total.gone ? ` · <span class="muted">${esc(T("diagGone", { n: total.gone }))}</span>` : ""}</p>
+    ${cards}
+    <p class="muted small" style="margin-bottom:0">${esc(T("diagDevice"))}</p>
+  </section>`;
+}
+
 function activityRows() {
   if (!ACT.events.length) return `<div class="empty">${T("noActivity")}</div>`;
   const today = new Date().toDateString();
@@ -833,7 +933,8 @@ function activityRows() {
     const what = e.kind === "connect" ? `<span class="muted">${T("connected")}</span>` : `<span class="mono">${esc(e.tool || e.method || "")}</span>`;
     const meta = [e.ip, appName(e.ua), e.ms != null ? `${e.ms} ms` : ""].filter(Boolean).join(" · ");
     const url = calledUrl(e.host, e.path);
-    const ro = e.path === S.paths.readonly ? ` <span class="chip ro">${T("roPath")}</span>` : "";
+    const ro = (e.path === S.paths.readonly ? ` <span class="chip ro">${T("roPath")}</span>` : "")
+      + (e.status === "denied" ? ` <button class="link small" data-why="${esc(e.client)}" data-path="${esc(e.path === S.paths.readonly ? e.path : "")}">${T("why")}</button>` : "");
     return `<div class="evt"><span class="when">${when}${day}</span>
       <div class="what"><strong>${esc(e.client)}</strong> · ${what}<div class="meta" title="${esc(e.ua || "")}">${esc(meta)}${
         url ? `<br><span class="mono">${esc(url)}</span>${ro}` : ""}${

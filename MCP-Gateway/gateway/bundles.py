@@ -352,6 +352,19 @@ ENTRY_KEYS = ("command", "args", "env", "url", "type", "headers", "bundle")
 BRACES_RE = re.compile(r"\{([A-Za-z_][\w.-]*)\}")
 
 
+def declared_tools(entry: Any) -> list[str]:
+    """Tool names a bundle declares in its manifest (all its tools, writes
+    included, whatever its settings), or [] for other servers."""
+    bundle = entry.get("bundle") if isinstance(entry, dict) else None
+    if not isinstance(bundle, dict) or (bundle.get("kind") or "mcpb") != "mcpb" or not bundle.get("dir"):
+        return []
+    try:
+        manifest = json.loads((Path(str(bundle["dir"])) / "manifest.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return [str(t["name"]) for t in manifest.get("tools") or [] if isinstance(t, dict) and t.get("name")]
+
+
 def pick_source(server: dict[str, Any]) -> tuple[str, dict[str, Any]] | None:
     """The source of a server.json the gateway runs: (kind, package/remote)."""
     packages = [p for p in server.get("packages") or [] if isinstance(p, dict)]

@@ -538,6 +538,7 @@ def make_handler(servers_file: ServersFile, gateway: Gateway):
             "auth": {"disabled": options.get("allow_unauthenticated") is True, "error": clients_error},
             "clients": [{k: c.get(k) for k in ("name", "key", "profile", "servers", "source", "created")} for c in clients],
             "activity": gateway.activity.snapshot(),
+            "declaredTools": {n: bundles_mod.declared_tools(e) for n, e in servers.items() if bundles_mod.declared_tools(e)},
             "paths": {"full": "/mcp", "readonly": gc.READONLY_PATH, "sse": "/sse"},
             "pairing": pairing_state(servers),
             "options": {
