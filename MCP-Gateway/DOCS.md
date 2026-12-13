@@ -118,7 +118,7 @@ start.
 
 | In the default repository | Kind | Notes |
 |---|---|---|
-| TP-Link Omada | bundle | Omada SDN controller through its Open API, read-only. See below. |
+| TP-Link Omada | bundle | Omada SDN controller through its Open API, read only unless changes are allowed. See below. |
 | Freebox | bundle | Freebox OS (Ultra, Pop, Delta, Revolution, mini 4K), read only unless writes are allowed. See below. |
 | Synology NAS | package (pypi) | DSM 7. Use a dedicated DSM account. Deletions and admin changes are hidden by default. |
 | Home Assistant (built-in MCP server) | remote | Needs the Model Context Protocol integration and a long-lived token. |
@@ -131,7 +131,7 @@ start.
 
 ### TP-Link Omada
 
-A read-only server for Omada SDN controllers, published as a bundle in the
+A server for Omada SDN controllers, published as a bundle in the
 repository of the add-on; it only needs Python, already in the image. It uses the
 official Open API, so it works with hardware controllers (OC200, OC300...),
 the Software Controller and Omada Cloud-Based Controller, provided the Open
@@ -141,8 +141,9 @@ On the controller:
 
 1. Go to **Settings > Platform Integration > Open API** and click **Add New
    App**.
-2. Choose the **Client** mode and give the application a **read-only role**
-   (Viewer), limited to the sites you want to expose.
+2. Choose the **Client** mode and give the application a role limited to the
+   sites you want to expose: **Viewer** to only read, **Administrator** (or a
+   role with the matching rights) if you allow changes.
 3. Note the **Client ID**, the **Client Secret** and the **Interface Access
    Address** shown on that page.
 
@@ -151,16 +152,29 @@ The Omada ID is read from the controller when left empty. The default site is
 only needed when the controller manages several sites; otherwise the assistant
 can always name the site in its requests.
 
-Tools: `get_controller_info`, `list_sites`, `get_site_overview`,
+Reads: `get_controller_info`, `list_sites`, `get_site_overview`,
 `list_devices`, `get_device`, `list_clients`, `get_client`, `get_wan_status`,
-`list_wifi_networks`, `list_events`, `list_alerts`.
+`list_wifi_networks`, `list_events`, `list_alerts`, `list_port_profiles`, and
+`api_get` for any other Open API path.
+
+Changes, only when **Allow changes** is ticked (off by default):
+`block_client`, `unblock_client`, `reconnect_client`, `rename_client`,
+`set_client_rate_limit`, `reboot_device`, `locate_device`,
+`upgrade_device_firmware`, `set_site_leds`, `set_ssid_enabled`,
+`set_switch_port` (on/off, PoE, name, profile), `power_cycle_poe`,
+`scan_rogue_aps`, and `api_request` for any other Open API change (firewall,
+networks, profiles, schedules...). They are declared as writes, so the
+read-only switch, the read-only endpoint and Read-only clients never see them.
 
 Security:
 
-- The server has no tool that changes the network, and no tool that calls an
-  arbitrary endpoint: apart from the token request, it only sends `GET`
-  requests to a fixed list of Open API paths. The read-only role of the
-  application is a second barrier on the controller side.
+- Without **Allow changes**, the server sends nothing but `GET` requests,
+  apart from the token request: every other method is refused before it
+  leaves the add-on. The role of the application is a second barrier on the
+  controller side.
+- With it, changes apply at once to the live network (blocking a client,
+  rebooting a switch, cutting PoE). Give the access to the clients that need
+  it only, per server, in **Clients**.
 - Wi-Fi passwords, RADIUS secrets and any other field that looks like a key or
   a password are replaced with `<hidden>` before answers leave the add-on.
 - Most controllers use a self-signed certificate: leave **Check the controller
