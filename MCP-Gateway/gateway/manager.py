@@ -616,7 +616,8 @@ def make_handler(servers_file: ServersFile, gateway: Gateway):
                     limit = max(1, min(int(first("limit") or 200), 2000))
                 except ValueError:
                     limit = 200
-                return self._json(HTTPStatus.OK, {"events": gateway.activity.recent(first("client"), first("status"), limit)})
+                return self._json(HTTPStatus.OK, {"events": gateway.activity.recent(
+                    first("client"), first("status"), limit, first("path"))})
             if method == "GET" and parts == ["logs"]:
                 return self._json(HTTPStatus.OK, {"lines": list(gateway.logs)})
             if method == "GET" and parts == ["raw"]:
@@ -640,6 +641,15 @@ def make_handler(servers_file: ServersFile, gateway: Gateway):
                 return self._clients(method, parts[1:])
             if parts[:1] == ["bundles"]:
                 return self._bundles(method, parts[1:])
+            if method == "GET" and len(parts) == 3 and parts[0] == "servers" and parts[2] == "settings":
+                entry = servers_file.load().get(unquote(parts[1]))
+                if not isinstance(entry, dict):
+                    return self._json(HTTPStatus.NOT_FOUND, {"error": "unknown server"})
+                try:
+                    template = gateway.bundles.settings_template(entry)
+                except bundles_mod.BundleError as err:
+                    return self._json(HTTPStatus.BAD_REQUEST, {"error": str(err)})
+                return self._json(HTTPStatus.OK, {"template": template})
             if method == "POST" and len(parts) == 3 and parts[0] == "servers" and parts[2] == "update":
                 current = servers_file.load().get(parts[1])
                 if not isinstance(current, dict) or not current.get("bundle"):

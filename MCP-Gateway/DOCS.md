@@ -64,10 +64,17 @@ and it is not published on any port.
     deletions and admin changes are hidden).
   - **Manual**: a form for a local command or a network URL.
   - **Paste JSON**: a `{"mcpServers": {...}}` block as found in most READMEs.
-- **Edit a server**: command, arguments, environment variables, or URL,
-  transport and headers. Secrets are masked. **Test** connects to the server
-  exactly as the gateway will and lists its tools with their description:
-  untick the ones to hide.
+- **Edit a server**, in two tabs:
+  - **Server**: name, origin and the connection. A server from the catalog
+    shows the form of its settings, the same as at install (for Omada and
+    Freebox, **Allow changes** is a box of this form); the command,
+    arguments, variables, URL and headers it builds are in **Advanced
+    connection**, folded, and rewritten when a setting changes. A server
+    added by hand shows them directly. Secrets are masked.
+  - **Tools**: the **Read-only** box, the tool filters and the list of tools
+    with their kind (read or write). **Test** connects to the server exactly
+    as the gateway will and lists its tools with their description: untick
+    the ones to hide.
 - **Log**: the last lines of the gateway log.
 - **Edit the file directly**: the raw `mcp_servers.json`, checked before it is
   saved.
@@ -118,7 +125,7 @@ start.
 
 | In the default repository | Kind | Notes |
 |---|---|---|
-| TP-Link Omada | bundle | Omada SDN controller through its Open API, read-only. See below. |
+| TP-Link Omada | bundle | Omada SDN controller through its Open API, read only unless changes are allowed. See below. |
 | Freebox | bundle | Freebox OS (Ultra, Pop, Delta, Revolution, mini 4K), read only unless writes are allowed. See below. |
 | Synology NAS | package (pypi) | DSM 7. Use a dedicated DSM account. Deletions and admin changes are hidden by default. |
 | Home Assistant (built-in MCP server) | remote | Needs the Model Context Protocol integration and a long-lived token. |
@@ -131,7 +138,7 @@ start.
 
 ### TP-Link Omada
 
-A read-only server for Omada SDN controllers, published as a bundle in the
+A server for Omada SDN controllers, published as a bundle in the
 repository of the add-on; it only needs Python, already in the image. It uses the
 official Open API, so it works with hardware controllers (OC200, OC300...),
 the Software Controller and Omada Cloud-Based Controller, provided the Open
@@ -141,8 +148,9 @@ On the controller:
 
 1. Go to **Settings > Platform Integration > Open API** and click **Add New
    App**.
-2. Choose the **Client** mode and give the application a **read-only role**
-   (Viewer), limited to the sites you want to expose.
+2. Choose the **Client** mode and give the application a role limited to the
+   sites you want to expose: **Viewer** to only read, **Administrator** (or a
+   role with the matching rights) if you allow changes.
 3. Note the **Client ID**, the **Client Secret** and the **Interface Access
    Address** shown on that page.
 
@@ -151,16 +159,28 @@ The Omada ID is read from the controller when left empty. The default site is
 only needed when the controller manages several sites; otherwise the assistant
 can always name the site in its requests.
 
-Tools: `get_controller_info`, `list_sites`, `get_site_overview`,
+Reads: `get_controller_info`, `list_sites`, `get_site_overview`,
 `list_devices`, `get_device`, `list_clients`, `get_client`, `get_wan_status`,
-`list_wifi_networks`, `list_events`, `list_alerts`.
+`list_wifi_networks`, `list_events`, `list_alerts`, `list_port_profiles`.
+
+Changes, only when **Allow changes** is ticked (off by default):
+`block_client`, `unblock_client`, `reconnect_client`, `rename_client`,
+`set_client_rate_limit`, `reboot_device`, `locate_device`,
+`upgrade_device_firmware`, `set_site_leds`, `set_ssid_enabled`,
+`set_switch_port` (on/off, PoE, name, profile), `power_cycle_poe`,
+`scan_rogue_aps`. They are declared as writes, so the read-only switch, the
+read-only endpoint and Read-only clients never see them. Every tool calls
+fixed Open API paths: there is no tool that calls an arbitrary endpoint.
 
 Security:
 
-- The server has no tool that changes the network, and no tool that calls an
-  arbitrary endpoint: apart from the token request, it only sends `GET`
-  requests to a fixed list of Open API paths. The read-only role of the
-  application is a second barrier on the controller side.
+- Without **Allow changes**, the server sends nothing but `GET` requests,
+  apart from the token request: every other method is refused before it
+  leaves the add-on. The role of the application is a second barrier on the
+  controller side.
+- With it, changes apply at once to the live network (blocking a client,
+  rebooting a switch, cutting PoE). Give the access to the clients that need
+  it only, per server, in **Clients**.
 - Wi-Fi passwords, RADIUS secrets and any other field that looks like a key or
   a password are replaced with `<hidden>` before answers leave the add-on.
 - Most controllers use a self-signed certificate: leave **Check the controller
@@ -336,7 +356,20 @@ classified yet, with a **Classify now** button. A tool that appears later
 is not in the saved classification: it counts as a write until you test and
 save the server again.
 
-### Three levels, the most restrictive wins
+### Where a write can be stopped
+
+For a write tool to be used, every layer must let it through; the most
+restrictive wins:
+
+| Layer | Set in | When it blocks |
+|---|---|---|
+| The device or service | its own rights (e.g. the role of the Omada Open API application, the rights of the Freebox application) | the tool exists but the call fails |
+| The server | its settings (**Allow changes** of Omada and Freebox) | the tool does not exist |
+| The gateway, per server | **Read-only** box and tool filters (**Tools** tab) | the tool is hidden from everyone |
+| The gateway, per client | the access of the client to the server | the tool is hidden from this client |
+| The gateway, per address | `/readonly/mcp` | the tool is hidden on this address |
+
+The three gateway levels in detail:
 
 1. **Server**: the **Read-only** box of a server only exposes its reads, to
    every client and on every endpoint (key `readOnly`).
@@ -365,13 +398,17 @@ hours, its last IP address, its application and its last tool.
 The **Activity** card answers "who called what": every tool call and every
 connection, newest first, with the client, the tool, the result (OK,
 refused, error), the duration, the IP address and the application of the
-caller, and whether it came through the read-only endpoint. Filter it by
-client, or show only the refused calls or the errors. The **Activity** button
+caller, and the address it called: host and path, for example
+`mcp.example.com/readonly/mcp`, marked when it is the read-only address.
+Filter it by client, by address (full or read-only), or show only the
+refused calls or the errors. Each client shows the last address it used. The **Activity** button
 of a client opens it filtered on that client.
 
 - The IP address is the first `X-Forwarded-For` hop when a reverse proxy
   sets it (NGINX does with the example below), otherwise the address of the
   connection.
+- The host is the `X-Forwarded-Host` header when a reverse proxy sets it,
+  otherwise the `Host` header.
 - The application is read from the `User-Agent` header (claude.ai, Claude
   Code, mcp-remote, Python...); hover a line to see the full header.
 - The journal keeps the last 2,000 events in `/data/activity.jsonl`

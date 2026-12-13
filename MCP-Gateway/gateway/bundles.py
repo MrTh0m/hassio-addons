@@ -277,6 +277,27 @@ class Store:
         keep = {k: v for k, v in entry.items() if k not in ENTRY_KEYS}
         return {**new, **keep}
 
+    def settings_template(self, entry: dict[str, Any]) -> dict[str, Any]:
+        """The template (fields and entry) of the version a server runs, to
+        change its settings with the form it was installed with."""
+        bundle = entry.get("bundle") if isinstance(entry, dict) else None
+        if not isinstance(bundle, dict) or not bundle.get("repo") or not bundle.get("name"):
+            raise BundleError("this server does not come from a catalog")
+        kind = bundle.get("kind") or "mcpb"
+        base = {"repo": bundle["repo"], "name": bundle["name"], "title": bundle.get("title") or bundle["name"],
+                "version": bundle.get("version", ""), "description": "", "trusted": bundle["repo"] in DEFAULT_REPOS}
+        if kind == "mcpb":
+            folder = Path(str(bundle.get("dir") or ""))
+            if not folder.is_dir() or self.root not in folder.parents:
+                raise BundleError("the files of this bundle are missing: update or install it again")
+            return make_template(folder, self.data_dir, base, str(bundle.get("sha256") or ""))
+        item = dict(self.find(bundle["repo"], bundle["name"]))
+        source = json.loads(json.dumps(item.get("source") or {}))
+        if kind in ("pypi", "npm"):
+            source["version"] = base["version"]  # the version it runs, not the latest
+        item.update(version=base["version"], source=source)
+        return registry_template(item, self.data_dir)
+
     def migrate(self, servers: dict[str, Any]) -> dict[str, dict[str, Any]]:
         """Entries made from the templates of older add-on versions, moved to
         the catalog entry that replaces their template: name -> new entry.

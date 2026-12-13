@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.12.0
+
+- **Edit a server** has two tabs: **Server** (connection and settings) and
+  **Tools** (read-only, filters, classification).
+- A server from the catalog is edited with the form of its settings, as at
+  install: Omada and Freebox **Allow changes** is a box, not a variable to
+  type. The command, variables, URL and headers built from it are in
+  **Advanced connection**.
+- **Activity** shows the address each call used (host and path, with the
+  read-only address marked) and filters by address; each client shows the
+  last address it used.
+- Documentation: the layers that can stop a write tool, from the device to
+  the address; Omada bundle 3.0.0 with optional changes.
+
 ## 0.11.0
 
 - **One catalog, from the repositories**: besides bundles, a repository can
