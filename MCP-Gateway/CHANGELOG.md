@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.13.1
+
+- Editor of a server: real tabs; the result of **Test** shows above both
+  tabs, with a link to the tools and their count on the Tools tab.
+- **Read-only** explains how it differs from **Allow changes** of a bundle,
+  and says when it changes nothing for the server.
+- A field filters the tools in the editor and in **Diagnostic**.
+
 ## 0.13.0
 
 - **Diagnostic** tab: for a client and an address, each server lists its

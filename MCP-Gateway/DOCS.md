@@ -72,9 +72,19 @@ and it is not published on any port.
     connection**, folded, and rewritten when a setting changes. A server
     added by hand shows them directly. Secrets are masked.
   - **Tools**: the **Read-only** box, the tool filters and the list of tools
-    with their kind (read or write). **Test** connects to the server exactly
-    as the gateway will and lists its tools with their description: untick
-    the ones to hide.
+    with their kind (read or write), with a field to filter it. **Test**
+    connects to the server exactly as the gateway will and lists its tools
+    with their description: untick the ones to hide. Its result shows above
+    both tabs.
+
+  **Allow changes** (Server tab, for Omada and Freebox) and **Read-only**
+  (Tools tab) are two different switches. The first is a setting of the
+  server itself: off, the server has no write tool at all and refuses every
+  change, whatever the gateway does. The second is a gateway setting, for any
+  server: the server keeps its write tools and the gateway hides them from
+  every client, which is the only way to keep a server that has no such
+  setting on the safe side. When **Allow changes** is off, the Tools tab says
+  that **Read-only** changes nothing for that server.
 - **Log**: the last lines of the gateway log.
 - **Edit the file directly**: the raw `mcp_servers.json`, checked before it is
   saved.
@@ -401,7 +411,8 @@ blocks it and a link to where it is changed:
   settings (for example the changes of Omada or Freebox while **Allow
   changes** is off): **Server** tab of the server.
 
-It is opened from the **Diagnostic** button of a client, or from **Why?** on
+A field filters the tools by name or description. It is opened from the
+**Diagnostic** button of a client, or from **Why?** on
 a refused call in **Activity**. It works from the saved classification of
 the tools: a server never tested shows no tools. A visible tool can still
 fail on the device or service itself, when the account the server uses
