@@ -330,6 +330,7 @@ class Activity:
             "ip": fields.get("ip") or None,
             "ua": fields.get("ua") or None,
             "path": fields.get("http.path"),
+            "host": fields.get("host") or fields.get("http.host") or None,
             "error": fields.get("error") if status >= 400 and not denied else None,
         }
         event = {k: v for k, v in event.items() if v is not None}
@@ -362,7 +363,7 @@ class Activity:
         for event in events:
             entry = out.setdefault(event["client"], {"toolCalls": 0, "denied": 0, "errors": 0})
             entry["lastSeen"] = event["t"]
-            for key, field in (("lastIp", "ip"), ("lastUa", "ua"), ("lastPath", "path")):
+            for key, field in (("lastIp", "ip"), ("lastUa", "ua"), ("lastPath", "path"), ("lastHost", "host")):
                 if event.get(field):
                     entry[key] = event[field]
             if event.get("tool"):
@@ -375,8 +376,8 @@ class Activity:
                 entry["lastDenied"] = event.get("tool")
         return out
 
-    def recent(self, client: str = "", only: str = "", limit: int = 200) -> list[dict[str, Any]]:
-        """Newest first, optionally for one client and one status."""
+    def recent(self, client: str = "", only: str = "", limit: int = 200, path: str = "") -> list[dict[str, Any]]:
+        """Newest first, optionally for one client, one status and one path."""
         with self.lock:
             events = list(self.events)
         out = []
@@ -384,6 +385,8 @@ class Activity:
             if client and event["client"] != client:
                 continue
             if only and event["status"] != only:
+                continue
+            if path and event.get("path") != path:
                 continue
             out.append(event)
             if len(out) >= limit:

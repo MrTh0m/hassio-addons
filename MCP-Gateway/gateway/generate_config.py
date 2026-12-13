@@ -384,13 +384,16 @@ def build_config(
     if clients:
         # Who made each request, for the activity journal of the page: the
         # client of the key, its real IP (first X-Forwarded-For hop behind a
-        # reverse proxy) and its application (User-Agent).
+        # reverse proxy), its application (User-Agent) and the host it called
+        # (X-Forwarded-Host, else the Host header logged as http.host).
         config["frontendPolicies"] = {"accessLog": {"add": {
             "client": "apiKey.client",
             "profile": "apiKey.profile",
             "ip": '"x-forwarded-for" in request.headers ? request.headers["x-forwarded-for"].split(",")[0].trim()'
                   " : source.address",
             "ua": '"user-agent" in request.headers ? request.headers["user-agent"] : ""',
+            # The address the client called, as the reverse proxy saw it.
+            "host": '"x-forwarded-host" in request.headers ? request.headers["x-forwarded-host"].split(",")[0].trim() : ""',
         }}}
     return config
 

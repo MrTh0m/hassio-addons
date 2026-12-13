@@ -236,12 +236,14 @@ def test_clients_api(app):
 
 
 def test_activity_from_access_log(app):
-    line = ('2026-12-12T11:19:05Z\tinfo\trequest gateway=default/default http.path=/mcp http.status=200 '
+    line = ('2026-12-12T11:19:05Z\tinfo\trequest gateway=default/default http.host=10.0.0.5:8780 http.path=/mcp http.status=200 '
             'protocol=mcp mcp.method.name=tools/call mcp.target=a gen_ai.tool.name=get_x duration=12ms '
             'client="phone" profile="readonly" ip="34.162.1.2" ua="Claude-User"')
     denied = line.replace("get_x", "set_x").replace("http.status=200", "http.status=400").replace(
         "duration", 'error="mcp: authorization denied for tool: a_set_x" reason=Authorization duration')
     listing = line.replace("tools/call", "tools/list")
+    readonly = line.replace("http.path=/mcp", "http.path=/readonly/mcp").replace(
+        'ua="Claude-User"', 'ua="Claude-User" host="mcp.example.org"')
     app.gateway.activity.feed(line)
     app.gateway.activity.feed(denied)
     app.gateway.activity.feed(listing)  # lists are not journaled
@@ -257,17 +259,23 @@ def test_activity_from_access_log(app):
     assert [e["status"] for e in events] == ["denied", "ok"]  # newest first
     assert events[1] == {"t": events[1]["t"], "client": "phone", "kind": "call", "method": "tools/call",
                          "tool": "a_get_x", "status": "ok", "ms": 12, "ip": "34.162.1.2", "ua": "Claude-User",
-                         "path": "/mcp"}
+                         "path": "/mcp", "host": "10.0.0.5:8780"}
     _, only = app("GET", "api/activity?status=denied")
     assert [e["tool"] for e in only["events"]] == ["a_set_x"]
     _, none = app("GET", "api/activity?client=nobody")
     assert none["events"] == []
+    app.gateway.activity.feed(readonly)
+    _, ro = app("GET", "api/activity?path=/readonly/mcp")
+    assert len(ro["events"]) == 1 and ro["events"][0]["host"] == "mcp.example.org"  # forwarded host wins
+    _, state = app("GET", "api/state")
+    assert state["activity"]["phone"]["lastPath"] == "/readonly/mcp"
+    assert state["activity"]["phone"]["lastHost"] == "mcp.example.org"
     # The journal survives a restart, and its file is private.
     path = app.data / "activity.jsonl"
     assert oct(path.stat().st_mode & 0o777) == "0o600"
     import clients
     again = clients.Activity(path)
-    assert [e["tool"] for e in again.recent()] == ["a_set_x", "a_get_x"]
+    assert [e["tool"] for e in again.recent()] == ["a_get_x", "a_set_x", "a_get_x"]
     assert again.snapshot()["phone"]["denied"] == 1
 
 
@@ -449,5 +457,38 @@ def test_bundles_api(app, monkeypatch):
         assert app("PUT", "api/servers/demo2", {"entry": bad, "oldName": None})[0] == 400
         status, catalog = app("DELETE", "api/bundles/repositories", {"url": repo.catalog})
         assert all(i["repo"] != repo.catalog for i in catalog["items"])
+    finally:
+        repo.close()
+
+
+def test_settings_of_catalog_servers(app, monkeypatch):
+    import test_bundles as tb
+    import bundles
+
+    monkeypatch.setattr(bundles, "ALLOWED_PREFIXES", ("https://", "http://127.0.0.1:"))
+    repo = tb.Repo()
+    try:
+        repo.publish(tb.make_bundle("1.0.0"))
+        repo.add(tb.SYNO)
+        app("POST", "api/bundles/repositories", {"url": repo.catalog})
+        for name, values in (("io.github.t/demo", {"token": "abc", "url": "https://x", "flag": "true"}),
+                             ("io.github.t/synology", {"url": "https://n", "password": "p", "verify_ssl": "false",
+                                                       "api_token": "", "tz": "UTC"})):
+            _, body = app("POST", "api/bundles/install", {"repo": repo.catalog, "name": name})
+            entry = bundles.fill(body["template"]["entry"], values)
+            app("PUT", "api/servers/" + body["template"]["defaultName"], {"entry": entry, "oldName": None})
+        # A newer version in the catalog: the form is still the one of the version that runs.
+        newer = json.loads(json.dumps(tb.SYNO))
+        newer["version"] = newer["packages"][0]["version"] = "1.11.0"
+        repo.add(newer)
+        app("GET", "api/bundles?refresh=1")
+        status, body = app("GET", "api/servers/synology/settings")
+        assert status == 200 and body["template"]["entry"]["args"][0] == "mcp-server-synology==1.10.0"
+        status, body = app("GET", "api/servers/demo/settings")
+        assert status == 200 and {f["id"] for f in body["template"]["fields"]} == {"token", "url", "flag"}
+        app("PUT", "api/servers/plain", {"entry": {"command": "x"}, "oldName": None})
+        status, body = app("GET", "api/servers/plain/settings")
+        assert status == 400 and "catalog" in body["error"]
+        assert app("GET", "api/servers/nope/settings")[0] == 404
     finally:
         repo.close()

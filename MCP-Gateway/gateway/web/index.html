@@ -229,7 +229,10 @@ const I18N = {
     newTools: "%n new tool(s) not classified", roNothing: "no known read tool yet",
     activity: "Activity", activityHelp: "who called what", allClients: "All clients", allEvents: "All calls", onlyDenied: "Refused only",
     onlyErrors: "Errors only", noActivity: "No activity recorded yet.", stOk: "OK", stDenied: "Refused", stError: "Error",
-    connected: "connection", roPath: "read-only endpoint",
+    paneServer: "Server", paneTools: "Tools", advanced: "Advanced connection (command, variables, URL)",
+    advancedHelp: "Made from the settings above, which rewrite it when they change. Change it here only if you know why.",
+    noSettings: "This server has no settings.",
+    connected: "connection", roPath: "read-only endpoint", allPaths: "All addresses", pathFull: "Full: %s", pathRo: "Read-only: %s",
     tab_servers: "Servers", tab_clients: "Clients", tab_activity: "Activity", tab_connection: "Connection", tab_logs: "Log",
     collapseAll: "Compact view", expandAll: "Detailed view",
     pairOk: "paired: %s", pair_pending: "Waiting for your approval on the Freebox", pair_denied: "Refused on the Freebox",
@@ -295,7 +298,10 @@ const I18N = {
     newTools: "%n nouvel(s) outil(s) non classé(s)", roNothing: "aucun outil de lecture connu",
     activity: "Activité", activityHelp: "qui appelle quoi", allClients: "Tous les clients", allEvents: "Tous les appels", onlyDenied: "Refus seulement",
     onlyErrors: "Erreurs seulement", noActivity: "Aucune activité enregistrée pour l'instant.", stOk: "OK", stDenied: "Refusé", stError: "Erreur",
-    connected: "connexion", roPath: "adresse lecture seule",
+    paneServer: "Serveur", paneTools: "Outils", advanced: "Connexion avancée (commande, variables, URL)",
+    advancedHelp: "Construite à partir des réglages ci-dessus, qui la réécrivent quand ils changent. Ne la modifiez ici qu'en connaissance de cause.",
+    noSettings: "Ce serveur n'a pas de réglage.",
+    connected: "connexion", roPath: "adresse lecture seule", allPaths: "Toutes les adresses", pathFull: "Complète : %s", pathRo: "Lecture seule : %s",
     tab_servers: "Serveurs", tab_clients: "Clients", tab_activity: "Activité", tab_connection: "Connexion", tab_logs: "Journal",
     collapseAll: "Vue compacte", expandAll: "Vue détaillée",
     pairOk: "appairée : %s", pair_pending: "En attente de votre validation sur la Freebox", pair_denied: "Refusée sur la Freebox",
@@ -332,7 +338,7 @@ const SECRET_RE = /(pass|secret|token|key|auth)/i;
 
 let S = null;          // state from the API
 const SHOWN = new Set(); // clients whose key is shown
-const ACT = { client: "", status: "", events: [] }; // activity journal
+const ACT = { client: "", status: "", path: "", events: [] }; // activity journal
 const store = { get(k) { try { return localStorage.getItem("mcpgw." + k); } catch { return null; } },
                 set(k, v) { try { localStorage.setItem("mcpgw." + k, v); } catch { /* private mode */ } } };
 const TABS = ["servers", "clients", "activity", "connection", "logs"];
@@ -466,7 +472,7 @@ function clientRow(c) {
   const a = (S.activity || {})[c.name];
   const activity = a ? [T("seen", { t: ago(a.lastSeen) }), T("calls", { n: a.toolCalls }),
     a.denied ? T("deniedN", { n: a.denied }) : ""].filter(Boolean).join(" · ") : T("notSeen");
-  const from = a ? [a.lastIp, appName(a.lastUa), a.lastTool ? T("lastTool", { s: a.lastTool }) : ""].filter(Boolean).join(" · ") : "";
+  const from = a ? [a.lastIp, appName(a.lastUa), calledUrl(a.lastHost, a.lastPath), a.lastTool ? T("lastTool", { s: a.lastTool }) : ""].filter(Boolean).join(" · ") : "";
   const fromPage = c.source === "page";
   const servers = Object.keys(S.servers).filter((n) => !S.servers[n].disabled);
   const label = { full: T("aFull"), read: T("aRead"), none: T("aNone") };
@@ -679,6 +685,8 @@ function pane() {
       <div class="row" style="margin-top:10px">
         <select id="act_client" style="width:auto"><option value="">${T("allClients")}</option>${
           S.clients.map((c) => `<option value="${esc(c.name)}" ${ACT.client === c.name ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select>
+        <select id="act_path" style="width:auto">${[["", "allPaths"], [S.paths.full, "pathFull"], [S.paths.readonly, "pathRo"]].map(([v, k]) =>
+          `<option value="${esc(v)}" ${ACT.path === v ? "selected" : ""}>${esc(T(k, { s: v }))}</option>`).join("")}</select>
         <select id="act_status" style="width:auto">${[["", "allEvents"], ["denied", "onlyDenied"], ["error", "onlyErrors"]].map(([v, k]) =>
           `<option value="${v}" ${ACT.status === v ? "selected" : ""}>${T(k)}</option>`).join("")}</select>
         <button id="act_refresh">${T("refresh")}</button>
@@ -766,6 +774,8 @@ function bindMain() {
   const ac = document.getElementById("act_client"), as = document.getElementById("act_status");
   if (ac) ac.onchange = () => { ACT.client = ac.value; loadActivity(); };
   if (as) as.onchange = () => { ACT.status = as.value; loadActivity(); };
+  const ap = document.getElementById("act_path");
+  if (ap) ap.onchange = () => { ACT.path = ap.value; loadActivity(); };
   document.querySelectorAll("[data-cact]").forEach((b) => b.onclick = () => {
     ACT.client = b.dataset.cact; ACT.status = ""; showTab("activity"); });
   document.querySelectorAll("[data-copy]").forEach((b) => b.onclick = () => copy(b.dataset.copy));
@@ -787,6 +797,7 @@ async function loadActivity() {
   const q = new URLSearchParams({ limit: "300" });
   if (ACT.client) q.set("client", ACT.client);
   if (ACT.status) q.set("status", ACT.status);
+  if (ACT.path) q.set("path", ACT.path);
   try { ACT.events = (await api("activity?" + q)).events; } catch (e) { toast(e.message); }
   const box = document.getElementById("act_list"); if (box) box.innerHTML = activityRows();
 }
@@ -804,6 +815,12 @@ function appName(ua) {
   return ua.split(/[ /;(]/)[0].slice(0, 24);
 }
 
+// The address a client called: host and path, as the gateway received them.
+function calledUrl(host, path) {
+  if (!path) return "";
+  return (host ? host.replace(/:443$/, "") : "") + path;
+}
+
 function activityRows() {
   if (!ACT.events.length) return `<div class="empty">${T("noActivity")}</div>`;
   const today = new Date().toDateString();
@@ -814,9 +831,12 @@ function activityRows() {
     const status = e.status === "denied" ? `<span class="chip warn">${T("stDenied")}</span>`
       : e.status === "error" ? `<span class="chip err">${T("stError")}</span>` : `<span class="chip k-read">${T("stOk")}</span>`;
     const what = e.kind === "connect" ? `<span class="muted">${T("connected")}</span>` : `<span class="mono">${esc(e.tool || e.method || "")}</span>`;
-    const meta = [e.ip, appName(e.ua), e.path === S.paths.readonly ? T("roPath") : "", e.ms != null ? `${e.ms} ms` : ""].filter(Boolean).join(" · ");
+    const meta = [e.ip, appName(e.ua), e.ms != null ? `${e.ms} ms` : ""].filter(Boolean).join(" · ");
+    const url = calledUrl(e.host, e.path);
+    const ro = e.path === S.paths.readonly ? ` <span class="chip ro">${T("roPath")}</span>` : "";
     return `<div class="evt"><span class="when">${when}${day}</span>
       <div class="what"><strong>${esc(e.client)}</strong> · ${what}<div class="meta" title="${esc(e.ua || "")}">${esc(meta)}${
+        url ? `<br><span class="mono">${esc(url)}</span>${ro}` : ""}${
         e.error ? `<br>${esc(e.error)}` : ""}</div></div>${status}</div>`;
   }).join("");
 }
@@ -969,16 +989,37 @@ function readPaste() {
   out.querySelectorAll("[data-pick]").forEach((b) => b.onclick = () => openEditor(null, items[+b.dataset.pick][1], items[+b.dataset.pick][0]));
 }
 
-function openTemplate(t) {
-  const fields = t.fields.map((f) => {
-    const id = "tf_" + f.id;
+// Form of the settings of a catalog entry; values default to the field defaults.
+function fieldsHtml(fields, prefix, values = {}) {
+  return fields.map((f) => {
+    const id = prefix + f.id;
+    const value = f.id in values ? values[f.id] : f.default;
     let input;
-    if (f.type === "bool") input = `<label class="row"><input type="checkbox" id="${id}" ${f.default ? "checked" : ""}> ${esc(L(f.label))}</label>`;
+    if (f.type === "bool") input = `<label class="row"><input type="checkbox" id="${id}" ${String(value) === "true" ? "checked" : ""}> ${esc(L(f.label))}</label>`;
     else input = `<input type="${f.type === "password" ? "password" : f.type === "url" ? "url" : "text"}" id="${id}"
-      value="${esc(f.default ?? "")}" placeholder="${esc(f.placeholder ?? "")}" autocomplete="off">`;
-    return f.type === "bool" ? `<div class="field" style="margin-bottom:12px">${input}</div>`
+      value="${esc(value ?? "")}" placeholder="${esc(f.placeholder ?? "")}" autocomplete="off">`;
+    return f.type === "bool" ? `<div class="field" style="margin-bottom:12px">${input}${f.help ? `<small class="muted">${esc(L(f.help))}</small>` : ""}</div>`
       : `<label class="field"><span>${esc(L(f.label))}${f.required ? " *" : ""}</span>${input}${f.help ? `<small>${esc(L(f.help))}</small>` : ""}</label>`;
   }).join("");
+}
+// Values of that form, or null (with the field focused) when one is missing.
+function readFields(fields, prefix) {
+  const values = {};
+  for (const f of fields) {
+    const el = dlg.querySelector("#" + prefix + f.id);
+    values[f.id] = f.type === "bool" ? String(el.checked) : el.value.trim();
+    if (f.required && !values[f.id]) { el.focus(); toast(T("required") + " : " + L(f.label)); return null; }
+  }
+  return values;
+}
+function fillTpl(v, values) {
+  return typeof v === "string" ? v.replace(/\{\{(\w+)\}\}/g, (_, k) => values[k] ?? "")
+    : Array.isArray(v) ? v.map((x) => fillTpl(x, values))
+    : (v && typeof v === "object") ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fillTpl(x, values)])) : v;
+}
+
+function openTemplate(t) {
+  const fields = fieldsHtml(t.fields, "tf_");
   const kindLabel = t.bundle ? T("kind_" + ({ pypi: "package", npm: "package" }[t.bundle.kind] || t.bundle.kind || "mcpb")) : "";
   const bundleInfo = t.bundle ? `<p class="small"><span class="chip">${esc(kindLabel)}</span> <span class="chip">v${esc(t.bundle.version)}</span>
       <span class="chip ${t.bundle.trusted ? "k-read" : "warn"}">${t.bundle.trusted ? T("trusted") : T("untrusted")}</span>
@@ -989,15 +1030,9 @@ function openTemplate(t) {
   openDialog(t.name, body, `<button id="tback">${T("back")}</button><button class="primary" id="tnext">${T("save")}…</button>`);
   dlg.querySelector("#tback").onclick = () => openAdd("catalog");
   dlg.querySelector("#tnext").onclick = () => {
-    const values = {};
-    for (const f of t.fields) {
-      const el = dlg.querySelector("#tf_" + f.id);
-      values[f.id] = f.type === "bool" ? String(el.checked) : el.value.trim();
-      if (f.required && !values[f.id]) { el.focus(); toast(T("required") + " : " + L(f.label)); return; }
-    }
-    const fill = (v) => typeof v === "string" ? v.replace(/\{\{(\w+)\}\}/g, (_, k) => values[k] ?? "")
-      : Array.isArray(v) ? v.map(fill) : (v && typeof v === "object") ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fill(x)])) : v;
-    openEditor(null, fill(structuredClone(t.entry)), dlg.querySelector("#tf__name").value.trim());
+    const values = readFields(t.fields, "tf_");
+    if (!values) return;
+    openEditor(null, fillTpl(structuredClone(t.entry), values), dlg.querySelector("#tf__name").value.trim(), { template: t });
   };
 }
 
@@ -1025,9 +1060,11 @@ function visibleTool(entry, tool) {
   return true;
 }
 
+function kvBox(id, obj) {
+  return `<div id="${id}">${Object.entries(obj || {}).map(([k, v]) => kvRow(k, v)).join("")}</div>`;
+}
 function kvRows(id, obj) {
-  const rows = Object.entries(obj || {}).map(([k, v]) => kvRow(k, v)).join("");
-  return `<div id="${id}">${rows}</div><button class="link small" data-addkv="${id}">+ ${T("addRow")}</button>`;
+  return `${kvBox(id, obj)}<button class="link small" data-addkv="${id}">+ ${T("addRow")}</button>`;
 }
 function kvRow(k = "", v = "") {
   const secret = SECRET_RE.test(k);
@@ -1061,10 +1098,10 @@ function openEditor(oldName, entry, suggested, opts = {}) {
   const kinds = { ...(entry.tools || {}) }; // read/write per tool, saved with the server
   const name = isNew ? (suggested || uniqueName("server")) : oldName;
 
-  const body = `${opts.tabs ? addTabs("manual") : ""}
-    <label class="field"><span>${T("name")} *</span><input type="text" id="e_name" value="${esc(name)}"><small>${esc(T("nameHelp"))}</small></label>
-    <p class="muted small">${T("origin")} : ${esc(originOf(entry)?.name || T("custom"))}</p>
-    <div class="field" style="margin-bottom:14px"><div class="seg" id="e_kind">
+  const fromCatalog = !!entry.bundle;
+  let template = opts.template || null; // settings form of a catalog entry
+  let pane = opts.pane || "server";
+  const connection = `<div class="field" style="margin-bottom:14px"><div class="seg" id="e_kind">
       <button data-k="local">${T("kLocal")}</button><button data-k="remote">${T("kRemote")}</button></div></div>
     <div id="e_local">
       <label class="field"><span>${T("command")} *</span><input type="text" id="e_cmd" class="mono" value="${esc(entry.command || "")}" placeholder="npx, uvx…"></label>
@@ -1077,9 +1114,19 @@ function openEditor(oldName, entry, suggested, opts = {}) {
       <label class="field"><span>${T("transport")}</span><select id="e_type"><option value="http">Streamable HTTP</option><option value="sse">SSE</option></select></label>
       <div class="field"><span style="font-weight:600;font-size:.85rem">${T("headers")}</span>${kvRows("e_headers", entry.headers)}</div>
       <label class="row" style="margin:10px 0 14px"><input type="checkbox" id="e_insecure" ${entry.insecureTls ? "checked" : ""}> ${T("insecure")}</label>
+    </div>`;
+  const body = `${opts.tabs ? addTabs("manual") : ""}
+    <div class="seg" id="e_panes" style="margin-bottom:14px"><button data-p="server">${T("paneServer")}</button><button data-p="tools">${T("paneTools")}</button></div>
+    <div id="e_p_server">
+    <label class="field"><span>${T("name")} *</span><input type="text" id="e_name" value="${esc(name)}"><small>${esc(T("nameHelp"))}</small></label>
+    <p class="muted small">${T("origin")} : ${esc(originOf(entry)?.name || T("custom"))}</p>
+    ${fromCatalog ? `<div id="e_settings"><p class="muted"><span class="spin"></span></p></div>
+      <details id="e_adv" style="margin-top:6px"><summary class="small" style="cursor:pointer;margin-bottom:10px">${esc(T("advanced"))}</summary>
+        <p class="muted small">${esc(T("advancedHelp"))}</p>${connection}</details>` : connection}
     </div>
-    <div class="field"><span style="font-weight:600;font-size:.85rem">${T("tools")}</span>
-      <label class="check small" style="margin:6px 0"><input type="checkbox" id="e_ro" ${entry.readOnly ? "checked" : ""}><span><strong>${T("readOnly")}</strong> : ${esc(T("readOnlyHelp"))}</span></label>
+    <div id="e_p_tools">
+    <div class="field">
+      <label class="check small" style="margin:0 0 6px"><input type="checkbox" id="e_ro" ${entry.readOnly ? "checked" : ""}><span><strong>${T("readOnly")}</strong> : ${esc(T("readOnlyHelp"))}</span></label>
       <div class="row" style="margin:6px 0"><div class="seg" id="e_mode">
         <button data-m="all">${T("fAll")}</button><button data-m="allow">${T("fAllow")}</button><button data-m="deny">${T("fDeny")}</button></div>
         <button id="e_list">${T("listTools")}</button></div>
@@ -1087,6 +1134,7 @@ function openEditor(oldName, entry, suggested, opts = {}) {
       <small class="muted">${T("patterns")}</small>
       <div id="e_result"></div>
       <div id="e_tools"></div>
+    </div>
     </div>`;
   openDialog(isNew ? T("add") : oldName, body,
     `<button id="e_test">${T("test")}</button><span style="flex:1"></span><button id="e_cancel">${T("cancel")}</button><button class="primary" id="e_save">${T("save")}</button>`);
@@ -1107,6 +1155,43 @@ function openEditor(oldName, entry, suggested, opts = {}) {
     $("e_patterns").nextElementSibling.style.display = mode === "all" ? "none" : "";
   };
   dlg.querySelectorAll("#e_kind button").forEach((b) => b.onclick = () => { kind = b.dataset.k; syncKind(); });
+  const syncPane = () => {
+    dlg.querySelectorAll("#e_panes button").forEach((b) => b.classList.toggle("active", b.dataset.p === pane));
+    $("e_p_server").style.display = pane === "server" ? "" : "none";
+    $("e_p_tools").style.display = pane === "tools" ? "" : "none";
+  };
+  dlg.querySelectorAll("#e_panes button").forEach((b) => b.onclick = () => { pane = b.dataset.p; syncPane(); });
+  syncPane();
+
+  // Settings of a catalog entry: the form it was installed with. A change
+  // rewrites the connection (command, arguments, variables, URL, headers).
+  const showSettings = () => {
+    const box = $("e_settings"); if (!box || !template) return;
+    if (!template.fields.length) { box.innerHTML = `<p class="muted small">${esc(T("noSettings"))}</p>`; return; }
+    box.innerHTML = fieldsHtml(template.fields, "es_", (entry.bundle || {}).config || {});
+    box.querySelectorAll("input").forEach((el) => el.addEventListener("change", applySettings));
+  };
+  const applySettings = () => {
+    const values = {};
+    for (const f of template.fields) {
+      const el = $("es_" + f.id);
+      values[f.id] = f.type === "bool" ? String(el.checked) : el.value.trim();
+    }
+    const filled = fillTpl(structuredClone(template.entry), values);
+    if ("url" in filled) {
+      $("e_url").value = filled.url || ""; $("e_type").value = filled.type === "sse" ? "sse" : "http";
+      $("e_headers").outerHTML = kvBox("e_headers", filled.headers);
+    } else {
+      $("e_cmd").value = filled.command || ""; $("e_args").value = (filled.args || []).join("\n");
+      $("e_env").outerHTML = kvBox("e_env", filled.env);
+    }
+    bindKv(dlg);
+    entry.bundle = { ...entry.bundle, config: values };
+  };
+  if (fromCatalog && !template) {
+    api("servers/" + encodeURIComponent(oldName ?? "") + "/settings").then((r) => { template = r.template; showSettings(); })
+      .catch((e) => { const box = $("e_settings"); if (box) box.innerHTML = `<div class="result err small">${esc(e.message)}</div>`; $("e_adv").open = true; });
+  } else showSettings();
   dlg.querySelectorAll("#e_mode button").forEach((b) => b.onclick = () => { mode = b.dataset.m; syncMode(); renderTools(); });
   $("e_patterns").oninput = () => renderTools();
   syncKind(); syncMode();
