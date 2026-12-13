@@ -155,7 +155,7 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
 label.field { display: block; margin-bottom: 12px; }
 label.field > span { display: block; font-size: .85rem; font-weight: 600; margin-bottom: 4px; }
 label.field > small { display: block; color: var(--muted); margin-top: 3px; }
-input[type=text], input[type=url], input[type=password], select, textarea {
+input[type=text], input[type=search], input[type=url], input[type=password], select, textarea {
   width: 100%; font: inherit; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--input); color: var(--text);
 }
 textarea { min-height: 80px; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .85rem; }
@@ -226,7 +226,7 @@ const I18N = {
     pFull: "Full", pReadonly: "Read-only", fromOptions: "set in the add-on options", delClient: "Delete the client \"%s\"? It will not be able to connect any more.",
     regenClient: "Create a new key for \"%s\"? It will have to be updated in that client.",
     seen: "seen %t ago", notSeen: "not seen since the add-on started", calls: "%n call(s) in 24 h", deniedN: "%n refused", lastTool: "last: %s",
-    readOnly: "Read-only", readOnlyHelp: "Only expose the tools known to be reads, for every client and endpoint",
+    readOnly: "Read-only", readOnlyHelp: "the gateway only exposes the reads of this server, to every client and on every address; the server itself keeps its write tools",
     kRead: "Read", kWrite: "Write", srcDeclared: "declared by the server", srcName: "guessed from the name", srcManual: "set by you", srcUnknown: "unknown: treated as write",
     accessHelp: "Read or write, as the server declares it or guessed from the name. Click a guessed kind to change it. Unknown tools count as write: read-only access hides them.",
     countRW: "%r read · %w write", unclassified: "tools not classified", unclassifiedHelp: "Test and save the server to classify its tools: until then it is hidden from read-only access.",
@@ -244,7 +244,9 @@ const I18N = {
     vAddressRo: "Read-only address", vVisible: "Visible", vVisibleUnknown: "Visible (not classified: counted as a write)",
     vDisabled: "Server disabled.", vUnclassified: "Tools not classified yet: test the server (Tools tab) to see them here.",
     kRead: "read", kWrite: "write", kUnknown: "unknown",
-    paneServer: "Server", paneTools: "Tools", advanced: "Advanced connection (command, variables, URL)",
+    paneServer: "Server", paneTools: "Tools", seeTools: "See the tools", filterTools: "Filter the tools (name, description)",
+    roNoteOff: "This server already offers no write tool: \"Allow changes\" is off in its settings (Server tab). This box changes nothing for it.",
+    roNoteOn: "The server offers its write tools (\"Allow changes\" in the Server tab). Tick this box to hide them from every client without changing the server.", advanced: "Advanced connection (command, variables, URL)",
     advancedHelp: "Made from the settings above, which rewrite it when they change. Change it here only if you know why.",
     noSettings: "This server has no settings.",
     connected: "connection", roPath: "read-only endpoint", allPaths: "All addresses", pathFull: "Full: %s", pathRo: "Read-only: %s",
@@ -304,7 +306,7 @@ const I18N = {
     pFull: "Complet", pReadonly: "Lecture seule", fromOptions: "défini dans les options de l'add-on", delClient: "Supprimer le client « %s » ? Il ne pourra plus se connecter.",
     regenClient: "Créer une nouvelle clé pour « %s » ? Il faudra la mettre à jour dans ce client.",
     seen: "vu il y a %t", notSeen: "pas vu depuis le démarrage de l'add-on", calls: "%n appel(s) en 24 h", deniedN: "%n refusé(s)", lastTool: "dernier : %s",
-    readOnly: "Lecture seule", readOnlyHelp: "N'exposer que les outils reconnus comme lecture, pour tous les clients et toutes les adresses",
+    readOnly: "Lecture seule", readOnlyHelp: "la passerelle n'expose que les lectures de ce serveur, à tous les clients et sur toutes les adresses ; le serveur, lui, garde ses outils d'écriture",
     kRead: "Lecture", kWrite: "Écriture", srcDeclared: "déclaré par le serveur", srcName: "deviné d'après le nom", srcManual: "choisi par vous", srcUnknown: "inconnu : traité comme écriture",
     accessHelp: "Lecture ou écriture, selon ce que déclare le serveur ou d'après le nom. Cliquez sur un type deviné pour le changer. Un outil inconnu compte comme écriture : l'accès en lecture seule le masque.",
     countRW: "%r lecture · %w écriture", unclassified: "outils non classés", unclassifiedHelp: "Testez puis enregistrez le serveur pour classer ses outils : d'ici là, il est masqué en lecture seule.",
@@ -322,7 +324,9 @@ const I18N = {
     vAddressRo: "Adresse en lecture seule", vVisible: "Visible", vVisibleUnknown: "Visible (non classé : compté comme écriture)",
     vDisabled: "Serveur désactivé.", vUnclassified: "Outils pas encore classés : testez le serveur (onglet Outils) pour les voir ici.",
     kRead: "lecture", kWrite: "écriture", kUnknown: "inconnu",
-    paneServer: "Serveur", paneTools: "Outils", advanced: "Connexion avancée (commande, variables, URL)",
+    paneServer: "Serveur", paneTools: "Outils", seeTools: "Voir les outils", filterTools: "Filtrer les outils (nom, description)",
+    roNoteOff: "Ce serveur ne propose déjà aucun outil d'écriture : « Autoriser les modifications » est décoché dans ses réglages (onglet Serveur). Cette case ne change rien pour lui.",
+    roNoteOn: "Le serveur propose ses outils d'écriture (« Autoriser les modifications » dans l'onglet Serveur). Cochez cette case pour les masquer à tous les clients sans toucher au serveur.", advanced: "Connexion avancée (commande, variables, URL)",
     advancedHelp: "Construite à partir des réglages ci-dessus, qui la réécrivent quand ils changent. Ne la modifiez ici qu'en connaissance de cause.",
     noSettings: "Ce serveur n'a pas de réglage.",
     connected: "connexion", roPath: "adresse lecture seule", allPaths: "Toutes les adresses", pathFull: "Complète : %s", pathRo: "Lecture seule : %s",
@@ -366,7 +370,7 @@ const ACT = { client: "", status: "", path: "", events: [] }; // activity journa
 const store = { get(k) { try { return localStorage.getItem("mcpgw." + k); } catch { return null; } },
                 set(k, v) { try { localStorage.setItem("mcpgw." + k, v); } catch { /* private mode */ } } };
 const TABS = ["servers", "clients", "activity", "diagnostic", "connection", "logs"];
-const DIAG = { client: "", path: "" }; // diagnostic: seen as this client, on this address
+const DIAG = { client: "", path: "", q: "" }; // diagnostic: seen as this client, on this address
 let TAB = TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : (store.get("tab") || "servers");
 let COMPACT = store.get("compact") === null ? window.matchMedia("(max-width: 640px)").matches : store.get("compact") === "1";
 const OPENED = new Set(); // servers unfolded in the compact view
@@ -776,6 +780,18 @@ function bindMain() {
   const dc = document.getElementById("diag_client"), dp = document.getElementById("diag_path");
   if (dc) dc.onchange = () => { DIAG.client = dc.value; render(); };
   if (dp) dp.onchange = () => { DIAG.path = dp.value; render(); };
+  const dq = document.getElementById("diag_filter");
+  if (dq) {
+    const run = () => {
+      DIAG.q = dq.value;
+      filterRows(document, ".diag .drow:not(details)", DIAG.q);
+      document.querySelectorAll(".diag").forEach((card) => {
+        const rows = [...card.querySelectorAll(".drow:not(details)")];
+        card.style.display = !DIAG.q || rows.some((r) => r.style.display !== "none") ? "" : "none";
+      });
+    };
+    dq.oninput = run; run();
+  }
   document.querySelectorAll("[data-dtools]").forEach((b) => b.onclick = () =>
     openEditor(b.dataset.dtools, structuredClone(S.servers[b.dataset.dtools]), undefined, { pane: b.dataset.pane || "tools" }));
   document.querySelectorAll("[data-dfull]").forEach((b) => b.onclick = () => { DIAG.path = ""; render(); });
@@ -857,6 +873,15 @@ function calledUrl(host, path) {
   return (host ? host.replace(/:443$/, "") : "") + path;
 }
 
+// Show only the rows whose text holds every word of the query.
+function filterRows(root, selector, query) {
+  const words = String(query || "").toLowerCase().split(/\s+/).filter(Boolean);
+  root.querySelectorAll(selector).forEach((row) => {
+    const text = row.textContent.toLowerCase();
+    row.style.display = words.every((w) => text.includes(w)) ? "" : "none";
+  });
+}
+
 // ------------------------------------------------------------------ diagnostic
 
 // Why a tool of a server is visible or not for a client on an address: the
@@ -914,6 +939,7 @@ function diagnosticPane() {
       <select id="diag_path" style="width:auto"><option value="">${esc(T("pathFull", { s: S.paths.full }))}</option>
         <option value="${esc(S.paths.readonly)}" ${ro ? "selected" : ""}>${esc(T("pathRo", { s: S.paths.readonly }))}</option></select>
     </div>
+    <input type="search" id="diag_filter" placeholder="${esc(T("filterTools"))}" value="${esc(DIAG.q || "")}" style="margin-top:8px">
     <p class="small"><span style="color:var(--ok)">${esc(T("diagVisible", { n: total.ok }))}</span> · <span style="color:var(--err)">${esc(T("diagBlocked", { n: total.no }))}</span>${
       total.gone ? ` · <span class="muted">${esc(T("diagGone", { n: total.gone }))}</span>` : ""}</p>
     ${cards}
@@ -1202,6 +1228,7 @@ function openEditor(oldName, entry, suggested, opts = {}) {
   const fromCatalog = !!entry.bundle;
   let template = opts.template || null; // settings form of a catalog entry
   let pane = opts.pane || "server";
+  let toolFilter = "";
   const connection = `<div class="field" style="margin-bottom:14px"><div class="seg" id="e_kind">
       <button data-k="local">${T("kLocal")}</button><button data-k="remote">${T("kRemote")}</button></div></div>
     <div id="e_local">
@@ -1217,7 +1244,8 @@ function openEditor(oldName, entry, suggested, opts = {}) {
       <label class="row" style="margin:10px 0 14px"><input type="checkbox" id="e_insecure" ${entry.insecureTls ? "checked" : ""}> ${T("insecure")}</label>
     </div>`;
   const body = `${opts.tabs ? addTabs("manual") : ""}
-    <div class="seg" id="e_panes" style="margin-bottom:14px"><button data-p="server">${T("paneServer")}</button><button data-p="tools">${T("paneTools")}</button></div>
+    <div class="tabs" id="e_panes"><button data-p="server">${T("paneServer")}</button><button data-p="tools">${T("paneTools")}<span id="e_ntools"></span></button></div>
+    <div id="e_result"></div>
     <div id="e_p_server">
     <label class="field"><span>${T("name")} *</span><input type="text" id="e_name" value="${esc(name)}"><small>${esc(T("nameHelp"))}</small></label>
     <p class="muted small">${T("origin")} : ${esc(originOf(entry)?.name || T("custom"))}</p>
@@ -1228,12 +1256,12 @@ function openEditor(oldName, entry, suggested, opts = {}) {
     <div id="e_p_tools">
     <div class="field">
       <label class="check small" style="margin:0 0 6px"><input type="checkbox" id="e_ro" ${entry.readOnly ? "checked" : ""}><span><strong>${T("readOnly")}</strong> : ${esc(T("readOnlyHelp"))}</span></label>
+      <div id="e_ronote"></div>
       <div class="row" style="margin:6px 0"><div class="seg" id="e_mode">
         <button data-m="all">${T("fAll")}</button><button data-m="allow">${T("fAllow")}</button><button data-m="deny">${T("fDeny")}</button></div>
         <button id="e_list">${T("listTools")}</button></div>
       <textarea id="e_patterns" class="mono" spellcheck="false">${esc((mode === "allow" ? entry.allowedTools : entry.deniedTools || []).join("\n"))}</textarea>
       <small class="muted">${T("patterns")}</small>
-      <div id="e_result"></div>
       <div id="e_tools"></div>
     </div>
     </div>`;
@@ -1266,7 +1294,16 @@ function openEditor(oldName, entry, suggested, opts = {}) {
 
   // Settings of a catalog entry: the form it was installed with. A change
   // rewrites the connection (command, arguments, variables, URL, headers).
+  // The bundle's own switch for writes, next to the gateway's read-only box.
+  const roNote = () => {
+    const note = $("e_ronote"); if (!note) return;
+    const field = template?.fields.find((f) => f.id === "allow_write");
+    if (!field) { note.innerHTML = ""; return; }
+    const on = String(((entry.bundle || {}).config || {}).allow_write) === "true";
+    note.innerHTML = `<p class="muted small" style="margin:0 0 8px 26px">${esc(T(on ? "roNoteOn" : "roNoteOff"))}</p>`;
+  };
   const showSettings = () => {
+    roNote();
     const box = $("e_settings"); if (!box || !template) return;
     if (!template.fields.length) { box.innerHTML = `<p class="muted small">${esc(T("noSettings"))}</p>`; return; }
     box.innerHTML = fieldsHtml(template.fields, "es_", (entry.bundle || {}).config || {});
@@ -1288,6 +1325,7 @@ function openEditor(oldName, entry, suggested, opts = {}) {
     }
     bindKv(dlg);
     entry.bundle = { ...entry.bundle, config: values };
+    roNote();
   };
   if (fromCatalog && !template) {
     api("servers/" + encodeURIComponent(oldName ?? "") + "/settings").then((r) => { template = r.template; showSettings(); })
@@ -1330,6 +1368,7 @@ function openEditor(oldName, entry, suggested, opts = {}) {
     const current = collect();
     box.innerHTML = `<div class="row" style="margin-top:10px"><small class="muted" style="flex:1">${T("toolsHelp")}</small>
       <button class="link small" id="t_all">${T("all")}</button><button class="link small" id="t_none">${T("none")}</button></div>
+      <input type="search" id="t_filter" placeholder="${esc(T("filterTools"))}" value="${esc(toolFilter)}" style="margin:6px 0">
       <p class="muted small" style="margin:4px 0">${esc(T("accessHelp"))}</p>
       <div class="tools">${probed.tools.map((t) => {
         const acc = t.access || { kind: "write", source: "unknown" };
@@ -1359,8 +1398,13 @@ function openEditor(oldName, entry, suggested, opts = {}) {
       kinds[t.name] = now === "read" ? "write" : "read";
       renderTools();
     });
-    $("t_all").onclick = () => { box.querySelectorAll("[data-tool]").forEach((c) => c.checked = true); write(); };
-    $("t_none").onclick = () => { box.querySelectorAll("[data-tool]").forEach((c) => c.checked = false); write(); };
+    // "All" and "None" act on the tools the filter shows.
+    const shownBoxes = () => [...box.querySelectorAll("[data-tool]")].filter((c) => c.closest(".tool").style.display !== "none");
+    $("t_all").onclick = () => { shownBoxes().forEach((c) => c.checked = true); write(); };
+    $("t_none").onclick = () => { shownBoxes().forEach((c) => c.checked = false); write(); };
+    const filter = $("t_filter");
+    const applyFilter = () => { toolFilter = filter.value; filterRows(box, ".tool", toolFilter); };
+    filter.oninput = applyFilter; applyFilter();
   }
 
   async function runProbe() {
@@ -1373,7 +1417,10 @@ function openEditor(oldName, entry, suggested, opts = {}) {
       probed = await api("probe", { method: "POST", body: { name: $("e_name").value.trim(), entry: entryNow } });
       if (probed.ok) {
         const srv = probed.serverInfo?.name || $("e_name").value;
-        res.innerHTML = `<div class="result ok">✓ ${esc(T("ok", { s: srv, n: probed.tools.length, t: probed.elapsed }))}</div>`;
+        res.innerHTML = `<div class="result ok">✓ ${esc(T("ok", { s: srv, n: probed.tools.length, t: probed.elapsed }))}${
+          pane === "server" ? ` <button class="link" id="e_seetools">${T("seeTools")}</button>` : ""}</div>`;
+        $("e_ntools").textContent = ` (${probed.tools.length})`;
+        const see = $("e_seetools"); if (see) see.onclick = () => { pane = "tools"; syncPane(); see.remove(); };
       } else {
         res.innerHTML = `<div class="result err"><strong>${T("ko")}</strong> ${esc(probed.error)}${probed.stderr?.length ? `<pre>${esc(probed.stderr.join("\n"))}</pre>` : ""}</div>`;
       }
