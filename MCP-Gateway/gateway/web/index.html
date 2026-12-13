@@ -145,6 +145,7 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
 .section-title { font-weight: 600; font-size: .9rem; margin: 16px 0 8px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .repo { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .repo:last-child { border-bottom: none; }
+.changelog { max-height: 50vh; overflow: auto; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; }
 .diag { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-top: 10px; }
 .drow { display: grid; grid-template-columns: minmax(0, 1.2fr) auto minmax(0, 2fr); gap: 4px 10px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); font-size: .85rem; }
 .drow .mono { overflow-wrap: anywhere; }
@@ -244,6 +245,8 @@ const I18N = {
     vAddressRo: "Read-only address", vVisible: "Visible", vVisibleUnknown: "Visible (not classified: counted as a write)",
     vDisabled: "Server disabled.", vUnclassified: "Tools not classified yet: test the server (Tools tab) to see them here.",
     kRead: "read", kWrite: "write", kUnknown: "unknown",
+    updateTitle: "%s. What changes:", noChangelog: "This catalog entry has no change notes.", releaseNotes: "Release notes of the project",
+    updateKeeps: "The settings, the access of the clients and the classification of the tools are kept.", whatsNew: "What's new in %s",
     paneServer: "Server", paneTools: "Tools", seeTools: "See the tools", filterTools: "Filter the tools (name, description)",
     roNoteOff: "This server already offers no write tool: \"Allow changes\" is off in its settings (Server tab). This box changes nothing for it.",
     roNoteOn: "The server offers its write tools (\"Allow changes\" in the Server tab). Tick this box to hide them from every client without changing the server.", advanced: "Advanced connection (command, variables, URL)",
@@ -324,6 +327,8 @@ const I18N = {
     vAddressRo: "Adresse en lecture seule", vVisible: "Visible", vVisibleUnknown: "Visible (non classé : compté comme écriture)",
     vDisabled: "Serveur désactivé.", vUnclassified: "Outils pas encore classés : testez le serveur (onglet Outils) pour les voir ici.",
     kRead: "lecture", kWrite: "écriture", kUnknown: "inconnu",
+    updateTitle: "%s. Ce qui change :", noChangelog: "Cette entrée du catalogue n'a pas de notes de version.", releaseNotes: "Notes de version du projet",
+    updateKeeps: "Les réglages, les accès des clients et le classement des outils sont conservés.", whatsNew: "Nouveautés de la %s",
     paneServer: "Serveur", paneTools: "Outils", seeTools: "Voir les outils", filterTools: "Filtrer les outils (nom, description)",
     roNoteOff: "Ce serveur ne propose déjà aucun outil d'écriture : « Autoriser les modifications » est décoché dans ses réglages (onglet Serveur). Cette case ne change rien pour lui.",
     roNoteOn: "Le serveur propose ses outils d'écriture (« Autoriser les modifications » dans l'onglet Serveur). Cochez cette case pour les masquer à tous les clients sans toucher au serveur.", advanced: "Connexion avancée (commande, variables, URL)",
@@ -428,6 +433,36 @@ function bundleUpdate(s) {
   const item = BUNDLES.items.find((i) => i.repo === s.bundle.repo && i.name === s.bundle.name);
   return item && versionNewer(item.version, s.bundle.version) ? item : null;
 }
+// What changed between two versions of a catalog entry: the notes of the
+// versions after 'from', up to 'to', newest first.
+function changesBetween(item, from, to) {
+  const log = (item?.meta || {}).changelog || [];
+  return log.filter((e) => versionNewer(e.version, from) && !versionNewer(e.version, to));
+}
+function changelogHtml(entries) {
+  return entries.map((e) => `<div style="margin-bottom:10px"><strong>${esc(e.version)}</strong>${e.date ? ` <span class="muted small">${esc(e.date)}</span>` : ""}
+    <ul style="margin:4px 0 0;padding-left:20px">${(LANG === "fr" ? e.fr : e.en || e.fr || []).map((n) => `<li class="small">${esc(n)}</li>`).join("")}</ul></div>`).join("");
+}
+
+function openUpdate(name) {
+  const s = S.servers[name], item = bundleUpdate(s);
+  if (!item) return;
+  const changes = changesBetween(item, s.bundle.version, item.version);
+  const url = (item.meta || {}).changelogUrl;
+  const body = `<p>${esc(T("updateTitle", { s: `${s.bundle.title || s.bundle.name} ${s.bundle.version} → ${item.version}` }))}</p>
+    ${changes.length ? `<div class="changelog">${changelogHtml(changes)}</div>`
+      : `<p class="muted small">${esc(T("noChangelog"))}${url ? "" : ""}</p>`}
+    ${url ? `<p class="small"><a href="${esc(url)}" target="_blank" rel="noopener">${T("releaseNotes")}</a></p>` : ""}
+    <p class="muted small">${esc(T("updateKeeps"))}</p>`;
+  openDialog(T("update") + " : " + name, body, `<button id="u_cancel">${T("cancel")}</button><button class="primary" id="u_go">${T("update")}</button>`);
+  dlg.querySelector("#u_cancel").onclick = () => dlg.close();
+  dlg.querySelector("#u_go").onclick = async (ev) => {
+    ev.target.disabled = true; toast(T("updating"));
+    try { S = await api("servers/" + encodeURIComponent(name) + "/update", { method: "POST" }); dlg.close(); render(); toast(T("updated")); }
+    catch (e) { alert(e.message); ev.target.disabled = false; }
+  };
+}
+
 function versionNewer(a, b) {
   const pa = String(a).split(/[.+-]/), pb = String(b).split(/[.+-]/);
   for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
@@ -806,13 +841,7 @@ function bindMain() {
     return api("clients/" + encodeURIComponent(d.cdel), { method: "DELETE" }); }));
   on("loadlogs", loadLogs);
   document.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => showTab(b.dataset.tab));
-  document.querySelectorAll("[data-update]").forEach((b) => b.onclick = async () => {
-    const name = b.dataset.update, item = bundleUpdate(S.servers[name]);
-    if (!confirm(T("updateConfirm", { s: `${name} → ${item?.version}` }))) return;
-    b.disabled = true; toast(T("updating"));
-    try { S = await api("servers/" + encodeURIComponent(name) + "/update", { method: "POST" }); render(); toast(T("updated")); }
-    catch (e) { alert(e.message); b.disabled = false; }
-  });
+  document.querySelectorAll("[data-update]").forEach((b) => b.onclick = () => openUpdate(b.dataset.update));
   document.querySelectorAll("[data-pair]").forEach((b) => b.onclick = async () => {
     if (b.dataset.paired && !confirm(T("pairAgainConfirm"))) return;
     try { S = await api("servers/" + encodeURIComponent(b.dataset.pair) + "/pair", { method: "POST" }); render(); toast(T("pairRequested")); }
@@ -1148,9 +1177,12 @@ function fillTpl(v, values) {
 function openTemplate(t) {
   const fields = fieldsHtml(t.fields, "tf_");
   const kindLabel = t.bundle ? T("kind_" + ({ pypi: "package", npm: "package" }[t.bundle.kind] || t.bundle.kind || "mcpb")) : "";
-  const bundleInfo = t.bundle ? `<p class="small"><span class="chip">${esc(kindLabel)}</span> <span class="chip">v${esc(t.bundle.version)}</span>
+  const item = t.bundle && BUNDLES ? BUNDLES.items.find((i) => i.repo === t.bundle.repo && "bundle:" + i.name === t.id) : null;
+  const latest = ((item?.meta || {}).changelog || [])[0];
+  const news = latest ? `<details class="small" style="margin:-4px 0 10px"><summary style="cursor:pointer">${esc(T("whatsNew", { s: latest.version }))}</summary>${changelogHtml([latest])}</details>` : "";
+  const bundleInfo = (t.bundle ? `<p class="small"><span class="chip">${esc(kindLabel)}</span> <span class="chip">v${esc(t.bundle.version)}</span>
       <span class="chip ${t.bundle.trusted ? "k-read" : "warn"}">${t.bundle.trusted ? T("trusted") : T("untrusted")}</span>
-      <span class="muted">${esc(T(t.bundle.kind === "mcpb" || !t.bundle.kind ? "bundleInfo" : "fromRepo", { s: t.bundle.repo }))}</span></p>` : "";
+      <span class="muted">${esc(T(t.bundle.kind === "mcpb" || !t.bundle.kind ? "bundleInfo" : "fromRepo", { s: t.bundle.repo }))}</span></p>` : "") + news;
   const body = `${bundleInfo}<p class="muted">${esc(L(t.description))} <a href="${esc(t.homepage)}" target="_blank" rel="noopener">${T("homepage")}</a></p>
     <label class="field"><span>${T("name")} *</span><input type="text" id="tf__name" value="${esc(uniqueName(t.defaultName))}"><small>${esc(T("nameHelp"))}</small></label>
     ${fields}`;
