@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.14.2
+
+Security hardening.
+
+- The web page no longer answers requests from inside the container: a
+  local server, or a fetch tool led by a prompt, could read the API keys and
+  the secrets of the servers, or add a client. Only the Ingress proxy of
+  Home Assistant reaches it.
+- Local servers (and agentgateway) no longer inherit the environment of the
+  add-on, which held the token of the Home Assistant API: they get their own
+  variables, plus path, locale, cache, certificate and proxy variables.
+- The local endpoint of each shared server answers on a random path that
+  only agentgateway knows, so another process of the container cannot call
+  its tools around the access rules.
+- Read or write from the tool name: one write verb anywhere in the name now
+  makes a write (`get_and_delete_item`, `list_then_reboot` were reads), and
+  `eval`, `evaluate` and `export` no longer count as read verbs. Tools
+  already classified keep their saved kind until the server is tested again.
+
 ## 0.14.1
 
 - Tools keep the read or write kind their server declares (MCP annotations

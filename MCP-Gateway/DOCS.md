@@ -357,8 +357,10 @@ Each tool is classified as a **read** or a **write**:
 - as the server declares it (MCP annotations `readOnlyHint`,
   `destructiveHint`): the Omada and Freebox bundles declare all
   their tools, many others do not;
-- otherwise from a verb in its name (`get_`, `list_`, `search_` are reads;
-  `create_`, `set_`, `delete_`, `restart_` are writes);
+- otherwise from the verbs in its name (`get_`, `list_`, `search_` are reads;
+  `create_`, `set_`, `delete_`, `restart_` are writes). One write verb
+  anywhere in the name makes a write (`get_and_delete` is a write), and
+  `eval` or `export` are not taken for reads;
 - a tool with no recognisable verb is **unknown** and counts as a write.
 
 The classification is done when you **Test** a server and saved with it when
@@ -557,8 +559,15 @@ server {
   `/readonly/mcp` endpoint wherever writes are not needed, and give the
   servers behind the gateway the least rights they need.
 - Always publish the gateway over HTTPS: the key travels in a header.
-- The gateway has no access to the Home Assistant or Supervisor APIs. The
-  servers you run inside it only get the variables you give them in `env`.
+- The add-on may use the Home Assistant API, only to publish its own
+  entities (`entities_mode`). The servers you run inside it never get that
+  access: they only get the variables you give them in `env`, plus the
+  path, locale, cache and proxy variables they need to start.
+- The web page only answers the Home Assistant Ingress proxy. The servers
+  running inside the add-on cannot reach it, nor the local endpoints of the
+  other servers.
+- The servers inside the add-on still share its container: a server you do
+  not trust belongs in a container of its own, added as a remote server.
 - `mcp_servers.json` usually holds passwords: it is stored in the add-on
   config folder, which is included in Home Assistant backups.
 - Bundles and packages run their own code inside the add-on, with the

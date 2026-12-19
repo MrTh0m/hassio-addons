@@ -37,6 +37,7 @@ import generate_config as gc
 import ha_entities
 import mcp_probe
 import tool_access
+from process_env import child_env
 from stdio_hub import StdioHub
 
 APP_DIR = Path(__file__).resolve().parent
@@ -46,7 +47,9 @@ AGW_BIN = os.environ.get("MCPGW_AGENTGATEWAY_BIN", "agentgateway")
 UI_PORT = int(os.environ.get("MCPGW_UI_PORT", "8099"))
 # Ingress traffic always comes from the Supervisor proxy. Everything else is
 # refused, so the page is only reachable through Home Assistant's login.
-INGRESS_PEERS = {"172.30.32.2", "127.0.0.1", "::1", "::ffff:127.0.0.1"}
+# Not 127.0.0.1: local MCP servers run in this container, and a server (or a
+# fetch tool led by a prompt) must not reach the page, its keys and secrets.
+INGRESS_PEERS = {"172.30.32.2"}
 UI_ALLOW_ALL = os.environ.get("MCPGW_UI_ALLOW_ALL") == "1"
 VERSION = os.environ.get("MCPGW_VERSION", "dev")
 MAX_BODY = 1024 * 1024
@@ -313,6 +316,8 @@ class Gateway:
                     text=True,
                     bufsize=1,
                     cwd=str(DATA_DIR),
+                    # Its isolated local servers inherit this environment.
+                    env=child_env(),
                 )
             except OSError as err:
                 self.state, self.message = "error", f"cannot start agentgateway: {err}"

@@ -13,7 +13,7 @@ import tool_access as ta  # noqa: E402
 @pytest.mark.parametrize("name,kind", [
     # Home Assistant (ha-mcp)
     ("ha_get_state", "read"), ("ha_config_get_automation", "read"), ("ha_search", "read"),
-    ("ha_get_history", "read"), ("ha_eval_template", "read"), ("ha_manage_backup", "write"),
+    ("ha_get_history", "read"), ("ha_manage_backup", "write"),
     ("ha_manage_updates", "write"), ("ha_get_camera_image", "read"),
     # Synology
     ("dsm_list_directory", "read"), ("dsm_create_file", "write"), ("dsm_ds_pause_tasks", "write"),
@@ -28,6 +28,21 @@ import tool_access as ta  # noqa: E402
 ])
 def test_names(name, kind):
     assert ta.classify({"name": name}) == (kind, "name")
+
+
+@pytest.mark.parametrize("name", [
+    "get_and_delete_item", "list_then_reboot", "search_replace", "validate_and_apply",
+    "convert_and_upload", "check_apply", "export_and_wipe",
+])
+def test_a_write_verb_anywhere_makes_a_write(name):
+    assert ta.classify_all([{"name": name}])[0]["kind"] == "write"
+
+
+@pytest.mark.parametrize("name", ["eval_code", "evaluate_script", "ha_eval_template", "export_data"])
+def test_ambiguous_verbs_are_not_reads(name):
+    # eval runs code, export may write a file: only an annotation or a manual
+    # choice makes them reads.
+    assert ta.classify({"name": name})[0] != "read"
 
 
 def test_unknown_names_count_as_write():

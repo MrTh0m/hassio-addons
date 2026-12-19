@@ -35,14 +35,17 @@ from __future__ import annotations
 
 import collections
 import json
-import os
 import queue
+import secrets
 import subprocess
 import threading
 import time
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlparse
 from typing import Any, Callable
+
+from process_env import child_env
 
 PROTOCOL = "2025-06-18"
 MODERN_PROTOCOL = "2026-07-28"
@@ -81,6 +84,9 @@ class StdioBridge:
         self.failures = 0
         self.stopped = False
         self.ready = threading.Event()
+        # Secret path of the endpoint: any process of the container can reach
+        # 127.0.0.1, only agentgateway knows the path.
+        self.token = secrets.token_urlsafe(24)
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
         self.server.daemon_threads = True
         self.port = self.server.server_address[1]
@@ -89,7 +95,7 @@ class StdioBridge:
 
     @property
     def url(self) -> str:
-        return f"http://127.0.0.1:{self.port}/mcp"
+        return f"http://127.0.0.1:{self.port}/{self.token}/mcp"
 
     # ------------------------------------------------------------------ process
 
@@ -123,8 +129,7 @@ class StdioBridge:
             time.sleep(delay)
 
     def _spawn(self) -> subprocess.Popen | None:
-        env = dict(os.environ)
-        env.update({k: str(v) for k, v in (self.spec.get("env") or {}).items()})
+        env = child_env(self.spec.get("env"))
         with self.lock:
             try:
                 self.process = subprocess.Popen(
@@ -403,7 +408,15 @@ class StdioBridge:
                 self.end_headers()
                 self.wfile.write(body)
 
+            def _known(self) -> bool:
+                if urlparse(self.path).path.rstrip("/") == f"/{bridge.token}/mcp":
+                    return True
+                self._reply(HTTPStatus.NOT_FOUND)
+                return False
+
             def do_POST(self):
+                if not self._known():
+                    return
                 length = int(self.headers.get("Content-Length") or 0)
                 if length > MAX_BODY:
                     return self._reply(HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
@@ -419,10 +432,14 @@ class StdioBridge:
                 self._reply(status, payload)
 
             def do_GET(self):
+                if not self._known():
+                    return
                 # No server-initiated stream: notifications are not relayed.
                 self._reply(HTTPStatus.METHOD_NOT_ALLOWED)
 
             def do_DELETE(self):
+                if not self._known():
+                    return
                 self._reply(HTTPStatus.OK)
 
         return Handler
