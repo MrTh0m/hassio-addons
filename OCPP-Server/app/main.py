@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from ocpp.v16 import call
 from ocpp.v16.enums import MessageTrigger
 
-from .db import init_db, SessionLocal
+from .db import init_db, SessionLocal, engine
 from .models import Charger, ChargerMode, Transaction, ConnectorStatus
 from .pricing import freeze_transaction_cost
 from .api import router as api_router
@@ -22,6 +22,7 @@ from . import mqtt_bridge
 from . import server_logs
 from . import queue_watch
 from . import notifications
+from . import freeze_probe
 from .sse import sse_stream
 from .auth import get_current_user, oauth2_scheme
 from fastapi import Depends
@@ -166,14 +167,16 @@ async def _loop_watchdog(interval: float = 1.0):
 
 @app.on_event("startup")
 async def on_startup():
+    freeze_probe.instrument_engine(engine)
     init_db()
     _reconcile_stale_transactions()
     asyncio.create_task(mqtt_bridge.run_mqtt_bridge())
     asyncio.create_task(run_scheduler())
     asyncio.create_task(_loop_watchdog())
+    asyncio.create_task(freeze_probe.run_heartbeat())
 
 
-APP_VERSION = "0.19.47"
+APP_VERSION = "0.19.48"
 
 
 @app.get("/healthz")
