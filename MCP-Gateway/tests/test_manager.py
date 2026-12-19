@@ -499,3 +499,32 @@ def test_settings_of_catalog_servers(app, monkeypatch):
         assert app("GET", "api/servers/nope/settings")[0] == 404
     finally:
         repo.close()
+
+
+def test_probe_keeps_tool_annotations():
+    import mcp_probe
+    pages = {
+        None: {"tools": [
+            {"name": "summarize_events", "description": "Overview", "annotations": {"readOnlyHint": True}},
+            {"name": "list_items", "description": "List"},
+        ], "nextCursor": "p2"},
+        "p2": {"tools": [{"name": "get_status", "annotations": {"readOnlyHint": False}}]},
+    }
+    tools = mcp_probe._list_tools(lambda method, params: pages[params.get("cursor")])
+    assert tools[0]["annotations"] == {"readOnlyHint": True}
+    assert "annotations" not in tools[1]
+    assert tools[2]["annotations"] == {"readOnlyHint": False}
+
+
+def test_declared_annotations_win_over_the_name():
+    import manager
+    result = {"tools": [
+        {"name": "summarize_events", "annotations": {"readOnlyHint": True}},
+        {"name": "autoblock_settings", "annotations": {"readOnlyHint": True}},
+        {"name": "get_status", "annotations": {"readOnlyHint": False}},
+    ]}
+    entry = {"tools": {"summarize_events": "write", "autoblock_settings": "write"}}
+    kinds = {t["name"]: t["access"] for t in manager.classify_probe(result, entry)["tools"]}
+    assert kinds["summarize_events"] == {"kind": "read", "source": "declared"}
+    assert kinds["autoblock_settings"] == {"kind": "read", "source": "declared"}
+    assert kinds["get_status"] == {"kind": "write", "source": "declared"}

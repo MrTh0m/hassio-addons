@@ -40,13 +40,21 @@ def _result(message: dict[str, Any], method: str) -> dict[str, Any]:
     return message.get("result") or {}
 
 
-def _list_tools(request) -> list[dict[str, str]]:
+def _list_tools(request) -> list[dict[str, Any]]:
+    """Name, description and MCP annotations of every tool, all pages read.
+
+    The annotations (readOnlyHint, destructiveHint) are kept: they are the
+    most reliable way to tell a read tool from a write tool.
+    """
     tools, cursor = [], None
     for _ in range(MAX_PAGES):
         params = {"cursor": cursor} if cursor else {}
         result = request("tools/list", params)
         for tool in result.get("tools", []):
-            tools.append({"name": tool.get("name", ""), "description": (tool.get("description") or "").strip()})
+            item = {"name": tool.get("name", ""), "description": (tool.get("description") or "").strip()}
+            if isinstance(tool.get("annotations"), dict):
+                item["annotations"] = tool["annotations"]
+            tools.append(item)
         cursor = result.get("nextCursor")
         if not cursor:
             break

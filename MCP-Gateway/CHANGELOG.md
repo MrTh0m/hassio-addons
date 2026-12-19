@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.14.1
+
+- Tools keep the read or write kind their server declares (MCP annotations
+  `readOnlyHint` and `destructiveHint`): reading the tools of a server no
+  longer dropped them, so a read tool with an unusual name is no longer
+  taken for a write tool and hidden in read-only mode.
+
 ## 0.14.0
 
 - **Update** opens what changed between the installed version and the new
