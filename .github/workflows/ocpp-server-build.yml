@@ -20,10 +20,9 @@ env:
   ARCHITECTURES: '["amd64", "aarch64"]'
   IMAGE_NAME: ocppserver
   APP_DIR: OCPP-Server
-  # ghcr.io/${{ github.repository_owner }} donnerait "ghcr.io/MrTh0m/..."
-  # (casse préservée), invalide pour un nom d'image Docker/OCI (doit être
-  # tout en minuscules). D'où le préfixe explicite ci-dessous.
-  REGISTRY_PREFIX: ghcr.io/mrth0m
+  # Préfixe explicite et en minuscules : un nom d'image Docker/OCI ne
+  # peut pas contenir de majuscules.
+  REGISTRY_PREFIX: ghcr.io/nidobyte-fr
 
 permissions:
   contents: read

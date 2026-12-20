@@ -22,7 +22,7 @@ BASE, KEY = sys.argv[1].rstrip("/"), sys.argv[2]
 TIMEOUT = int(sys.argv[3]) if len(sys.argv) > 3 else 240
 UI = sys.argv[4].rstrip("/") if len(sys.argv) > 4 else None
 ENDPOINT = BASE + "/mcp"
-CATALOG_REPO = "https://github.com/MrTh0m/mcp-bundles"
+CATALOG_REPO = "https://github.com/nidobyte-fr/mcp-bundles"
 # Servers of the default catalog, installed like the page does (other
 # settings keep their defaults).
 CATALOG_CHECKS = {
@@ -30,8 +30,8 @@ CATALOG_CHECKS = {
     "io.github.mrth0m/fetch": {},                           # pypi package
     "io.github.mrth0m/memory": {},                          # npm package
     # Bundles: they list their tools without reaching a device.
-    "io.github.mrth0m/omada": {"url": "https://127.0.0.1:9", "client_id": "smoke", "client_secret": "smoke"},
-    "io.github.mrth0m/freebox": {"url": "http://127.0.0.1:9"},
+    "fr.nidobyte/omada": {"url": "https://127.0.0.1:9", "client_id": "smoke", "client_secret": "smoke"},
+    "fr.nidobyte/freebox": {"url": "http://127.0.0.1:9"},
 }
 PROTOCOL = "2025-06-18"
 

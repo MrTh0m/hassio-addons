@@ -55,7 +55,18 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
-DEFAULT_REPOS = ["https://github.com/MrTh0m/mcp-bundles"]
+DEFAULT_REPOS = ["https://github.com/nidobyte-fr/mcp-bundles"]
+# Former addresses of repositories that moved: a list of repositories, an
+# installed server or a request that still names one is read as the new one.
+REPO_ALIASES = {"https://github.com/MrTh0m/mcp-bundles": "https://github.com/nidobyte-fr/mcp-bundles"}
+
+
+def canonical_repo(url: str) -> str:
+    url = str(url or "").strip().rstrip("/")
+    for old, new in REPO_ALIASES.items():
+        if url.lower() == old.lower():
+            return new
+    return url
 CATALOG_TTL = 600
 MAX_CATALOG = 5 * 1024 * 1024
 MAX_BUNDLE = 100 * 1024 * 1024
@@ -145,7 +156,7 @@ class Store:
     def repositories(self) -> list[str]:
         try:
             repos = json.loads(self.repos_file.read_text(encoding="utf-8")).get("repositories")
-            return [r for r in repos if isinstance(r, str)]
+            return list(dict.fromkeys(canonical_repo(r) for r in repos if isinstance(r, str)))
         except (OSError, ValueError, AttributeError):
             return list(DEFAULT_REPOS)
 
@@ -154,7 +165,7 @@ class Store:
         self._cache_at: float | None = None
 
     def add_repository(self, url: str) -> None:
-        url = str(url or "").strip().rstrip("/")
+        url = canonical_repo(url)
         if not url.startswith(ALLOWED_PREFIXES):
             raise BundleError("a repository address starts with https://")
         repos = self.repositories()
@@ -163,6 +174,7 @@ class Store:
         self._save_repositories(repos + [url])
 
     def remove_repository(self, url: str) -> None:
+        url = canonical_repo(url)
         repos = self.repositories()
         if url not in repos:
             raise BundleError("unknown repository")
@@ -226,11 +238,12 @@ class Store:
                             self.log(f"bundle repository {repo} not found: the servers installed from it "
                                      "keep running but no longer get updates")
                         (self._missing.add if missing else self._missing.discard)(repo)
-                self._cache = {"repositories": repos, "items": items}
+                self._cache = {"repositories": repos, "items": items, "aliases": dict(REPO_ALIASES)}
                 self._cache_at = time.monotonic()
             return self._cache
 
     def find(self, repo: str, name: str) -> dict[str, Any]:
+        repo = canonical_repo(repo)
         catalog = self.catalog()
         state = next((r for r in catalog.get("repositories", []) if r["url"] == repo), None)
         if state is None:
@@ -326,8 +339,9 @@ class Store:
         if not isinstance(bundle, dict) or not bundle.get("repo") or not bundle.get("name"):
             raise BundleError("this server does not come from a catalog")
         kind = bundle.get("kind") or "mcpb"
-        base = {"repo": bundle["repo"], "name": bundle["name"], "title": bundle.get("title") or bundle["name"],
-                "version": bundle.get("version", ""), "description": "", "trusted": bundle["repo"] in DEFAULT_REPOS}
+        base = {"repo": canonical_repo(bundle["repo"]), "name": bundle["name"], "title": bundle.get("title") or bundle["name"],
+                "version": bundle.get("version", ""), "description": "",
+                "trusted": canonical_repo(bundle["repo"]) in DEFAULT_REPOS}
         if kind == "mcpb":
             folder = Path(str(bundle.get("dir") or ""))
             if not folder.is_dir() or self.root not in folder.parents:
