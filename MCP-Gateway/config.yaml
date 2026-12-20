@@ -1,12 +1,12 @@
 name: "MCP Gateway"
-version: "0.15.0"
+version: "0.15.1"
 slug: "mcp_gateway"
-image: "ghcr.io/mrth0m/mcp-gateway"
+image: "ghcr.io/nidobyte-fr/mcp-gateway"
 description: >-
   One authenticated MCP endpoint for Claude, ChatGPT or any MCP client, in
   front of MCP servers run inside the add-on (stdio) or reached over the
   network (HTTP/SSE). Built on agentgateway.
-url: "https://github.com/MrTh0m/hassio-addons/tree/main/MCP-Gateway"
+url: "https://github.com/nidobyte-fr/hassio-addons/tree/main/MCP-Gateway"
 arch:
   - aarch64
   - amd64

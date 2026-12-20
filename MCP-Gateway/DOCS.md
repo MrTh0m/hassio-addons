@@ -116,7 +116,7 @@ and it is not published on any port.
   (its `catalog.json` on the default branch), the address of a catalog
   ending with `.json`, or the address of an MCP registry (its `/v0.1/servers`
   list). Only https. The repository of the add-on,
-  [MrTh0m/mcp-bundles](https://github.com/MrTh0m/mcp-bundles), is there by
+  [nidobyte-fr/mcp-bundles](https://github.com/nidobyte-fr/mcp-bundles), is there by
   default and marked **verified**; a server from any other repository is
   marked **not verified** and asks for a confirmation.
 - **Manual**: a command or a URL entered by hand.

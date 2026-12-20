@@ -8,13 +8,13 @@ suivi scolaire Brightspace.
 an MCP gateway for AI assistants (Claude, ChatGPT...), and a Brightspace
 homework tracker.*
 
-[![Ajouter le dépôt à Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2FMrTh0m%2Fhassio-addons)
+[![Ajouter le dépôt à Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fnidobyte-fr%2Fhassio-addons)
 
 ## Installation
 
 1. Cliquez sur le bouton ci-dessus, ou dans Home Assistant : **Paramètres >
    Modules complémentaires (Apps) > Boutique > ⋮ > Dépôts**, puis ajoutez
-   `https://github.com/MrTh0m/hassio-addons`.
+   `https://github.com/nidobyte-fr/hassio-addons`.
 2. Rafraîchissez la boutique (**⋮ > Rechercher des mises à jour**) : les
    add-ons ci-dessous apparaissent dans la section « Mr.Th0m ».
 
@@ -34,10 +34,10 @@ Home Assistant, et dans le `DOCS.md` de son dossier.
 
 - `main` : versions publiées.
 - `dev` : versions en cours de test, installables en ajoutant le dépôt avec
-  l'URL `https://github.com/MrTh0m/hassio-addons#dev`.
+  l'URL `https://github.com/nidobyte-fr/hassio-addons#dev`.
 
 MCP Gateway et OCPP Backoffice Server utilisent des images multi-arch
-précompilées, publiées sur GHCR (`ghcr.io/mrth0m/...`) par GitHub Actions :
+précompilées, publiées sur GHCR (`ghcr.io/nidobyte-fr/...`) par GitHub Actions :
 Home Assistant télécharge l'image au lieu de la construire.
 
 ## Licence

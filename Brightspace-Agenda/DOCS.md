@@ -8,7 +8,7 @@ l'installation PWA, les liens de partage et l'intégration HACS.
 ## Installation
 
 1. Ajoute ce dépôt dans **Paramètres -> Modules complémentaires -> Boutique du
-   Supervisor -> ⋮ -> Dépôts** : `https://github.com/MrTh0m/hassio-addons`
+   Supervisor -> ⋮ -> Dépôts** : `https://github.com/nidobyte-fr/hassio-addons`
 2. Installe **Brightspace Agenda**, renseigne `dashboard_password` dans
    l'onglet **Configuration** (obligatoire, voir ci-dessous), puis démarre
    l'addon.

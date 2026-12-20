@@ -439,9 +439,15 @@ async function loadBundles(refresh = false) {
 }
 // Catalog entry of an installed server: by its name, or by a name the entry
 // had before it was renamed (formerNames).
+// Address of a repository, the new one for a repository that moved.
+function repoOf(url) {
+  const aliases = BUNDLES?.aliases || {};
+  const key = Object.keys(aliases).find((k) => k.toLowerCase() === String(url || "").toLowerCase());
+  return key ? aliases[key] : url;
+}
 function catalogItemOf(b) {
   if (!b || !BUNDLES) return null;
-  const own = (BUNDLES.items || []).filter((i) => i.repo === b.repo);
+  const own = (BUNDLES.items || []).filter((i) => i.repo === repoOf(b.repo));
   return own.find((i) => i.name === b.name) || own.find((i) => ((i.meta || {}).formerNames || []).includes(b.name)) || null;
 }
 // Newer version of the bundle of a server, from the catalogs.
@@ -452,7 +458,7 @@ function bundleUpdate(s) {
 // Why the catalog of a server cannot update it, or null.
 function sourceProblem(s) {
   if (!s.bundle || !BUNDLES || BUNDLES.error) return null;
-  const r = (BUNDLES.repositories || []).find((x) => x.url === s.bundle.repo);
+  const r = (BUNDLES.repositories || []).find((x) => x.url === repoOf(s.bundle.repo));
   if (!r) return "srcUnlisted";
   if (!r.ok) return r.missing ? "srcMissing" : "srcUnreachable";
   return catalogItemOf(s.bundle) ? null : "srcGone";
@@ -1203,7 +1209,7 @@ function fillTpl(v, values) {
 function openTemplate(t) {
   const fields = fieldsHtml(t.fields, "tf_");
   const kindLabel = t.bundle ? T("kind_" + ({ pypi: "package", npm: "package" }[t.bundle.kind] || t.bundle.kind || "mcpb")) : "";
-  const item = t.bundle && BUNDLES ? BUNDLES.items.find((i) => i.repo === t.bundle.repo && "bundle:" + i.name === t.id) : null;
+  const item = t.bundle && BUNDLES ? BUNDLES.items.find((i) => i.repo === repoOf(t.bundle.repo) && "bundle:" + i.name === t.id) : null;
   const latest = ((item?.meta || {}).changelog || [])[0];
   const news = latest ? `<details class="small" style="margin:-4px 0 10px"><summary style="cursor:pointer">${esc(T("whatsNew", { s: latest.version }))}</summary>${changelogHtml([latest])}</details>` : "";
   const bundleInfo = (t.bundle ? `<p class="small"><span class="chip">${esc(kindLabel)}</span> <span class="chip">v${esc(t.bundle.version)}</span>

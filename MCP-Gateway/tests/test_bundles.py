@@ -412,3 +412,17 @@ def test_missing_repository_is_reported_once(store, repo):
     store._save_repositories(["http://127.0.0.1:9/catalog.json"])
     state = store.catalog(refresh=True)["repositories"][0]
     assert not state["ok"] and not state["missing"]
+
+
+def test_moved_repository_is_read_at_its_new_address(tmp_path, monkeypatch):
+    old, new = "https://github.com/Old/bundles", "https://github.com/new-org/bundles"
+    monkeypatch.setattr(bd, "REPO_ALIASES", {old: new})
+    monkeypatch.setattr(bd, "DEFAULT_REPOS", [new])
+    s = bd.Store(tmp_path)
+    s._save_repositories([old + "/", "https://example.org/x.json", new])
+    assert s.repositories() == [new, "https://example.org/x.json"]
+    with pytest.raises(bd.BundleError, match="already"):
+        s.add_repository("https://github.com/old/bundles")
+    s.remove_repository(old)
+    assert s.repositories() == ["https://example.org/x.json"]
+    assert bd.canonical_repo("https://github.com/OLD/bundles/") == new

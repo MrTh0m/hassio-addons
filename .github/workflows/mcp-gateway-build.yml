@@ -27,7 +27,7 @@ env:
   IMAGE_NAME: mcp-gateway
   APP_DIR: MCP-Gateway
   # Doit être en minuscules pour un nom d'image OCI (voir ocpp-server-build.yml).
-  REGISTRY_PREFIX: ghcr.io/mrth0m
+  REGISTRY_PREFIX: ghcr.io/nidobyte-fr
 
 permissions:
   contents: read

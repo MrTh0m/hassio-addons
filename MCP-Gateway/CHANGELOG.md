@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.15.1
+
+The add-on repository moved to the GitHub organization nidobyte-fr.
+
+- Image: `ghcr.io/nidobyte-fr/mcp-gateway`.
+- The default bundle repository is `https://github.com/nidobyte-fr/mcp-bundles`.
+  Its former address (`https://github.com/MrTh0m/mcp-bundles`) is read as the
+  new one: in the saved list of repositories, for the servers installed from
+  it (updates, settings, "verified") and when it is added again.
+
 ## 0.15.0
 
 Renamed catalog entries and missing repositories.
