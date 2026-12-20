@@ -4,6 +4,7 @@ import json
 import sys
 import threading
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -206,3 +207,17 @@ def test_restart_keeps_the_era(hub, monkeypatch):
     assert hub.bridges["fake"].era == "legacy"
     # Known era: no second probe after a restart.
     assert not any("using the initialize handshake" in line for line in LOGS)
+
+
+def test_bridge_answers_only_on_its_secret_path(hub):
+    """Any process of the container reaches 127.0.0.1: without the path that
+    only agentgateway knows, a bridge answers nothing."""
+    url = hub.sync({"fake": FAKE})["fake"]
+    hub.wait_ready(10)
+    bridge = hub.bridges["fake"]
+    assert url.endswith(f"/{bridge.token}/mcp") and len(bridge.token) >= 24
+    guessed = f"http://127.0.0.1:{bridge.port}/mcp"
+    with pytest.raises(urllib.error.HTTPError) as err:
+        post(guessed, {"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+    assert err.value.code == 404
+    assert post(url, {"jsonrpc": "2.0", "id": 1, "method": "tools/list"})[0] == 200

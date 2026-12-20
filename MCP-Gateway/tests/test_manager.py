@@ -43,6 +43,8 @@ def app(tmp_path, monkeypatch):
     monkeypatch.setenv("MCPGW_AGENTGATEWAY_BIN", str(fake_agw))
     mcp_port = free_port()
     monkeypatch.setenv("MCPGW_GATEWAY_PORT", str(mcp_port))
+    # The tests call the page from 127.0.0.1, which the add-on refuses.
+    monkeypatch.setenv("MCPGW_UI_ALLOW_ALL", "1")
     import manager
     importlib.reload(manager)
 
@@ -65,6 +67,7 @@ def app(tmp_path, monkeypatch):
 
     call.gateway, call.data, call.conf, call.manager = gateway, data, conf, manager
     call.mcp_port = mcp_port
+    call.base = base
     yield call
     server.shutdown()
     gateway.stop()
@@ -528,3 +531,25 @@ def test_declared_annotations_win_over_the_name():
     assert kinds["summarize_events"] == {"kind": "read", "source": "declared"}
     assert kinds["autoblock_settings"] == {"kind": "read", "source": "declared"}
     assert kinds["get_status"] == {"kind": "write", "source": "declared"}
+
+
+def test_page_refuses_local_processes(app, monkeypatch):
+    """Local MCP servers run in the container: 127.0.0.1 must not reach the
+    page, its API keys and the secrets of the servers."""
+    monkeypatch.setattr(app.manager, "UI_ALLOW_ALL", False)
+    for method, path in (("GET", "api/state"), ("GET", "api/raw"), ("POST", "api/clients")):
+        req = urllib.request.Request(app.base + path, b"{}", {"Content-Type": "application/json"}, method=method)
+        with pytest.raises(urllib.error.HTTPError) as err:
+            urllib.request.urlopen(req, timeout=10)
+        assert err.value.code == 403
+    assert app.manager.INGRESS_PEERS == {"172.30.32.2"}
+
+
+def test_children_do_not_get_the_supervisor_token(monkeypatch):
+    import process_env
+    base = {"PATH": "/usr/bin", "HOME": "/data", "SUPERVISOR_TOKEN": "secret", "HASSIO_TOKEN": "secret",
+            "MQTT_PASSWORD": "x"}
+    env = process_env.child_env({"API_KEY": "own", "FLAG": True}, base=base)
+    assert env == {"PATH": "/usr/bin", "HOME": "/data", "API_KEY": "own", "FLAG": "True"}
+    # The entry of a server may still pass a variable of its own on purpose.
+    assert process_env.child_env({"SUPERVISOR_TOKEN": "given"}, base=base)["SUPERVISOR_TOKEN"] == "given"

@@ -3,7 +3,9 @@
 A tool is "read" or "write", and the source of that answer is:
   * "declared": the server says so with the MCP annotations readOnlyHint /
     destructiveHint (the most reliable),
-  * "name": guessed from a verb in the tool name (get_, list_, create_...),
+  * "name": guessed from the verbs in the tool name (get_, list_, create_...):
+    a single write verb anywhere in the name makes it a write, so
+    "get_and_delete" or "list_then_reboot" are not taken for reads,
   * "manual": set by the user in the add-on page,
   * "unknown": none of the above. Unknown tools count as write: read-only
     exposure lets through only what is known to be a read.
@@ -22,10 +24,9 @@ READ, WRITE = "read", "write"
 
 READ_VERBS = {
     "get", "list", "search", "find", "read", "fetch", "query", "show", "describe", "view", "count",
-    "check", "status", "info", "inspect", "lookup", "browse", "history", "logs", "log", "eval",
-    "evaluate", "ping", "probe", "summary", "overview", "health", "stats", "statistics", "diff",
+    "check", "status", "info", "inspect", "lookup", "browse", "history", "logs", "log", "ping", "probe", "summary", "overview", "health", "stats", "statistics", "diff",
     "explain", "preview", "validate", "resolve", "convert", "calculate", "compare", "detect",
-    "discover", "export", "echo", "current", "time", "whoami", "traces", "usage", "utilization",
+    "discover", "echo", "current", "time", "whoami", "traces", "usage", "utilization",
     "posture", "smart", "tags", "metrics",
 }
 # A write verb followed by one of these words reads a state: update_status,
@@ -61,13 +62,16 @@ def classify(tool: dict[str, Any]) -> tuple[str | None, str]:
     if annotations.get("readOnlyHint") is False or annotations.get("destructiveHint") is True:
         return WRITE, "declared"
     words = tokens(str(tool.get("name") or ""))
+    found_read = False
     for index, word in enumerate(words):
         if word in WRITE_VERBS:
             following = words[index + 1] if index + 1 < len(words) else ""
-            return (READ if following in STATE_WORDS else WRITE), "name"
-        if word in READ_VERBS:
-            return READ, "name"
-    return None, "unknown"
+            if following not in STATE_WORDS:
+                return WRITE, "name"
+            found_read = True  # update_status, backup_progress: reads a state
+        elif word in READ_VERBS:
+            found_read = True
+    return (READ, "name") if found_read else (None, "unknown")
 
 
 def classify_all(tools: list[dict[str, Any]], manual: dict[str, str] | None = None) -> list[dict[str, Any]]:

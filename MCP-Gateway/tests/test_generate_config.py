@@ -16,6 +16,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "gateway"))
 
 import generate_config as gc  # noqa: E402
 
+
+def tool_rules(rules):
+    """The rules on tools (the prompt and resource rules are tested apart)."""
+    return [r for r in rules if not r.startswith("(has(mcp.prompt)")]
+
 KEY = "k" * 32
 
 
@@ -46,7 +51,7 @@ def test_api_key_is_strict():
     policies = build({"a": {"command": "x"}})["mcp"]["policies"]
     assert policies["apiKey"] == {"mode": "strict", "keys": [
         {"key": KEY, "metadata": {"client": "default", "profile": "full"}}]}
-    assert policies["mcpAuthorization"]["rules"] == ["!has(mcp.tool)", 'mcp.tool.target == "a" && apiKey.client in ["default"]']
+    assert tool_rules(policies["mcpAuthorization"]["rules"]) == [gc.BASE_RULE, 'mcp.tool.target == "a" && apiKey.client in ["default"]']
 
 
 def test_no_api_key_when_unauthenticated():
@@ -71,8 +76,8 @@ def test_tool_filters_generate_rules():
             "ha": {"url": "http://h/mcp"},
         }
     )
-    rules = config["mcp"]["policies"]["mcpAuthorization"]["rules"]
-    assert rules[0] == "!has(mcp.tool)"
+    rules = tool_rules(config["mcp"]["policies"]["mcpAuthorization"]["rules"])
+    assert rules[0] == gc.BASE_RULE
     assert rules[1] == (
         'mcp.tool.target == "nas" && mcp.tool.name.matches("^(list_.*|get_info)$")'
         ' && !mcp.tool.name.matches("^(list_secret)$") && apiKey.client in ["default"]'
@@ -190,9 +195,9 @@ def test_read_only_rules():
         "new": {"command": "z"},
         "blind": {"command": "w", "readOnly": True},
     })
-    rules = config["mcp"]["policies"]["mcpAuthorization"]["rules"]
+    rules = tool_rules(config["mcp"]["policies"]["mcpAuthorization"]["rules"])
     assert rules == [
-        "!has(mcp.tool)",
+        gc.BASE_RULE,
         'mcp.tool.target == "nas" && apiKey.client in ["default"]',
         'mcp.tool.target == "ha" && (mcp.tool.name.matches("^(get_state)$") && apiKey.client in ["default"])',
         'mcp.tool.target == "new" && apiKey.client in ["default"]',
@@ -210,26 +215,35 @@ def test_access_per_client_and_server():
         {"name": "phone", "key": "b" * 20, "profile": "readonly", "servers": {"nas": "none", "ha": "full"}},
         {"name": "kid", "key": "c" * 20, "profile": "none", "servers": {"ro": "read"}},
     ]
-    rules = gc.build_config({}, {
+    all_rules = gc.build_config({}, {
         "nas": {"command": "x", "tools": READ_WRITE},
         "ha": {"command": "y", "tools": READ_WRITE},
         "ro": {"command": "z", "readOnly": True, "tools": READ_WRITE},
         "new": {"command": "w"},
     }, clients)["mcp"]["policies"]["mcpAuthorization"]["rules"]
+    rules = tool_rules(all_rules)
     reads = 'mcp.tool.name.matches("^(get_x|list_y)$")'
     assert rules == [
-        "!has(mcp.tool)",
+        gc.BASE_RULE,
         'mcp.tool.target == "nas" && apiKey.client in ["desk"]',
         f'mcp.tool.target == "ha" && (({reads} && apiKey.client in ["desk"]) || apiKey.client in ["phone"])',
         f'mcp.tool.target == "ro" && ({reads} && apiKey.client in ["desk", "phone", "kid"])',
         'mcp.tool.target == "new" && apiKey.client in ["desk"]',  # no known read: readers get nothing
+    ]
+    # Prompts and resources are reads: every client with read or full access.
+    content = [r for r in all_rules if r.startswith("(has(mcp.prompt)")]
+    assert content == [
+        f'{gc.content_rule("nas")} && apiKey.client in ["desk"]',
+        f'{gc.content_rule("ha")} && apiKey.client in ["desk", "phone"]',
+        f'{gc.content_rule("ro")} && apiKey.client in ["desk", "phone", "kid"]',
+        f'{gc.content_rule("new")} && apiKey.client in ["desk", "phone"]',
     ]
 
 
 def test_read_only_without_authentication():
     config = gc.build_config({}, {"nas": {"command": "x", "tools": READ_WRITE},
                                   "ha": {"command": "y", "readOnly": True, "tools": READ_WRITE}}, [])
-    rules = config["mcp"]["policies"]["mcpAuthorization"]["rules"]
+    rules = tool_rules(config["mcp"]["policies"]["mcpAuthorization"]["rules"])
     assert rules[1] == 'mcp.tool.target == "nas"'
     assert rules[2] == 'mcp.tool.target == "ha" && mcp.tool.name.matches("^(get_x|list_y)$")'
     assert "frontendPolicies" not in config
@@ -249,3 +263,21 @@ def test_tool_names_are_escaped():
 def test_invalid_access_fields(spec, message):
     with pytest.raises(gc.ConfigError, match=message):
         gc.validate_entry("a", spec)
+
+
+def test_prompts_and_resources_follow_the_access_of_the_client():
+    """A client without access to a server must not list or read its prompts
+    and resources (checked against agentgateway: they are refused)."""
+    clients = [{"name": "full", "key": "a" * 20, "profile": "full"},
+               {"name": "limited", "key": "b" * 20, "profile": "none", "servers": {"b": "full"}}]
+    rules = gc.build_config({}, {"a": {"command": "x"}, "b": {"command": "y"}}, clients)[
+        "mcp"]["policies"]["mcpAuthorization"]["rules"]
+    assert rules[0] == "!has(mcp.tool) && !has(mcp.prompt) && !has(mcp.resource)"
+    assert ('(has(mcp.prompt) && mcp.prompt.target == "a" || has(mcp.resource) && mcp.resource.target == "a")'
+            ' && apiKey.client in ["full"]') in rules
+    assert ('(has(mcp.prompt) && mcp.prompt.target == "b" || has(mcp.resource) && mcp.resource.target == "b")'
+            ' && apiKey.client in ["full", "limited"]') in rules
+    # No client with access: no rule at all.
+    nobody = [{"name": "limited", "key": "b" * 20, "profile": "none"}]
+    rules = gc.build_config({}, {"a": {"command": "x"}}, nobody)["mcp"]["policies"]["mcpAuthorization"]["rules"]
+    assert not [r for r in rules if r.startswith("(has(mcp.prompt)")]

@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import collections
 import json
-import os
 import queue
 import ssl
 import subprocess
@@ -18,6 +17,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from typing import Any
+
+from process_env import child_env
 
 PROTOCOL = "2025-06-18"
 MODERN_PROTOCOL = "2026-07-28"
@@ -65,8 +66,7 @@ def _list_tools(request) -> list[dict[str, Any]]:
 
 
 def _probe_stdio(spec: dict[str, Any], timeout: float, cwd: str | None) -> dict[str, Any]:
-    env = dict(os.environ)
-    env.update({k: str(v) for k, v in (spec.get("env") or {}).items()})
+    env = child_env(spec.get("env"))
     try:
         process = subprocess.Popen(
             [spec["command"], *(spec.get("args") or [])],
