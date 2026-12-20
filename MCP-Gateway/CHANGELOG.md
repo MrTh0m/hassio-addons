@@ -14,6 +14,10 @@ Security hardening.
 - The local endpoint of each shared server answers on a random path that
   only agentgateway knows, so another process of the container cannot call
   its tools around the access rules.
+- Prompts and resources follow the access of each client: a client without
+  access to a server could still list and read its resources and get its
+  prompts (only its tools were refused). They are reads, so a client with
+  read or full access to the server gets them, on both endpoints.
 - Read or write from the tool name: one write verb anywhere in the name now
   makes a write (`get_and_delete_item`, `list_then_reboot` were reads), and
   `eval`, `evaluate` and `export` no longer count as read verbs. Tools

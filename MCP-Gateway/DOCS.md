@@ -563,6 +563,8 @@ server {
   entities (`entities_mode`). The servers you run inside it never get that
   access: they only get the variables you give them in `env`, plus the
   path, locale, cache and proxy variables they need to start.
+- The access of a client to a server covers its tools, prompts and
+  resources: "none" hides all three; prompts and resources count as reads.
 - The web page only answers the Home Assistant Ingress proxy. The servers
   running inside the add-on cannot reach it, nor the local endpoints of the
   other servers.

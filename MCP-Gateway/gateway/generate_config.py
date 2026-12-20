@@ -241,6 +241,25 @@ def build_rule(name: str, spec: dict[str, Any], clients: list[dict[str, Any]] | 
     return f"{rule} && ({' || '.join(parts)})" if len(parts) > 1 else f"{rule} && {parts[0]}"
 
 
+# Requests that are neither a tool, a prompt nor a resource (initialize,
+# lists, notifications): allowed for every client, the lists are filtered by
+# the rules of each server.
+BASE_RULE = "!has(mcp.tool) && !has(mcp.prompt) && !has(mcp.resource)"
+
+
+def content_rule(name: str, clients: list[dict[str, Any]] | None = None) -> str | None:
+    """CEL rule allowing the prompts and resources of this server to the
+    clients with read or full access to it (all requests when authentication
+    is disabled), or None when no client has access. They are reads: the
+    read-only endpoint lets them through too."""
+    target = cel_string(name)
+    rule = f"(has(mcp.prompt) && mcp.prompt.target == {target} || has(mcp.resource) && mcp.resource.target == {target})"
+    if clients is None:
+        return rule
+    readers = [c["name"] for c in clients if clients_mod.access_of(c, name) in ("read", "full")]
+    return f"{rule} && apiKey.client in {cel_list(readers)}" if readers else None
+
+
 def readonly_rule(servers: dict[str, Any]) -> str:
     """CEL requirement of the read-only endpoint: no tool, or a known read."""
     parts = []
@@ -324,9 +343,9 @@ def build_config(
             target = {"name": name, "mcp": {"host": local_urls[name]}}
         targets.append(target)
         enabled[name] = spec
-        rule = build_rule(name, spec, clients or None)
-        if rule:
-            rules.append(rule)
+        for rule in (build_rule(name, spec, clients or None), content_rule(name, clients or None)):
+            if rule:
+                rules.append(rule)
     if not targets:
         raise ConfigError("no enabled MCP server, add at least one in the servers file")
 
@@ -349,9 +368,9 @@ def build_config(
         # the rules (apiKey.profile) and in the access log (apiKey.client).
         policies["apiKey"] = {"mode": "strict", "keys": [
             {"key": c["key"], "metadata": {"client": c["name"], "profile": c["profile"]}} for c in clients]}
-    # Everything not matched is denied: keep prompts and resources reachable,
-    # the rules only target tools.
-    policies["mcpAuthorization"] = {"rules": ["!has(mcp.tool)", *rules]}
+    # Everything not matched is denied: tools, prompts and resources of a
+    # server only reach the clients with access to it.
+    policies["mcpAuthorization"] = {"rules": [BASE_RULE, *rules]}
 
     mcp: dict[str, Any] = {
         "targets": targets,
