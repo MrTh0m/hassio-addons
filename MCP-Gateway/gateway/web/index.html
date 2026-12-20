@@ -271,6 +271,11 @@ const I18N = {
     addRepo: "Add", repoCount: "%n server(s)", noRepos: "No repository.", repoDelConfirm: "Remove the repository %s? Installed servers are kept.",
     untrustedConfirm: "This server comes from %s, a repository that is not verified: check its source before adding it (bundles and packages run their code in the gateway). Continue?",
     installing: "Preparing %s…", bundleInfo: "Bundle from %s, file checked against its SHA-256.", fromRepo: "From %s.",
+    srcMissing: "source not found", srcMissingHelp: "The repository of this server no longer exists (deleted or moved). The server keeps running with its installed version, but gets no more updates.",
+    srcUnreachable: "source unreachable", srcUnreachableHelp: "The repository of this server cannot be read right now. The server keeps running; its updates show again once the repository answers.",
+    srcGone: "no longer in its catalog", srcGoneHelp: "The repository of this server no longer lists it. The server keeps running with its installed version, but gets no more updates.",
+    srcUnlisted: "repository removed", srcUnlistedHelp: "The repository of this server was removed from the list. The server keeps running, but its updates are no longer looked for.",
+    repoMissing: "Repository not found: it was deleted or moved. The servers installed from it keep running but get no more updates.",
     updateAvail: "update %s", update: "Update", updating: "Updating…", updated: "Updated. Apply the changes.",
     updateConfirm: "Install the new version (%s)? The settings, access and tool classification of the server are kept.",
   },
@@ -353,6 +358,11 @@ const I18N = {
     addRepo: "Ajouter", repoCount: "%n serveur(s)", noRepos: "Aucun dépôt.", repoDelConfirm: "Retirer le dépôt %s ? Les serveurs installés sont conservés.",
     untrustedConfirm: "Ce serveur vient de %s, un dépôt non vérifié : vérifiez sa source avant de l'ajouter (bundles et paquets exécutent leur code dans la passerelle). Continuer ?",
     installing: "Préparation de %s…", bundleInfo: "Bundle de %s, fichier vérifié avec son SHA-256.", fromRepo: "Du dépôt %s.",
+    srcMissing: "source introuvable", srcMissingHelp: "Le dépôt de ce serveur n'existe plus (supprimé ou déplacé). Le serveur continue de fonctionner avec sa version installée, mais ne reçoit plus de mises à jour.",
+    srcUnreachable: "source injoignable", srcUnreachableHelp: "Le dépôt de ce serveur ne répond pas pour le moment. Le serveur continue de fonctionner ; ses mises à jour réapparaîtront quand le dépôt répondra.",
+    srcGone: "retiré du catalogue", srcGoneHelp: "Le dépôt de ce serveur ne le propose plus. Le serveur continue de fonctionner avec sa version installée, mais ne reçoit plus de mises à jour.",
+    srcUnlisted: "dépôt retiré", srcUnlistedHelp: "Le dépôt de ce serveur a été retiré de la liste. Le serveur continue de fonctionner, mais ses mises à jour ne sont plus recherchées.",
+    repoMissing: "Dépôt introuvable : il a été supprimé ou déplacé. Les serveurs installés depuis ce dépôt continuent de fonctionner mais ne reçoivent plus de mises à jour.",
     updateAvail: "mise à jour %s", update: "Mettre à jour", updating: "Mise à jour…", updated: "Mis à jour. Appliquez les modifications.",
     updateConfirm: "Installer la nouvelle version (%s) ? Les réglages, les accès et le classement des outils du serveur sont conservés.",
   }
@@ -427,11 +437,25 @@ async function loadBundles(refresh = false) {
   if (!dlg.open) render();
   return BUNDLES;
 }
+// Catalog entry of an installed server: by its name, or by a name the entry
+// had before it was renamed (formerNames).
+function catalogItemOf(b) {
+  if (!b || !BUNDLES) return null;
+  const own = (BUNDLES.items || []).filter((i) => i.repo === b.repo);
+  return own.find((i) => i.name === b.name) || own.find((i) => ((i.meta || {}).formerNames || []).includes(b.name)) || null;
+}
 // Newer version of the bundle of a server, from the catalogs.
 function bundleUpdate(s) {
-  if (!s.bundle || !BUNDLES) return null;
-  const item = BUNDLES.items.find((i) => i.repo === s.bundle.repo && i.name === s.bundle.name);
+  const item = catalogItemOf(s.bundle);
   return item && versionNewer(item.version, s.bundle.version) ? item : null;
+}
+// Why the catalog of a server cannot update it, or null.
+function sourceProblem(s) {
+  if (!s.bundle || !BUNDLES || BUNDLES.error) return null;
+  const r = (BUNDLES.repositories || []).find((x) => x.url === s.bundle.repo);
+  if (!r) return "srcUnlisted";
+  if (!r.ok) return r.missing ? "srcMissing" : "srcUnreachable";
+  return catalogItemOf(s.bundle) ? null : "srcGone";
 }
 // What changed between two versions of a catalog entry: the notes of the
 // versions after 'from', up to 'to', newest first.
@@ -661,6 +685,8 @@ function serverSummary(name, s) {
   if (s.readOnly) chips.push(`<span class="chip ro">${T("readOnly")}</span>`);
   const update = bundleUpdate(s);
   if (update) chips.push(`<span class="chip warn">${esc(T("updateAvail", { s: update.version }))}</span>`);
+  const problem = sourceProblem(s);
+  if (problem) chips.push(`<span class="chip ${problem === "srcUnreachable" ? "warn" : "err"}" title="${esc(T(problem + "Help"))}">${esc(T(problem))}</span>`);
   const pairing = (S.pairing || {})[name];
   const counts = accessCounts(s);
   if (counts) chips.push(`<span class="chip">${esc(T("countRW", { r: counts.read, w: counts.write }))}</span>`);
@@ -1062,12 +1088,12 @@ async function openAdd(tab = "catalog") {
 function bundleCards() {
   const items = BUNDLES.items || [];
   const fr = LANG === "fr";
-  const used = new Set(Object.values(S.servers).filter((s) => s.bundle).map((s) => s.bundle.repo + "|" + s.bundle.name));
+  const used = new Set(Object.values(S.servers).map((s) => catalogItemOf(s.bundle)).filter(Boolean).map((it) => it.repo + "|" + it.name));
   const groups = (BUNDLES.repositories || []).map((r) => {
     const own = items.map((it, i) => [it, i]).filter(([it]) => it.repo === r.url);
     const head = `<div class="section-title"><span style="min-width:0;overflow-wrap:anywhere">${esc(repoLabel(r.url))}
       <span class="chip ${r.trusted ? "k-read" : "warn"}">${r.trusted ? T("trusted") : T("untrusted")}</span></span></div>`;
-    if (!r.ok) return head + `<div class="result err small">${esc(r.error)}</div>`;
+    if (!r.ok) return head + `<div class="result err small">${r.missing ? `<strong>${esc(T("repoMissing"))}</strong><br>` : ""}${esc(r.error)}</div>`;
     if (!own.length) return head + `<div class="empty">${T("noBundles")}</div>`;
     return head + `<div class="tpl-grid">${own.map(([it, i]) => `<button class="tpl ${it.installable ? "" : "off"}" data-bundle="${i}" ${it.installable ? "" : "disabled"}>
       <h3>${esc(it.title)}</h3><div class="muted small">${esc(fr && it.descriptionFr ? it.descriptionFr : it.description)}</div>
@@ -1086,7 +1112,7 @@ function repoLabel(url) {
 
 function repoRows() {
   return (BUNDLES.repositories || []).map((r) => `<div class="repo"><div style="min-width:0"><code>${esc(r.url)}</code>
-      <div class="small ${r.ok ? "muted" : ""}">${r.ok ? esc(T("repoCount", { n: r.count })) : esc(r.error)}${r.trusted ? " · " + T("trusted") : ""}</div></div>
+      <div class="small ${r.ok ? "muted" : ""}">${r.ok ? esc(T("repoCount", { n: r.count })) : (r.missing ? esc(T("repoMissing")) + " " : "") + esc(r.error)}${r.trusted ? " · " + T("trusted") : ""}</div></div>
       <button class="danger" data-repodel="${esc(r.url)}">${T("del")}</button></div>`).join("") || `<div class="empty">${T("noRepos")}</div>`;
 }
 

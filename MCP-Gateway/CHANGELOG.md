@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.15.0
+
+Renamed catalog entries and missing repositories.
+
+- A catalog entry can list its old names (`formerNames` in its `_meta`): a
+  server installed under an old name still finds its entry, shows its
+  updates and takes the new name with the next update. This lets a
+  repository rename its servers, for instance to publish them in the
+  official MCP Registry under a namespace of its own.
+- A repository that answers 404 or 410 is reported as not found, in the
+  catalog and in the list of repositories, and written once in the log.
+- The row of an installed server says when its source goes away: source not
+  found, source unreachable, no longer in its catalog, or repository
+  removed. The server keeps running with its installed version; an update
+  asked anyway explains why it cannot be done.
+
 ## 0.14.2
 
 Security hardening.

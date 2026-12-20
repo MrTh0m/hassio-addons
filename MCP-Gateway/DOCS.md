@@ -131,6 +131,18 @@ the tool classification and the client access. The install form of a
 catalog entry shows the notes of its latest version. The unpacked files of a bundle version no server uses any more are
 deleted.
 
+A catalog entry can be renamed: it lists its old names (`formerNames` in its
+`_meta`), so the servers installed under an old name still see their
+updates, and take the new name with the next one.
+
+When the source of an installed server goes away, its row says so and the
+server keeps running with its installed version: **source not found** (the
+repository no longer exists, HTTP 404 or 410), **source unreachable** (the
+repository does not answer for now), **no longer in its catalog** (the
+repository no longer lists it) or **repository removed** (taken out of the
+list). The missing repository is also marked in the catalog and in the list
+of repositories, and written once in the log.
+
 Servers added from the built-in templates of versions before 0.11.0 are
 moved to the matching catalog entry at start, with their settings; a server
 the add-on cannot move (repository unreachable) is tried again at the next

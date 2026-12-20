@@ -24,8 +24,14 @@ settings given), which updates use.
 
 Optional extras of a repository go in the "_meta" of a catalog entry:
 summary_fr, description_fr, defaultName, deniedTools, replaces (ids of
-templates of older add-on versions it replaces) and fields
+templates of older add-on versions it replaces), formerNames (names the
+entry had before: servers installed under one of them are still found and
+updated, and take the new name with the update) and fields
 ({id: {label: {en, fr}, help: {en, fr}, type}}).
+
+A repository that answers 404 or 410 is reported as missing: the servers
+installed from it keep running, and the page says that they no longer get
+updates.
 
 Standard library only.
 """
@@ -42,6 +48,7 @@ import stat
 import sys
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
@@ -61,7 +68,21 @@ GITHUB_RE = re.compile(r"^https://github\.com/([\w.-]+)/([\w.-]+?)(?:\.git)?/?$"
 
 
 class BundleError(Exception):
-    """A request the bundle store refuses, with a message for the page."""
+    """A request the bundle store refuses, with a message for the page.
+    `status` is the HTTP status of a failed download, when there is one."""
+
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status
+
+
+# A repository whose catalog answers one of these no longer exists.
+MISSING_STATUSES = (404, 410)
+
+
+def former_names(item: dict[str, Any]) -> list[str]:
+    names = (item.get("meta") or {}).get("formerNames")
+    return [n for n in names if isinstance(n, str)] if isinstance(names, list) else []
 
 
 def slug(name: str) -> str:
@@ -98,6 +119,8 @@ def fetch(url: str, limit: int, opener=urllib.request.urlopen) -> bytes:
     try:
         with opener(request, timeout=TIMEOUT) as response:
             data = response.read(limit + 1)
+    except urllib.error.HTTPError as err:
+        raise BundleError(f"cannot download {url}: HTTP {err.code} {err.reason}", status=err.code) from None
     except OSError as err:
         raise BundleError(f"cannot download {url}: {getattr(err, 'reason', err)}") from None
     if len(data) > limit:
@@ -115,6 +138,7 @@ class Store:
         self.lock = threading.Lock()
         self._cache: dict[str, Any] = {}
         self._cache_at: float | None = None
+        self._missing: set[str] = set()  # repositories last seen missing, logged once
 
     # ----------------------------------------------------------- repositories
 
@@ -193,15 +217,33 @@ class Store:
                         found = self._read_catalog(repo)
                         repos.append({"url": repo, "ok": True, "count": len(found), "trusted": repo in DEFAULT_REPOS})
                         items.extend(found)
+                        self._missing.discard(repo)
                     except (BundleError, ValueError) as err:
-                        repos.append({"url": repo, "ok": False, "error": str(err), "trusted": repo in DEFAULT_REPOS})
+                        missing = getattr(err, "status", None) in MISSING_STATUSES
+                        repos.append({"url": repo, "ok": False, "missing": missing, "error": str(err),
+                                      "trusted": repo in DEFAULT_REPOS})
+                        if missing and repo not in self._missing:
+                            self.log(f"bundle repository {repo} not found: the servers installed from it "
+                                     "keep running but no longer get updates")
+                        (self._missing.add if missing else self._missing.discard)(repo)
                 self._cache = {"repositories": repos, "items": items}
                 self._cache_at = time.monotonic()
             return self._cache
 
     def find(self, repo: str, name: str) -> dict[str, Any]:
-        for item in self.catalog().get("items", []):
-            if item["repo"] == repo and item["name"] == name:
+        catalog = self.catalog()
+        state = next((r for r in catalog.get("repositories", []) if r["url"] == repo), None)
+        if state is None:
+            raise BundleError(f"{repo} is no longer in the list of repositories")
+        if not state["ok"]:
+            raise BundleError(f"the repository {repo} is not found: no update is possible" if state.get("missing")
+                              else f"the repository {repo} cannot be read now: {state['error']}")
+        items = [i for i in catalog.get("items", []) if i["repo"] == repo]
+        for item in items:
+            if item["name"] == name:
+                return item
+        for item in items:  # renamed: the name it had before
+            if name in former_names(item):
                 return item
         raise BundleError(f"{name} is not in the catalog of {repo}")
 
@@ -251,7 +293,7 @@ class Store:
         sha256 = hashlib.sha256(data).hexdigest()
         if sha256 != item["package"]["sha256"]:
             raise BundleError(f"the file of {item['title']} does not match the SHA-256 of the catalog: not installed")
-        target = self.root / slug(name) / item["version"]
+        target = self.root / slug(item["name"]) / item["version"]
         self._unpack(data, target)
         try:
             template = make_template(target, self.data_dir, item, sha256)
