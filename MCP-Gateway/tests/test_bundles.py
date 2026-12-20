@@ -370,3 +370,45 @@ def test_package_update_moves_the_version(store, repo):
     updated = store.updated_entry(entry)
     assert updated["args"][0] == "mcp-server-synology==1.11.0" and updated["env"]["SYNOLOGY_PASSWORD"] == "p"
     assert updated["readOnly"] is True and updated["bundle"]["version"] == "1.11.0"
+
+
+def test_renamed_entry_keeps_its_servers(store, repo, tmp_path):
+    repo.publish(make_bundle("1.0.0"), name="io.github.t/demo")
+    template = store.install(repo.catalog, "io.github.t/demo")
+    entry = bd.fill(template["entry"], {"token": "secret", "url": "https://x.org", "flag": "false"})
+    entry["readOnly"] = True
+    # The entry is renamed in the catalog, with its old name in formerNames.
+    repo.entries = []
+    repo.publish(make_bundle("1.1.0"), version="1.1.0", name="fr.example/demo",
+                 meta={"formerNames": ["io.github.t/demo"]})
+    store.catalog(refresh=True)
+    assert store.find(repo.catalog, "io.github.t/demo")["name"] == "fr.example/demo"
+    new = store.updated_entry(entry)
+    assert new["bundle"]["name"] == "fr.example/demo" and new["bundle"]["version"] == "1.1.0"
+    assert new["env"]["DEMO_TOKEN"] == "secret" and new["readOnly"] is True
+    assert (tmp_path / "bundles" / "demo" / "1.1.0").exists()
+    # The current name wins over a former name of another entry.
+    repo.publish(make_bundle("2.0.0"), version="2.0.0", name="io.github.t/demo")
+    store.catalog(refresh=True)
+    assert store.find(repo.catalog, "io.github.t/demo")["version"] == "2.0.0"
+
+
+def test_missing_repository_is_reported_once(store, repo):
+    logs = []
+    store.log = logs.append
+    repo.publish(make_bundle())
+    template = store.install(repo.catalog, "io.github.t/demo")
+    entry = bd.fill(template["entry"], {"token": "secret", "url": "https://x.org", "flag": "false"})
+    gone = repo.base + "/gone.json"
+    store._save_repositories([gone])
+    state = store.catalog(refresh=True)["repositories"][0]
+    assert not state["ok"] and state["missing"] and "404" in state["error"]
+    store.catalog(refresh=True)
+    assert sum("not found" in line for line in logs) == 1
+    entry["bundle"]["repo"] = gone
+    with pytest.raises(bd.BundleError, match="not found"):
+        store.updated_entry(entry)
+    # A repository that cannot be reached (no answer) is not missing.
+    store._save_repositories(["http://127.0.0.1:9/catalog.json"])
+    state = store.catalog(refresh=True)["repositories"][0]
+    assert not state["ok"] and not state["missing"]
