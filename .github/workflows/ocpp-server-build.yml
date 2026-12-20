@@ -91,6 +91,29 @@ jobs:
       id-token: write # signature Cosign (token OIDC)
       packages: write # push du manifeste vers GHCR
     steps:
+      # Dans une organisation, le GITHUB_TOKEN ne peut pas créer un paquet GHCR
+      # qui n'est rattaché à aucun dépôt. Les images par architecture portent
+      # l'étiquette org.opencontainers.image.source, mais le manifeste publié par
+      # l'action Home Assistant n'a pas d'annotation équivalente : sa première
+      # publication sous ghcr.io/nidobyte-fr était refusée (403). On pousse donc
+      # d'abord le manifeste avec l'annotation source, ce qui crée le paquet et le
+      # rattache au dépôt ; l'action ci-dessous le republie ensuite et le signe.
+      - name: Rattacher le paquet au dépôt (annotation source)
+        env:
+          GH_ACTOR: ${{ github.actor }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.version.outputs.version }}
+          SOURCE: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GH_ACTOR" --password-stdin
+          sources=()
+          for arch in $(jq -r '.[]' <<< "$ARCHITECTURES"); do
+            sources+=("${REGISTRY_PREFIX}/${arch}-${IMAGE_NAME}:${VERSION}")
+          done
+          docker buildx imagetools create \
+            --annotation "index:org.opencontainers.image.source=${SOURCE}" \
+            --tag "${REGISTRY_PREFIX}/${IMAGE_NAME}:${VERSION}" \
+            "${sources[@]}"
       - name: Publish multi-arch manifest
         uses: home-assistant/builder/actions/publish-multi-arch-manifest@2026.06.0
         with:
