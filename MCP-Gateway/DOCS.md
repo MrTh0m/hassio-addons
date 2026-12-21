@@ -116,15 +116,14 @@ and it is not published on any port.
     or SSE) with its headers. Nothing runs in the gateway.
 
   With 3 letters or more in the search field, the catalog also searches the
-  [official MCP Registry](https://registry.modelcontextprotocol.io) for
-  public remote servers published by their editors (GitHub, for instance).
+  [official MCP Registry](https://registry.modelcontextprotocol.io) and
+  shows the servers no repository of your list already offers (same name).
   Each one shows the namespace of its publisher, which the registry checks
   (a GitHub account or a domain); the registry does not check the server
-  itself. Packages of the registry are not offered there: add the repository
-  of the server instead (see below).
-
-  Clicking a card opens the form made from its settings; the server only
-  exists once the form is saved.
+  itself. Remote servers run on the side of their editor; bundles and
+  packages from the registry run their code in the gateway, are marked
+  **not verified** and ask for a confirmation. Their updates are offered as
+  for the other servers.
 - **Repositories**: add or remove repositories. A repository publishes a
   catalog in the format of the [MCP Registry](https://github.com/modelcontextprotocol/registry)
   (standard `server.json` entries). Accepted addresses: a GitHub repository
@@ -146,6 +145,9 @@ and it is not published on any port.
   [nidobyte-fr/mcp-bundles](https://github.com/nidobyte-fr/mcp-bundles), is there by
   default and marked **verified**; a server from any other repository is
   marked **not verified** and asks for a confirmation.
+  To publish a repository of your own (bundles, third-party packages,
+  connection helps, or a single server), see
+  [REPOSITORIES.md](https://github.com/nidobyte-fr/hassio-addons/blob/main/MCP-Gateway/REPOSITORIES.md).
 - **Manual**: a command or a URL entered by hand.
 - **Paste JSON**: a configuration copied from a README (`mcpServers`).
 

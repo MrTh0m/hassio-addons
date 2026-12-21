@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.16.2
+
+- The search in the official MCP Registry shows bundles and pypi or npm
+  packages too, not only remote servers, except the servers a repository of
+  the list already offers (same name, or one of its former names). Bundles
+  and packages from the registry are marked not verified and ask for a
+  confirmation; a bundle is still checked against its SHA-256.
+- The servers installed from the registry get their updates, and say when
+  the registry no longer lists them.
+- REPOSITORIES.md: how to publish a repository the gateway reads (catalog,
+  bundles, third-party packages, connection helps, single server, official
+  MCP Registry).
+
 ## 0.16.1
 
 - In the catalog, a repository that lists more than one family of servers
