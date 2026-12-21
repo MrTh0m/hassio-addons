@@ -1,0 +1,25 @@
+# Dependabot : alertes et mises à jour des dépendances (voir SECURITY.md).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    target-branch: dev
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: "ci"
+  - package-ecosystem: pip
+    directory: /OCPP-Server
+    schedule:
+      interval: weekly
+      day: monday
+    target-branch: dev
+    groups:
+      ocpp-server-python:
+        patterns: ["*"]
+    commit-message:
+      prefix: "ocpp-server"
