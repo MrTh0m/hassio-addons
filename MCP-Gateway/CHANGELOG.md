@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.16.0
+
+Catalog easier to read, and third-party servers taken from their source.
+
+- Search field over the title, description, author and kind of the
+  entries, and a kind filter: all, bundles, packages, remote.
+- Each repository is a group that folds; the page remembers the folded
+  ones. A search opens the groups that match and hides the others.
+- Each entry says where it runs (in the gateway, or reached over the
+  network) and who wrote it: the repository itself, a third party, or the
+  service a connection help points to. Hovering an entry explains its kind:
+  a bundle is checked against its SHA-256, a package is code of its author
+  downloaded from PyPI or npm.
+- The search also looks in the official MCP Registry for public remote
+  servers published by their editors, with the namespace of the publisher.
+  They install, and their settings change, like the other entries.
+- The GitHub repository of a single server, with no `catalog.json`, can be
+  added: from its `server.json` (a templated version is taken from the
+  official MCP Registry, or from the latest release), or else from a
+  configuration of its README that you confirm. Its package is taken at its
+  latest version and its updates are offered as usual.
+- An update keeps the variables and headers added by hand, and, for a server
+  declared from a README, its arguments.
+- Servers installed from the GitHub and Synology NAS (atom2ueki) entries,
+  which leave the default repository, follow their new source at start
+  (the official MCP Registry, and the repository of atom2ueki), with their
+  settings and the version they run.
+
 ## 0.15.1
 
 The add-on repository moved to the GitHub organization nidobyte-fr.

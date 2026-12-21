@@ -426,3 +426,18 @@ def test_moved_repository_is_read_at_its_new_address(tmp_path, monkeypatch):
     s.remove_repository(old)
     assert s.repositories() == ["https://example.org/x.json"]
     assert bd.canonical_repo("https://github.com/OLD/bundles/") == new
+
+
+def test_author_of_own_and_third_party():
+    from gateway import bundles as b
+    repo = "https://github.com/nidobyte-fr/mcp-bundles"
+    own = b.author_of({"websiteUrl": "https://github.com/MrTh0m/mcp-bundles/tree/main/bundles/omada",
+                       "repository": {"url": repo}}, {}, repo)
+    assert own["own"] and own["name"] == "nidobyte-fr"
+    third = b.author_of({"websiteUrl": "https://github.com/atom2ueki/mcp-server-synology",
+                         "repository": {"url": repo}}, {}, repo)
+    assert not third["own"] and third["name"] == "atom2ueki"
+    site = b.author_of({"websiteUrl": "https://www.home-assistant.io/integrations/mcp_server/"}, {}, repo)
+    assert site["name"] == "home-assistant.io" and not site["own"]
+    declared = b.author_of({}, {"author": {"name": "Someone", "url": "https://x.example"}}, repo)
+    assert declared == {"name": "Someone", "url": "https://x.example", "own": False}

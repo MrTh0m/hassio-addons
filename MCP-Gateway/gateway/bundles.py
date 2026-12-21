@@ -10,9 +10,23 @@ installed from the first source the gateway can run:
   * a remote (streamable-http or sse): its URL and headers.
 
 A repository is given by URL:
-  * https://github.com/<owner>/<repo>  its catalog.json on the default branch;
+  * https://github.com/<owner>/<repo>  its catalog.json on the default branch,
+                                       or, without one, the single server of
+                                       the repository (see below);
   * a URL ending with .json            that file;
   * anything else                      an MCP registry: <url>/v0.1/servers.
+
+The repository of a single server, with no catalog.json, is read from:
+  1. its server.json at the root; a version left as a template
+     ({{VERSION}}, ${VERSION}) is taken from the official MCP Registry by
+     the server name, or else from the latest GitHub release;
+  2. or else a declaration the user confirmed on the page, proposed from the
+     configuration blocks of its README (uvx or npx command, or a URL); the
+     version of its package is the latest one on PyPI or npm.
+
+The official MCP Registry is not listed as a repository: the catalog
+searches it for public remote servers (search_registry), and installs and
+updates them by name.
 
 Installing a bundle downloads it, checks its SHA-256, unpacks it under
 /data/bundles/<name>/<version> and turns its manifest into a template of the
@@ -56,6 +70,14 @@ from pathlib import Path
 from typing import Any
 
 DEFAULT_REPOS = ["https://github.com/nidobyte-fr/mcp-bundles"]
+REGISTRY = "https://registry.modelcontextprotocol.io"
+PYPI_URL = "https://pypi.org/pypi/{}/json"
+NPM_URL = "https://registry.npmjs.org/{}/latest"
+GITHUB_API = "https://api.github.com/repos/{}/{}/releases/latest"
+GITHUB_RAW = "https://raw.githubusercontent.com/{}/{}/HEAD/{}"
+PLACEHOLDER_RE = re.compile(r"\$\{[A-Za-z_]+\}|\{\{[A-Za-z_]+\}\}")
+PACKAGE_RE = re.compile(r"^(@[a-z0-9][\w.-]*/)?[A-Za-z0-9][\w.-]*$")
+REGISTRY_TTL = 300
 # Former addresses of repositories that moved: a list of repositories, an
 # installed server or a request that still names one is read as the new one.
 REPO_ALIASES = {"https://github.com/MrTh0m/mcp-bundles": "https://github.com/nidobyte-fr/mcp-bundles"}
@@ -94,6 +116,32 @@ MISSING_STATUSES = (404, 410)
 def former_names(item: dict[str, Any]) -> list[str]:
     names = (item.get("meta") or {}).get("formerNames")
     return [n for n in names if isinstance(n, str)] if isinstance(names, list) else []
+
+
+def owner_of(url: str) -> str:
+    """Who publishes an address: the GitHub owner, or the host name."""
+    match = re.match(r"^https?://github\.com/([\w.-]+)", str(url or ""), re.I)
+    if match:
+        return match.group(1)
+    host = urllib.parse.urlparse(str(url or "")).hostname or ""
+    return host[4:] if host.startswith("www.") else host
+
+
+def author_of(server: dict[str, Any], meta: dict[str, Any], repo: str) -> dict[str, Any]:
+    """Author of a catalog entry, for the page: "own" when the code comes from
+    the repository of the catalog itself, otherwise the project it points to
+    (an "author" in its _meta, or its website)."""
+    declared = meta.get("author")
+    if isinstance(declared, dict) and declared.get("name"):
+        return {"name": str(declared["name"]), "url": str(declared.get("url") or ""),
+                "own": bool(declared.get("own"))}
+    website = str(server.get("websiteUrl") or "")
+    source = str((server.get("repository") or {}).get("url") or "")
+    homes = tuple(u.rstrip("/").lower() + "/" for u in [repo, *(old for old, new in REPO_ALIASES.items() if new == repo)])
+    for url in (website, source):
+        if url and not (url.rstrip("/").lower() + "/").startswith(homes):
+            return {"name": owner_of(url), "url": url, "own": False}
+    return {"name": owner_of(repo), "url": repo, "own": True}
 
 
 def slug(name: str) -> str:
@@ -144,6 +192,8 @@ class Store:
         self.data_dir = data_dir
         self.root = data_dir / "bundles"
         self.repos_file = data_dir / "bundle_repositories.json"
+        self.declared_file = data_dir / "declared_servers.json"
+        self._registry: dict[str, tuple[float, list[dict[str, Any]]]] = {}
         self.opener = opener
         self.log = log
         self.lock = threading.Lock()
@@ -164,13 +214,22 @@ class Store:
         self.repos_file.write_text(json.dumps({"repositories": repos}, indent=2) + "\n", encoding="utf-8")
         self._cache_at: float | None = None
 
-    def add_repository(self, url: str) -> None:
+    def add_repository(self, url: str, declaration: dict[str, Any] | None = None) -> None:
+        """Add a repository; `declaration` is the server the user confirmed
+        for the repository of a single server with no server.json."""
         url = canonical_repo(url)
         if not url.startswith(ALLOWED_PREFIXES):
             raise BundleError("a repository address starts with https://")
+        if url.rstrip("/").lower() == REGISTRY:
+            raise BundleError("the official MCP Registry is not added as a repository: "
+                              "type the name of a server in the search field of the catalog")
         repos = self.repositories()
         if url in repos:
             raise BundleError("this repository is already in the list")
+        if declaration is not None:
+            if not GITHUB_RE.match(url):
+                raise BundleError("a server is declared for a GitHub repository only")
+            self._save_declaration(url, clean_declaration(declaration, url))
         self._save_repositories(repos + [url])
 
     def remove_repository(self, url: str) -> None:
@@ -179,14 +238,185 @@ class Store:
         if url not in repos:
             raise BundleError("unknown repository")
         self._save_repositories([r for r in repos if r != url])
+        if url in self._declarations():
+            self._save_declaration(url, None)
+
+    def _declarations(self) -> dict[str, Any]:
+        try:
+            data = json.loads(self.declared_file.read_text(encoding="utf-8"))
+            return data if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def _save_declaration(self, repo: str, server: dict[str, Any] | None) -> None:
+        data = self._declarations()
+        if server is None:
+            data.pop(repo, None)
+        else:
+            data[repo] = server
+        self.declared_file.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        self._cache_at = None
+
+    def probe(self, url: str) -> dict[str, Any] | None:
+        """What adding a repository needs: None when the gateway can read it
+        (catalog.json, server.json or a declaration), otherwise the servers
+        proposed from its README, for the user to confirm."""
+        url = canonical_repo(url)
+        match = GITHUB_RE.match(url)
+        if not match:
+            return None
+        owner, name = match.group(1), match.group(2)
+        for file in ("catalog.json", "server.json"):
+            try:
+                fetch(GITHUB_RAW.format(owner, name, file), MAX_CATALOG, self.opener)
+                return None
+            except BundleError as err:
+                if err.status not in MISSING_STATUSES:
+                    raise
+        if url in self._declarations():
+            return None
+        readme = self._readme(owner, name)
+        return {"needsDeclaration": True, "repo": url, "proposals": proposals_from_readme(readme, url)}
+
+    def _readme(self, owner: str, name: str) -> str:
+        for file in ("README.md", "readme.md", "README.MD", "README"):
+            try:
+                return fetch(GITHUB_RAW.format(owner, name, file), MAX_CATALOG, self.opener).decode("utf-8", "replace")
+            except BundleError as err:
+                if err.status not in MISSING_STATUSES:
+                    raise
+        raise BundleError(f"https://github.com/{owner}/{name} not found, or without catalog.json, "
+                          "server.json or README", status=404)
 
     # ---------------------------------------------------------------- catalog
 
     def _read_catalog(self, repo: str) -> list[dict[str, Any]]:
-        data = json.loads(fetch(catalog_url(repo), MAX_CATALOG, self.opener))
+        try:
+            data = json.loads(fetch(catalog_url(repo), MAX_CATALOG, self.opener))
+        except BundleError as err:
+            if err.status in MISSING_STATUSES and GITHUB_RE.match(repo):
+                return self._read_single(repo)
+            raise
         entries = data.get("servers") if isinstance(data, dict) else None
         if not isinstance(entries, list):
             raise BundleError("no server list in this catalog")
+        return self._items(entries, repo)
+
+    def _read_single(self, repo: str) -> list[dict[str, Any]]:
+        """The one server of a repository with no catalog.json."""
+        owner, name = GITHUB_RE.match(repo).group(1), GITHUB_RE.match(repo).group(2)
+        declared = self._declarations().get(repo)
+        if isinstance(declared, dict):
+            server, origin = json.loads(json.dumps(declared)), "readme"
+        else:
+            try:
+                server = json.loads(fetch(GITHUB_RAW.format(owner, name, "server.json"), MAX_CATALOG, self.opener))
+                origin = "server.json"
+            except BundleError as err:
+                if err.status not in MISSING_STATUSES:
+                    raise
+                self._readme(owner, name)  # 404 when the repository itself is gone
+                raise BundleError("no catalog.json and no server.json: remove the repository and add it "
+                                  "again to declare its server from its README") from None
+        if not isinstance(server, dict) or not server.get("name"):
+            raise BundleError("the server.json of this repository has no name")
+        server, origin = self._resolve(server, owner, name, origin)
+        server.setdefault("websiteUrl", repo)
+        server["repository"] = {"url": repo, "source": "github"}
+        meta = server.pop("_meta", None)
+        items = self._items([{"server": server, "_meta": meta or {}}], repo)
+        for item in items:
+            item["single"] = origin
+        return items
+
+    def _resolve(self, server: dict[str, Any], owner: str, name: str, origin: str) -> tuple[dict[str, Any], str]:
+        """A server.json with real versions: a templated version from the
+        official MCP Registry or the latest release; the package of a
+        declaration at its latest version on PyPI or npm."""
+        text = json.dumps(server)
+        if origin == "readme":
+            for package in server.get("packages") or []:
+                package["version"] = self.latest_package(package["registryType"], package["identifier"])
+            versions = [p["version"] for p in server.get("packages") or []]
+            server["version"] = versions[0] if versions else self._latest_release(owner, name) or "0"
+            return server, origin
+        if not PLACEHOLDER_RE.search(text) and server.get("version"):
+            return server, origin
+        published = self.registry_server(str(server["name"]))
+        if published:
+            for key in ("version", "packages", "remotes"):
+                if key in published:
+                    server[key] = published[key]
+                else:
+                    server.pop(key, None)
+            return server, origin + "+registry"
+        tag = self._latest_release(owner, name)
+        if not tag:
+            raise BundleError("the version of its server.json is a template, and neither the official MCP "
+                              "Registry nor a GitHub release gives it")
+        server = json.loads(PLACEHOLDER_RE.sub(tag, text))
+        return server, origin + "+release"
+
+    def _latest_release(self, owner: str, name: str) -> str:
+        try:
+            data = json.loads(fetch(GITHUB_API.format(owner, name), MAX_CATALOG, self.opener))
+        except (BundleError, ValueError):
+            return ""
+        tag = str(data.get("tag_name") or "") if isinstance(data, dict) else ""
+        return re.sub(r"^[^0-9]*", "", tag)
+
+    def latest_package(self, kind: str, identifier: str) -> str:
+        if not PACKAGE_RE.match(identifier):
+            raise BundleError(f"invalid package name: {identifier}")
+        url = (PYPI_URL if kind == "pypi" else NPM_URL).format(urllib.parse.quote(identifier, safe="@"))
+        data = json.loads(fetch(url, MAX_CATALOG, self.opener))
+        version = (data.get("info") or {}).get("version") if kind == "pypi" else data.get("version")
+        if not version:
+            raise BundleError(f"no version of {identifier} on {'PyPI' if kind == 'pypi' else 'npm'}")
+        return str(version)
+
+    # --------------------------------------------------------------- registry
+
+    def _registry_query(self, query: str) -> list[dict[str, Any]]:
+        """Latest versions of the servers of the official MCP Registry that
+        match `query`, active ones only."""
+        now = time.monotonic()
+        cached = self._registry.get(query)
+        if cached and now - cached[0] < REGISTRY_TTL:
+            return cached[1]
+        url = f"{REGISTRY}/v0.1/servers?search={urllib.parse.quote(query)}&version=latest&limit=100"
+        data = json.loads(fetch(url, MAX_CATALOG, self.opener))
+        servers = []
+        for entry in data.get("servers") or [] if isinstance(data, dict) else []:
+            server = entry.get("server") if isinstance(entry, dict) else None
+            if not isinstance(server, dict) or not server.get("name"):
+                continue
+            official = ((entry.get("_meta") or {}).get("io.modelcontextprotocol.registry/official") or {})
+            if official.get("status", "active") != "active":
+                continue
+            servers.append(server)
+        self._registry[query] = (now, servers)
+        if len(self._registry) > 200:
+            self._registry.pop(next(iter(self._registry)))
+        return servers
+
+    def registry_server(self, name: str) -> dict[str, Any] | None:
+        """The latest version of a server of the official MCP Registry, by name."""
+        try:
+            return next((s for s in self._registry_query(name) if s["name"] == name), None)
+        except (BundleError, ValueError):
+            return None
+
+    def search_registry(self, query: str) -> list[dict[str, Any]]:
+        """Public remote servers of the official MCP Registry for the catalog:
+        nothing of them runs in the gateway, which connects to their URL."""
+        query = " ".join(str(query or "").split())[:80]
+        if len(query) < 3:
+            return []
+        servers = [s for s in self._registry_query(query) if (pick_source(s) or ("",))[0] == "remote"]
+        return [i for i in self._items([{"server": s} for s in servers], REGISTRY) if i["installable"]][:30]
+
+    def _items(self, entries: list[Any], repo: str) -> list[dict[str, Any]]:
         items = []
         for entry in entries:
             server = entry.get("server") if isinstance(entry, dict) and "server" in entry else entry
@@ -204,6 +434,7 @@ class Store:
                 "descriptionFr": meta.get("summary_fr") or "",
                 "version": str(server.get("version") or ""),
                 "website": server.get("websiteUrl") or (server.get("repository") or {}).get("url") or "",
+                "author": author_of(server, meta, repo),
                 "installable": source is not None,
                 "kind": source[0] if source else "",
                 "meta": meta,
@@ -217,6 +448,9 @@ class Store:
                 item["package"] = {"url": source[1]["identifier"], "sha256": str(source[1]["fileSha256"]).lower()}
             else:
                 item["source"] = source[1]
+            if repo == REGISTRY:
+                item["author"] = {"name": server["name"].split("/", 1)[0], "own": False, "namespace": True,
+                                  "url": server.get("websiteUrl") or (server.get("repository") or {}).get("url") or ""}
             items.append(item)
         return items
 
@@ -238,12 +472,19 @@ class Store:
                             self.log(f"bundle repository {repo} not found: the servers installed from it "
                                      "keep running but no longer get updates")
                         (self._missing.add if missing else self._missing.discard)(repo)
-                self._cache = {"repositories": repos, "items": items, "aliases": dict(REPO_ALIASES)}
+                self._cache = {"repositories": repos, "items": items, "aliases": dict(REPO_ALIASES),
+                               "registry": REGISTRY}
                 self._cache_at = time.monotonic()
             return self._cache
 
     def find(self, repo: str, name: str) -> dict[str, Any]:
         repo = canonical_repo(repo)
+        if repo == REGISTRY:
+            server = self.registry_server(name)
+            items = self._items([{"server": server}], REGISTRY) if server else []
+            if not items or not items[0]["installable"]:
+                raise BundleError(f"{name} is not in the official MCP Registry, or has no remote server")
+            return items[0]
         catalog = self.catalog()
         state = next((r for r in catalog.get("repositories", []) if r["url"] == repo), None)
         if state is None:
@@ -330,7 +571,7 @@ class Store:
                                       else f.get("default", "")) for f in template["fields"]}
         new = fill(template["entry"], values)
         keep = {k: v for k, v in entry.items() if k not in ENTRY_KEYS}
-        return {**new, **keep}
+        return {**keep_manual(new, entry, template), **keep}
 
     def settings_template(self, entry: dict[str, Any]) -> dict[str, Any]:
         """The template (fields and entry) of the version a server runs, to
@@ -383,6 +624,48 @@ class Store:
                      f"{item['title']} {item['version']} of {item['repo']}")
         return moved
 
+    def relink(self, servers: dict[str, Any]) -> dict[str, dict[str, Any]]:
+        """Servers installed from a catalog entry that left its repository
+        (MOVED), linked to the source that replaces it: name -> new entry.
+        The repository of the new source is added (with its declaration),
+        the version a package runs is kept (its update is offered as usual),
+        and the settings are read back from the entry. Entries whose new
+        source cannot be read now are left as they are."""
+        moved = {}
+        for name, entry in servers.items():
+            if not isinstance(entry, dict):
+                continue
+            bundle = entry.get("bundle")
+            if isinstance(bundle, dict):
+                target = MOVED.get((canonical_repo(str(bundle.get("repo") or "")), str(bundle.get("name") or "")))
+            elif isinstance(entry.get("template"), str):  # a built-in template of an older add-on
+                target, bundle = MOVED_TEMPLATES.get(entry["template"]), {"repo": "template " + entry["template"]}
+            else:
+                target = None
+            if target is None:
+                continue
+            new_repo, new_name, declaration = target
+            try:
+                if declaration is not None and new_repo not in self._declarations():
+                    self._save_declaration(new_repo, clean_declaration(declaration, new_repo))
+                if new_repo != REGISTRY and new_repo not in self.repositories():
+                    self._save_repositories(self.repositories() + [new_repo])
+                item = dict(self.find(new_repo, new_name))
+            except (BundleError, ValueError) as err:
+                self.log(f"[{name}] its catalog entry moved to {new_repo}, not linked yet: {err}")
+                continue
+            if item["kind"] in ("pypi", "npm") and bundle.get("version"):
+                source = json.loads(json.dumps(item["source"]))
+                source["version"] = str(bundle["version"])
+                item.update(source=source, version=str(bundle["version"]))
+            template = registry_template(item, self.data_dir)
+            new = fill(template["entry"], read_values(template, entry))
+            keep = {k: v for k, v in entry.items() if k not in ENTRY_KEYS + ("template",)}
+            moved[name] = {**new, **keep}
+            self.log(f"[{name}] its catalog entry left {bundle.get('repo')}: now follows {item['title']} "
+                     f"of {new_repo}")
+        return moved
+
     def cleanup(self, servers: dict[str, Any], grace: float = 3600) -> None:
         """Delete the unpacked bundles no server uses any more. A bundle
         unpacked less than `grace` seconds ago is kept: its server may still
@@ -398,6 +681,199 @@ class Store:
         for parent in self.root.glob("*"):
             if parent.is_dir() and not any(parent.iterdir()):
                 parent.rmdir()
+
+
+# ------------------------------------------------------ declared servers
+
+def clean_declaration(server: Any, repo: str) -> dict[str, Any]:
+    """The declared server of a repository, kept to what the gateway runs:
+    pypi or npm packages (no version: the latest one is read each time) and
+    https remotes, with their inputs."""
+    if not isinstance(server, dict):
+        raise BundleError("invalid declaration")
+    match = GITHUB_RE.match(repo)
+    owner, name = (match.group(1), match.group(2)) if match else ("", "")
+    out: dict[str, Any] = {
+        "name": f"io.github.{owner.lower()}/{name}" if match else str(server.get("name") or ""),
+        "title": str(server.get("title") or name)[:100],
+        "description": str(server.get("description") or "")[:300],
+        "websiteUrl": repo,
+    }
+    packages = []
+    for package in server.get("packages") or []:
+        if not isinstance(package, dict) or package.get("registryType") not in ("pypi", "npm"):
+            continue
+        identifier = str(package.get("identifier") or "")
+        if not PACKAGE_RE.match(identifier):
+            raise BundleError(f"invalid package name: {identifier}")
+        clean = {"registryType": package["registryType"], "identifier": identifier, "transport": {"type": "stdio"}}
+        for key in ("packageArguments", "environmentVariables"):
+            values = [v for v in package.get(key) or [] if isinstance(v, dict)]
+            if values:
+                clean[key] = json.loads(json.dumps(values))
+        packages.append(clean)
+    remotes = []
+    for remote in server.get("remotes") or []:
+        if isinstance(remote, dict) and remote.get("type") in ("streamable-http", "sse") \
+                and str(remote.get("url") or "").startswith(("https://", "http://", "{")):
+            remotes.append(json.loads(json.dumps(remote)))
+    if not packages and not remotes:
+        raise BundleError("the declaration has no package (PyPI or npm) and no remote server")
+    if packages:
+        out["packages"] = packages
+    if remotes:
+        out["remotes"] = remotes
+    meta = server.get("_meta")
+    if isinstance(meta, dict):
+        out["_meta"] = json.loads(json.dumps(meta))
+    return out
+
+
+SECRET_NAME_RE = re.compile(r"(pass|secret|token|key|auth)", re.I)
+FENCE_RE = re.compile(r"^\s*(```+|~~~+)\s*([\w+-]*)")
+
+
+def code_blocks(text: str) -> list[str]:
+    """The fenced code blocks of a Markdown text that may hold JSON."""
+    blocks, fence, lang, lines = [], "", "", []
+    for line in (text or "").splitlines():
+        match = FENCE_RE.match(line)
+        if not fence:
+            if match:
+                fence, lang, lines = match.group(1), match.group(2).lower(), []
+        elif match and match.group(1).startswith(fence) and not match.group(2):
+            if lang in ("", "json", "jsonc", "json5"):
+                blocks.append("\n".join(lines))
+            fence = ""
+        else:
+            lines.append(line)
+    return blocks
+
+
+def proposals_from_readme(text: str, repo: str) -> list[dict[str, Any]]:
+    """Servers a README shows in its configuration blocks (mcpServers):
+    a uvx or npx command (its package, arguments and environment variables)
+    or a URL. Each one is a declaration the user confirms or not."""
+    match = GITHUB_RE.match(repo)
+    title = match.group(2) if match else repo
+    proposals, seen = [], set()
+    for block in code_blocks(text):
+        cleaned = re.sub(r"^\s*//.*$", "", block, flags=re.M)
+        try:
+            doc = json.loads(cleaned)
+        except ValueError:
+            continue
+        servers = doc.get("mcpServers") or doc.get("servers") if isinstance(doc, dict) else None
+        if not isinstance(servers, dict):
+            continue
+        for key, spec in servers.items():
+            if not isinstance(spec, dict):
+                continue
+            server = _declare(spec, title)
+            if server is None:
+                continue
+            marker = json.dumps([server.get("packages"), server.get("remotes")], sort_keys=True)
+            if marker in seen:
+                continue
+            seen.add(marker)
+            server["title"] = title
+            server["_key"] = str(key)
+            proposals.append(server)
+    return proposals[:10]
+
+
+def _declare(spec: dict[str, Any], title: str) -> dict[str, Any] | None:
+    url = spec.get("url") or spec.get("serverUrl")
+    if isinstance(url, str) and url.startswith(("https://", "http://")):
+        kind = "sse" if spec.get("type") == "sse" or url.rstrip("/").endswith("/sse") else "streamable-http"
+        remote: dict[str, Any] = {"type": kind, "url": url}
+        headers = spec.get("headers")
+        if isinstance(headers, dict) and headers:
+            remote["headers"] = [{"name": str(n), "description": str(n), "isRequired": True,
+                                  "isSecret": bool(SECRET_NAME_RE.search(str(n)))} for n in headers]
+        return {"remotes": [remote]}
+    command = str(spec.get("command") or "")
+    args = [str(a) for a in spec.get("args") or [] if isinstance(a, (str, int, float))]
+    if command not in ("uvx", "npx"):
+        return None
+    identifier = ""
+    rest = list(args)
+    while rest and rest[0].startswith("-"):
+        flag = rest.pop(0)
+        if flag in ("--from",) and rest:
+            identifier = rest.pop(0)
+            if rest:
+                rest.pop(0)  # the command of the package
+            break
+    if not identifier:
+        if not rest:
+            return None
+        identifier = rest.pop(0)
+    if command == "uvx":
+        identifier = re.split(r"[=<>!~\[@]", identifier, maxsplit=1)[0]
+    else:
+        identifier = identifier[:1] + identifier[1:].split("@", 1)[0]
+    if not PACKAGE_RE.match(identifier):
+        return None
+    package: dict[str, Any] = {"registryType": "pypi" if command == "uvx" else "npm",
+                               "identifier": identifier, "transport": {"type": "stdio"}}
+    if rest:
+        package["packageArguments"] = [{"type": "positional", "value": a} for a in rest]
+    env = spec.get("env")
+    if isinstance(env, dict) and env:
+        variables = []
+        for var, value in env.items():
+            secret = bool(SECRET_NAME_RE.search(str(var)))
+            item: dict[str, Any] = {"name": str(var), "description": str(var), "isRequired": secret}
+            if secret:
+                item["isSecret"] = True
+            elif isinstance(value, (str, int, float, bool)) and str(value):
+                item["default"] = str(value).lower() if isinstance(value, bool) else str(value)
+            variables.append(item)
+        package["environmentVariables"] = variables
+    return {"packages": [package]}
+
+
+# Catalog entries that left their repository: (repository, name) ->
+# (new repository, new name, declaration of the new repository or None).
+# The servers installed from them follow the new source (Store.relink).
+_BUNDLES = "https://github.com/nidobyte-fr/mcp-bundles"
+_ATOM2UEKI = "https://github.com/atom2ueki/mcp-server-synology"
+
+
+def _env(name: str, var: str, en: str, **spec: Any) -> dict[str, Any]:
+    return {"name": name, "value": "{" + var + "}", "description": en,
+            "variables": {var: {"description": en, **spec}}}
+
+
+MOVED: dict[tuple[str, str], tuple[str, str, dict[str, Any] | None]] = {
+    (_BUNDLES, "io.github.mrth0m/github"): (REGISTRY, "io.github.github/github-mcp-server", None),
+    (_BUNDLES, "io.github.mrth0m/synology-atom2ueki"): (_ATOM2UEKI, "io.github.atom2ueki/mcp-server-synology", {
+        "title": "Synology NAS (atom2ueki)",
+        "description": "Synology DSM 7: files, Download Station, health, Container Manager",
+        "packages": [{"registryType": "pypi", "identifier": "mcp-server-synology", "environmentVariables": [
+            _env("SYNOLOGY_URL", "url", "DSM address", isRequired=True, placeholder="https://192.168.1.10:5001"),
+            _env("SYNOLOGY_USERNAME", "username", "DSM user", isRequired=True),
+            _env("SYNOLOGY_PASSWORD", "password", "Password", isRequired=True, isSecret=True),
+            _env("VERIFY_SSL", "verify_ssl", "Check the NAS certificate", format="boolean", default="false"),
+            {"name": "AUTO_LOGIN", "value": "true", "description": "Log in at start"},
+            _env("MCP_AUDIT_LOG", "audit_log", "Audit log file of the changes",
+                 default="/data/synology-audit.jsonl"),
+        ]}],
+        "_meta": {"io.github.nidobyte-fr.mcp-gateway": {"fields": {
+            "url": {"label": {"en": "DSM address", "fr": "Adresse de DSM"}, "type": "url"},
+            "username": {"label": {"en": "DSM user", "fr": "Utilisateur DSM"}},
+            "password": {"label": {"en": "Password", "fr": "Mot de passe"}},
+            "verify_ssl": {"label": {"en": "Check the NAS certificate", "fr": "Vérifier le certificat du NAS"}},
+            "audit_log": {"label": {"en": "Audit log file", "fr": "Fichier du journal d'audit"}},
+        }}},
+    }),
+}
+
+
+# Built-in templates of older add-on versions whose catalog entry left too.
+MOVED_TEMPLATES = {"github": MOVED[(_BUNDLES, "io.github.mrth0m/github")],
+                   "synology": MOVED[(_BUNDLES, "io.github.mrth0m/synology-atom2ueki")]}
 
 
 # ------------------------------------------------------------------ templates
@@ -604,6 +1080,24 @@ def read_values(template: dict[str, Any], old: dict[str, Any]) -> dict[str, str]
             default = field.get("default", "")
             values[field["id"]] = str(default).lower() if field["type"] == "bool" else str(default)
     return values
+
+
+def keep_manual(new: dict[str, Any], old: dict[str, Any], template: dict[str, Any]) -> dict[str, Any]:
+    """An updated entry with what was added by hand to the old one kept: the
+    variables and headers its template does not set, and, for a package with
+    no settings (declared from a README), its arguments with only the package
+    version changed."""
+    out = dict(new)
+    for section in ("env", "headers"):
+        extra = {k: v for k, v in (old.get(section) or {}).items() if k not in (new.get(section) or {})}
+        if extra:
+            out[section] = {**extra, **(new.get(section) or {})}
+    old_args, new_args = list(old.get("args") or []), list(new.get("args") or [])
+    if not template.get("fields") and old_args and new_args and old.get("command") == new.get("command"):
+        base = re.split(r"==|@(?=[^@]*$)", new_args[0])[0] if new_args[0] else ""
+        if base and re.split(r"==|@(?=[^@]*$)", old_args[0])[0] == base:
+            out["args"] = [new_args[0], *old_args[1:]]
+    return out
 
 
 def fill(value: Any, values: dict[str, str]) -> Any:
