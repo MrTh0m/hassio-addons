@@ -96,6 +96,32 @@ def former_names(item: dict[str, Any]) -> list[str]:
     return [n for n in names if isinstance(n, str)] if isinstance(names, list) else []
 
 
+def owner_of(url: str) -> str:
+    """Who publishes an address: the GitHub owner, or the host name."""
+    match = re.match(r"^https?://github\.com/([\w.-]+)", str(url or ""), re.I)
+    if match:
+        return match.group(1)
+    host = urllib.parse.urlparse(str(url or "")).hostname or ""
+    return host[4:] if host.startswith("www.") else host
+
+
+def author_of(server: dict[str, Any], meta: dict[str, Any], repo: str) -> dict[str, Any]:
+    """Author of a catalog entry, for the page: "own" when the code comes from
+    the repository of the catalog itself, otherwise the project it points to
+    (an "author" in its _meta, or its website)."""
+    declared = meta.get("author")
+    if isinstance(declared, dict) and declared.get("name"):
+        return {"name": str(declared["name"]), "url": str(declared.get("url") or ""),
+                "own": bool(declared.get("own"))}
+    website = str(server.get("websiteUrl") or "")
+    source = str((server.get("repository") or {}).get("url") or "")
+    homes = tuple(u.rstrip("/").lower() + "/" for u in [repo, *(old for old, new in REPO_ALIASES.items() if new == repo)])
+    for url in (website, source):
+        if url and not (url.rstrip("/").lower() + "/").startswith(homes):
+            return {"name": owner_of(url), "url": url, "own": False}
+    return {"name": owner_of(repo), "url": repo, "own": True}
+
+
 def slug(name: str) -> str:
     """Folder name of a bundle: the last part of its registry name."""
     return NAME_RE.sub("-", name.rsplit("/", 1)[-1].lower()).strip("-") or "bundle"
@@ -204,6 +230,7 @@ class Store:
                 "descriptionFr": meta.get("summary_fr") or "",
                 "version": str(server.get("version") or ""),
                 "website": server.get("websiteUrl") or (server.get("repository") or {}).get("url") or "",
+                "author": author_of(server, meta, repo),
                 "installable": source is not None,
                 "kind": source[0] if source else "",
                 "meta": meta,

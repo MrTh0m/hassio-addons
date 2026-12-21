@@ -142,6 +142,17 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
 .tpl:hover { border-color: var(--accent); }
 .tpl .meta { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
 .tpl.off { opacity: .55; cursor: default; }
+#bundlelist { min-height: min(60vh, 560px); }
+.cat-tools { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 4px; }
+.cat-tools input[type=search] { flex: 1; min-width: 180px; }
+details.repo-group { border-bottom: 1px solid var(--line); padding-bottom: 8px; }
+details.repo-group > summary { list-style: none; cursor: pointer; }
+details.repo-group > summary::-webkit-details-marker { display: none; }
+details.repo-group > summary .caret { display: inline-block; width: 1em; transition: transform .15s; }
+details.repo-group[open] > summary .caret { transform: rotate(90deg); }
+.chip.run-local { background: color-mix(in srgb, var(--warn) 14%, var(--card)); color: var(--text); }
+.chip.run-net { background: color-mix(in srgb, var(--accent) 12%, var(--card)); color: var(--text); }
+.chip.third { background: color-mix(in srgb, var(--warn) 26%, var(--card)); color: var(--text); }
 .section-title { font-weight: 600; font-size: .9rem; margin: 16px 0 8px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .repo { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .repo:last-child { border-bottom: none; }
@@ -265,6 +276,12 @@ const I18N = {
     defaultAccess: "Default access", defaultAccessHelp: "For the servers not set below, and the servers added later.",
     accessHelp2: "Choose what this client may use on each server: nothing, only the reads, or everything. A read-only server and the read-only endpoint stay limited to reads. Apply the changes to take them into account.",
     followsDefault: "default", serverRo: "read-only server", disabled: "disabled", saved: "Saved. Apply the changes.",
+    catSearch: "Search a server, an author...", kindAll: "All", kindsMcpb: "Bundles", kindsPackage: "Packages", kindsRemote: "Remote",
+    noMatch: "No server matches.", groupCount: "%n server(s)", groupMatch: "%n of %t",
+    runLocal: "Runs in the gateway", runNet: "Reached over the network", byOwn: "By %s", byThird: "Third party: %s",
+    kindHelp_mcpb: "Bundle: the code of the repository, packaged in a .mcpb file. The gateway downloads it from the release, checks its SHA-256 against the catalog and runs it.",
+    kindHelp_package: "Package: code of its author, downloaded from %s at the pinned version by %c and run in the gateway. Its fingerprint is not checked by the gateway.",
+    kindHelp_remote: "Remote: nothing runs in the gateway, which connects to the URL of the server.",
     repos: "Repositories", kind_mcpb: "Bundle", kind_package: "Package", kind_remote: "Remote", trusted: "verified", untrusted: "not verified",
     installed: "installed", notInstallable: "not installable here: %s", noBundles: "No server in this repository.",
     reposHelp: "A repository publishes a catalog of MCP servers in the MCP Registry format: bundles (.mcpb files), packages (pypi, npm) and remote servers. Give a GitHub repository (its catalog.json), a catalog URL ending with .json, or the address of an MCP registry.",
@@ -352,6 +369,12 @@ const I18N = {
     defaultAccess: "Accès par défaut", defaultAccessHelp: "Pour les serveurs non réglés ci-dessous, et ceux ajoutés plus tard.",
     accessHelp2: "Choisissez ce que ce client peut utiliser sur chaque serveur : rien, seulement la lecture, ou tout. Un serveur en lecture seule et l'adresse lecture seule restent limités à la lecture. Appliquez les modifications pour les prendre en compte.",
     followsDefault: "par défaut", serverRo: "serveur en lecture seule", disabled: "désactivé", saved: "Enregistré. Appliquez les modifications.",
+    catSearch: "Chercher un serveur, un auteur...", kindAll: "Tous", kindsMcpb: "Bundles", kindsPackage: "Paquets", kindsRemote: "Distants",
+    noMatch: "Aucun serveur ne correspond.", groupCount: "%n serveur(s)", groupMatch: "%n sur %t",
+    runLocal: "Exécuté dans la passerelle", runNet: "Joint par le réseau", byOwn: "Par %s", byThird: "Tiers : %s",
+    kindHelp_mcpb: "Bundle : le code du dépôt, empaqueté dans un fichier .mcpb. La passerelle le télécharge depuis la release, vérifie son SHA-256 par rapport au catalogue et l'exécute.",
+    kindHelp_package: "Paquet : code de son auteur, téléchargé depuis %s à la version épinglée par %c et exécuté dans la passerelle. Son empreinte n'est pas vérifiée par la passerelle.",
+    kindHelp_remote: "Distant : rien ne tourne dans la passerelle, qui se connecte à l'URL du serveur.",
     repos: "Dépôts", kind_mcpb: "Bundle", kind_package: "Paquet", kind_remote: "Distant", trusted: "vérifié", untrusted: "non vérifié",
     installed: "installé", notInstallable: "non installable ici : %s", noBundles: "Aucun serveur dans ce dépôt.",
     reposHelp: "Un dépôt publie un catalogue de serveurs MCP au format du registre MCP : bundles (fichiers .mcpb), paquets (pypi, npm) et serveurs distants. Donnez un dépôt GitHub (son catalog.json), l'URL d'un catalogue en .json, ou l'adresse d'un registre MCP.",
@@ -390,6 +413,8 @@ let TAB = TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : (stor
 let COMPACT = store.get("compact") === null ? window.matchMedia("(max-width: 640px)").matches : store.get("compact") === "1";
 const OPENED = new Set(); // servers unfolded in the compact view
 let BUNDLES = null;       // catalogs of the bundle repositories
+const CAT = { q: "", kind: "all" }; // catalog: search text and kind filter
+function catFolded() { try { return new Set(JSON.parse(store.get("catFolded") || "[]")); } catch { return new Set(); } }
 const ICONS = {
   servers: '<rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 7h.01M7 17h.01"/>',
   clients: '<circle cx="8" cy="12" r="4"/><path d="M12 12h9M18 12v3M21 12v2"/>',
@@ -1068,7 +1093,10 @@ async function openAdd(tab = "catalog") {
   if (tab === "manual") return openEditor(null, { command: "", args: [] }, undefined, { tabs: true });
   let body = addTabs(tab);
   if (tab === "catalog") {
-    body += `<div class="row" style="justify-content:flex-end;margin-bottom:4px"><button class="link small" id="bref">${T("refresh")}</button></div>
+    body += `<div class="cat-tools"><input type="search" id="catq" placeholder="${esc(T("catSearch"))}" value="${esc(CAT.q)}" autocomplete="off">
+      <div class="seg" id="catkind">${["all", "mcpb", "package", "remote"].map((k) =>
+        `<button type="button" data-ck="${k}" class="${CAT.kind === k ? "active" : ""}">${T(k === "all" ? "kindAll" : "kinds" + k[0].toUpperCase() + k.slice(1))}</button>`).join("")}</div>
+      <button class="link small" id="bref">${T("refresh")}</button></div>
       <div id="bundlelist">${BUNDLES ? bundleCards() : `<p class="muted"><span class="spin"></span></p>`}</div>`;
   } else if (tab === "repos") {
     body += `<p class="muted small">${esc(T("reposHelp"))}</p><div id="repolist">${BUNDLES ? repoRows() : `<span class="spin"></span>`}</div>
@@ -1091,24 +1119,57 @@ async function openAdd(tab = "catalog") {
   }
 }
 
+// Kind of a catalog entry for the page: mcpb, package or remote.
+function itemKind(it) { return it.kind === "pypi" || it.kind === "npm" ? "package" : it.kind; }
+function itemHelp(it) {
+  const k = itemKind(it);
+  if (k !== "package") return T("kindHelp_" + k);
+  return T("kindHelp_package", { s: it.kind === "pypi" ? "PyPI" : "npm" }).replace("%c", it.kind === "pypi" ? "uvx" : "npx");
+}
+function itemMatches(it, words) {
+  if (CAT.kind !== "all" && itemKind(it) !== CAT.kind) return false;
+  if (!words.length) return true;
+  const hay = [it.title, it.name, it.description, it.descriptionFr, it.author?.name, it.kind,
+    T("kind_" + itemKind(it))].join(" ").toLowerCase();
+  return words.every((w) => hay.includes(w));
+}
+
 function bundleCards() {
   const items = BUNDLES.items || [];
   const fr = LANG === "fr";
   const used = new Set(Object.values(S.servers).map((s) => catalogItemOf(s.bundle)).filter(Boolean).map((it) => it.repo + "|" + it.name));
+  const words = CAT.q.toLowerCase().split(/\s+/).filter(Boolean);
+  const filtering = words.length > 0 || CAT.kind !== "all";
+  const folded = catFolded();
+  let shown = 0;
   const groups = (BUNDLES.repositories || []).map((r) => {
-    const own = items.map((it, i) => [it, i]).filter(([it]) => it.repo === r.url);
-    const head = `<div class="section-title"><span style="min-width:0;overflow-wrap:anywhere">${esc(repoLabel(r.url))}
-      <span class="chip ${r.trusted ? "k-read" : "warn"}">${r.trusted ? T("trusted") : T("untrusted")}</span></span></div>`;
-    if (!r.ok) return head + `<div class="result err small">${r.missing ? `<strong>${esc(T("repoMissing"))}</strong><br>` : ""}${esc(r.error)}</div>`;
-    if (!own.length) return head + `<div class="empty">${T("noBundles")}</div>`;
-    return head + `<div class="tpl-grid">${own.map(([it, i]) => `<button class="tpl ${it.installable ? "" : "off"}" data-bundle="${i}" ${it.installable ? "" : "disabled"}>
+    const all = items.map((it, i) => [it, i]).filter(([it]) => it.repo === r.url);
+    const own = all.filter(([it]) => itemMatches(it, words));
+    if (filtering && r.ok && !own.length) return "";
+    shown += own.length;
+    const count = filtering ? T("groupMatch", { n: own.length }).replace("%t", all.length) : T("groupCount", { n: all.length });
+    const open = filtering || !folded.has(r.url);
+    const head = `<summary class="section-title"><span style="min-width:0;overflow-wrap:anywhere"><span class="caret">▸</span> ${esc(repoLabel(r.url))}
+      <span class="chip ${r.trusted ? "k-read" : "warn"}">${r.trusted ? T("trusted") : T("untrusted")}</span></span>
+      <span class="muted small" style="font-weight:400">${r.ok ? esc(count) : ""}</span></summary>`;
+    const wrap = (inner) => `<details class="repo-group" data-repo="${esc(r.url)}" ${open ? "open" : ""}>${head}${inner}</details>`;
+    if (!r.ok) return wrap(`<div class="result err small">${r.missing ? `<strong>${esc(T("repoMissing"))}</strong><br>` : ""}${esc(r.error)}</div>`);
+    if (!all.length) return wrap(`<div class="empty">${T("noBundles")}</div>`);
+    return wrap(`<div class="tpl-grid">${own.map(([it, i]) => {
+      const k = itemKind(it);
+      const a = it.author || {};
+      return `<button class="tpl ${it.installable ? "" : "off"}" data-bundle="${i}" ${it.installable ? "" : "disabled"} title="${esc(it.installable ? itemHelp(it) : "")}">
       <h3>${esc(it.title)}</h3><div class="muted small">${esc(fr && it.descriptionFr ? it.descriptionFr : it.description)}</div>
-      <div class="meta">${it.installable ? `<span class="chip">${T("kind_" + (it.kind === "pypi" || it.kind === "npm" ? "package" : it.kind))}</span>` : ""}
+      <div class="meta">${it.installable ? `<span class="chip">${T("kind_" + k)}</span>
+        <span class="chip ${k === "remote" ? "run-net" : "run-local"}">${T(k === "remote" ? "runNet" : "runLocal")}</span>` : ""}
+        ${a.name ? `<span class="chip ${a.own ? "" : "third"}">${esc(T(a.own ? "byOwn" : "byThird", { s: a.name }))}</span>` : ""}
         <span class="chip">v${esc(it.version)}</span>
         ${used.has(it.repo + "|" + it.name) ? `<span class="chip a-full">${T("installed")}</span>` : ""}
-        ${it.installable ? "" : `<span class="chip">${esc(T("notInstallable", { s: it.notInstallable }))}</span>`}</div></button>`).join("")}</div>`;
-  });
-  return groups.join("") || `<div class="empty">${T("noRepos")}</div>`;
+        ${it.installable ? "" : `<span class="chip">${esc(T("notInstallable", { s: it.notInstallable }))}</span>`}</div></button>`;
+    }).join("")}</div>`);
+  }).join("");
+  if (!(BUNDLES.repositories || []).length) return `<div class="empty">${T("noRepos")}</div>`;
+  return groups || `<div class="empty">${T("noMatch")}</div>`;
 }
 
 function repoLabel(url) {
@@ -1122,7 +1183,33 @@ function repoRows() {
       <button class="danger" data-repodel="${esc(r.url)}">${T("del")}</button></div>`).join("") || `<div class="empty">${T("noRepos")}</div>`;
 }
 
-function bindBundles(tab) {
+function bindCatalogList() {
+  dlg.querySelectorAll("details.repo-group").forEach((d) => d.ontoggle = () => {
+    if (CAT.q || CAT.kind !== "all") return; // opened by a search: not remembered
+    const folded = catFolded();
+    (d.open ? folded.delete(d.dataset.repo) : folded.add(d.dataset.repo));
+    store.set("catFolded", JSON.stringify([...folded]));
+  });
+}
+function redrawCatalog() {
+  const box = dlg.querySelector("#bundlelist");
+  if (!box || !BUNDLES) return;
+  box.innerHTML = bundleCards();
+  bindCatalogList();
+  bindBundles("catalog", true);
+}
+
+function bindBundles(tab, listOnly = false) {
+  if (!listOnly) {
+    const q = dlg.querySelector("#catq");
+    if (q) { q.oninput = () => { CAT.q = q.value; redrawCatalog(); }; if (tab === "catalog") q.focus(); }
+    dlg.querySelectorAll("[data-ck]").forEach((b) => b.onclick = () => {
+      CAT.kind = b.dataset.ck;
+      dlg.querySelectorAll("[data-ck]").forEach((x) => x.classList.toggle("active", x === b));
+      redrawCatalog();
+    });
+    bindCatalogList();
+  }
   dlg.querySelectorAll("[data-bundle]").forEach((b) => b.onclick = async () => {
     const it = BUNDLES.items[+b.dataset.bundle];
     if (!it.trusted && !confirm(T("untrustedConfirm", { s: it.repo }))) return;

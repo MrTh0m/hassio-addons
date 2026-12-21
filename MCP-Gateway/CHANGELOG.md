@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+Catalog easier to read.
+
+- Search field over the title, description, author and kind of the
+  entries, and a kind filter: all, bundles, packages, remote.
+- Each repository is a group that folds; the page remembers the folded
+  ones. A search opens the groups that match and hides the others.
+- Each entry says where it runs (in the gateway, or reached over the
+  network) and who wrote it: the repository itself, or a third party
+  named from its project address (or an `author` in its `_meta`).
+  Hovering an entry explains its kind: a bundle is checked against its
+  SHA-256, a package is code of its author downloaded from PyPI or npm.
+
 ## 0.15.1
 
 The add-on repository moved to the GitHub organization nidobyte-fr.
