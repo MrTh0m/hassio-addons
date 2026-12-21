@@ -706,6 +706,9 @@ def make_handler(servers_file: ServersFile, gateway: Gateway):
                 if method == "GET" and not parts:
                     refresh = "refresh=1" in (urlparse(self.path).query or "")
                     return self._json(HTTPStatus.OK, store.catalog(refresh=refresh))
+                if method == "POST" and parts == ["registry", "lookup"]:
+                    names = self._body().get("names")
+                    return self._json(HTTPStatus.OK, {"items": store.lookup_registry(names if isinstance(names, list) else [])})
                 if method == "GET" and parts == ["registry"]:
                     query = parse_qs(urlparse(self.path).query or "").get("q", [""])[0]
                     return self._json(HTTPStatus.OK, {"registry": bundles_mod.REGISTRY,

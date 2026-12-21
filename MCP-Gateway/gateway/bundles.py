@@ -25,8 +25,8 @@ The repository of a single server, with no catalog.json, is read from:
      version of its package is the latest one on PyPI or npm.
 
 The official MCP Registry is not listed as a repository: the catalog
-searches it for public remote servers (search_registry), and installs and
-updates them by name.
+searches it (search_registry) for the servers no repository of the list
+offers, and installs and updates them by name (lookup_registry).
 
 Installing a bundle downloads it, checks its SHA-256, unpacks it under
 /data/bundles/<name>/<version> and turns its manifest into a template of the
@@ -407,14 +407,36 @@ class Store:
         except (BundleError, ValueError):
             return None
 
+    def listed_names(self) -> set[str]:
+        """Names (and former names) of the servers the repositories of the
+        list already offer: the registry results leave them out."""
+        names: set[str] = set()
+        for item in self.catalog().get("items", []):
+            names.add(item["name"])
+            names.update(former_names(item))
+        return names
+
     def search_registry(self, query: str) -> list[dict[str, Any]]:
-        """Public remote servers of the official MCP Registry for the catalog:
-        nothing of them runs in the gateway, which connects to their URL."""
+        """Servers of the official MCP Registry the gateway can install:
+        bundles (with their SHA-256), pypi and npm packages, and remotes.
+        Those a repository of the list already offers are left out, so the
+        catalog shows each server once, from the repository that lists it."""
         query = " ".join(str(query or "").split())[:80]
         if len(query) < 3:
             return []
-        servers = [s for s in self._registry_query(query) if (pick_source(s) or ("",))[0] == "remote"]
+        listed = self.listed_names()
+        servers = [s for s in self._registry_query(query) if s["name"] not in listed]
         return [i for i in self._items([{"server": s} for s in servers], REGISTRY) if i["installable"]][:30]
+
+    def lookup_registry(self, names: list[str]) -> list[dict[str, Any]]:
+        """Latest versions in the official MCP Registry of installed servers
+        that come from it, for their updates; unknown names are left out."""
+        found = []
+        for name in list(dict.fromkeys(str(n) for n in names if isinstance(n, str)))[:50]:
+            server = self.registry_server(name)
+            if server:
+                found.extend(i for i in self._items([{"server": server}], REGISTRY) if i["installable"])
+        return found
 
     def _items(self, entries: list[Any], repo: str) -> list[dict[str, Any]]:
         items = []
@@ -483,7 +505,7 @@ class Store:
             server = self.registry_server(name)
             items = self._items([{"server": server}], REGISTRY) if server else []
             if not items or not items[0]["installable"]:
-                raise BundleError(f"{name} is not in the official MCP Registry, or has no remote server")
+                raise BundleError(f"{name} is not in the official MCP Registry, or has nothing the gateway can run")
             return items[0]
         catalog = self.catalog()
         state = next((r for r in catalog.get("repositories", []) if r["url"] == repo), None)

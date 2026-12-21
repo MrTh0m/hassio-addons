@@ -290,13 +290,14 @@ const I18N = {
     declNone: "Its README shows no configuration the gateway can read (a uvx or npx command, or a URL). Add the server from the Manual tab.",
     declPick: "Declare and add", declHelp: "Third-party code: the package is downloaded from %s and runs in the gateway. Its version will be the latest one, pinned at install; updates are offered as usual. Settings missing from the README (variables, arguments) can be added in the Advanced part of the server.",
     declRemote: "Remote server: nothing runs in the gateway.", declEnv: "Variables: %s", declArgs: "Arguments: %s",
-    single: "single server", regTitle: "Official MCP Registry · public remote servers", regHelp: "Servers published by their editors. The registry checks the namespace of each publisher (a GitHub account or a domain), not the server itself.",
-    regSearching: "Searching the official MCP Registry...", regNone: "No public remote server of the official MCP Registry matches.", regMin: "Type 3 letters or more to search the official MCP Registry too.",
+    single: "single server", regTitle: "Official MCP Registry", regHelp: "Servers published by their editors, except those a repository of your list already offers. The registry checks the namespace of each publisher (a GitHub account or a domain), not the server itself: a bundle or a package runs the code of its publisher in the gateway.",
+    regSearching: "Searching the official MCP Registry...", regNone: "No other server of the official MCP Registry matches.", regMin: "Type 3 letters or more to search the official MCP Registry too.",
     pubBy: "Published by %s", famOwn: "Code of this repository", famThird: "Third-party code listed by this repository", famConn: "Connection helps: nothing runs in the gateway",
     famThirdHelp: "The entry (description, form, pinned version) comes from this repository; the code is its author's, downloaded from PyPI or npm. The verified mark of the repository does not cover it.",
     trustedHelp: "Default repository of the add-on: its own code (bundles) is checked by SHA-256. The third-party code it lists is not.", nsHelp: "Namespace checked by the official MCP Registry: only its owner can publish under it.",
     service: "Service: %s", connHelp: "Connection help written by the repository: what to fill in to reach the server of its editor.",
     regConfirm: "This server is published in the official MCP Registry by %s. It runs on the side of its editor: the gateway sends it the requests of your clients, and the token you give. Continue?",
+    regCodeConfirm: "This server is published in the official MCP Registry by %s, a source that is not verified. Its code will run in the gateway: check its project before adding it. Continue?",
     addRepo: "Add", repoCount: "%n server(s)", noRepos: "No repository.", repoDelConfirm: "Remove the repository %s? Installed servers are kept.",
     untrustedConfirm: "This server comes from %s, a repository that is not verified: check its source before adding it (bundles and packages run their code in the gateway). Continue?",
     installing: "Preparing %s…", bundleInfo: "Bundle from %s, file checked against its SHA-256.", fromRepo: "From %s.",
@@ -394,13 +395,14 @@ const I18N = {
     declNone: "Son README ne montre aucune configuration lisible par la passerelle (commande uvx ou npx, ou URL). Ajoutez le serveur depuis l'onglet Manuel.",
     declPick: "Déclarer et ajouter", declHelp: "Code tiers : le paquet est téléchargé depuis %s et exécuté dans la passerelle. Sa version sera la plus récente, épinglée à l'installation ; les mises à jour sont proposées comme pour les autres. Les réglages absents du README (variables, arguments) s'ajoutent dans la partie Avancé du serveur.",
     declRemote: "Serveur distant : rien ne tourne dans la passerelle.", declEnv: "Variables : %s", declArgs: "Arguments : %s",
-    single: "serveur unique", regTitle: "Registre officiel MCP · serveurs distants publics", regHelp: "Serveurs publiés par leurs éditeurs. Le registre vérifie l'espace de noms de chaque éditeur (un compte GitHub ou un domaine), pas le serveur lui-même.",
-    regSearching: "Recherche dans le registre officiel MCP...", regNone: "Aucun serveur distant public du registre officiel MCP ne correspond.", regMin: "Tapez au moins 3 lettres pour chercher aussi dans le registre officiel MCP.",
+    single: "serveur unique", regTitle: "Registre officiel MCP", regHelp: "Serveurs publiés par leurs éditeurs, sauf ceux qu'un dépôt de votre liste propose déjà. Le registre vérifie l'espace de noms de chaque éditeur (un compte GitHub ou un domaine), pas le serveur lui-même : un bundle ou un paquet exécute le code de son éditeur dans la passerelle.",
+    regSearching: "Recherche dans le registre officiel MCP...", regNone: "Aucun autre serveur du registre officiel MCP ne correspond.", regMin: "Tapez au moins 3 lettres pour chercher aussi dans le registre officiel MCP.",
     pubBy: "Publié par %s", famOwn: "Code de ce dépôt", famThird: "Code tiers référencé par ce dépôt", famConn: "Aides à la connexion : rien ne tourne dans la passerelle",
     famThirdHelp: "La fiche (description, formulaire, version épinglée) vient de ce dépôt ; le code est celui de son auteur, téléchargé depuis PyPI ou npm. La mention « vérifié » du dépôt ne le couvre pas.",
     trustedHelp: "Dépôt par défaut de l'add-on : son propre code (bundles) est vérifié par SHA-256. Le code tiers qu'il référence ne l'est pas.", nsHelp: "Espace de noms vérifié par le registre officiel MCP : seul son propriétaire peut publier sous ce nom.",
     service: "Service : %s", connHelp: "Aide à la connexion écrite par le dépôt : ce qu'il faut remplir pour joindre le serveur de son éditeur.",
     regConfirm: "Ce serveur est publié dans le registre officiel MCP par %s. Il tourne chez son éditeur : la passerelle lui transmet les requêtes de vos clients, et le jeton que vous donnez. Continuer ?",
+    regCodeConfirm: "Ce serveur est publié dans le registre officiel MCP par %s, une source non vérifiée. Son code s'exécutera dans la passerelle : vérifiez son projet avant de l'ajouter. Continuer ?",
     addRepo: "Ajouter", repoCount: "%n serveur(s)", noRepos: "Aucun dépôt.", repoDelConfirm: "Retirer le dépôt %s ? Les serveurs installés sont conservés.",
     untrustedConfirm: "Ce serveur vient de %s, un dépôt non vérifié : vérifiez sa source avant de l'ajouter (bundles et paquets exécutent leur code dans la passerelle). Continuer ?",
     installing: "Préparation de %s…", bundleInfo: "Bundle de %s, fichier vérifié avec son SHA-256.", fromRepo: "Du dépôt %s.",
@@ -484,6 +486,12 @@ async function refresh(withLive = true) {
 async function loadBundles(refresh = false) {
   try { BUNDLES = await api("bundles" + (refresh ? "?refresh=1" : "")); }
   catch (e) { BUNDLES = { repositories: [], items: [], error: e.message }; }
+  // Latest versions of the installed servers that come from the official registry.
+  const names = Object.values(S?.servers || {}).filter((s) => s.bundle && repoOf(s.bundle.repo) === BUNDLES.registry).map((s) => s.bundle.name);
+  if (names.length) {
+    try { BUNDLES.registryItems = (await api("bundles/registry/lookup", { method: "POST", body: { names } })).items || []; }
+    catch { BUNDLES.registryItems = null; }
+  }
   if (!dlg.open) render();
   return BUNDLES;
 }
@@ -497,6 +505,7 @@ function repoOf(url) {
 }
 function catalogItemOf(b) {
   if (!b || !BUNDLES) return null;
+  if (repoOf(b.repo) === BUNDLES.registry) return (BUNDLES.registryItems || []).find((i) => i.name === b.name) || null;
   const own = (BUNDLES.items || []).filter((i) => i.repo === repoOf(b.repo));
   return own.find((i) => i.name === b.name) || own.find((i) => ((i.meta || {}).formerNames || []).includes(b.name)) || null;
 }
@@ -508,7 +517,8 @@ function bundleUpdate(s) {
 // Why the catalog of a server cannot update it, or null.
 function sourceProblem(s) {
   if (!s.bundle || !BUNDLES || BUNDLES.error) return null;
-  if (repoOf(s.bundle.repo) === BUNDLES.registry) return null; // a remote of the official registry: nothing to update
+  if (repoOf(s.bundle.repo) === BUNDLES.registry) // the official registry: unknown until looked up, gone once it no longer lists it
+    return !Array.isArray(BUNDLES.registryItems) || catalogItemOf(s.bundle) ? null : "srcGone";
   const r = (BUNDLES.repositories || []).find((x) => x.url === repoOf(s.bundle.repo));
   if (!r) return "srcUnlisted";
   if (!r.ok) return r.missing ? "srcMissing" : "srcUnreachable";
@@ -1150,7 +1160,9 @@ async function openAdd(tab = "catalog") {
 function authorChip(it) {
   const a = it.author || {};
   if (!a.name) return "";
-  if (a.namespace) return `<span class="chip k-read" title="${esc(T("nsHelp"))}">${esc(T("pubBy", { s: a.name }))}</span>`;
+  if (a.namespace) return itemKind(it) === "remote"
+    ? `<span class="chip k-read" title="${esc(T("nsHelp"))}">${esc(T("pubBy", { s: a.name }))}</span>`
+    : `<span class="chip third" title="${esc(T("nsHelp"))}">${esc(T("pubBy", { s: a.name }))}</span><span class="chip warn">${T("untrusted")}</span>`;
   if (a.own && it.trusted) return `<span class="chip">${esc(T("byOwn", { s: a.name }))}</span>`;
   if (itemKind(it) === "remote") return `<span class="chip" title="${esc(T("connHelp"))}">${esc(T("service", { s: a.name }))}</span>`;
   return `<span class="chip third">${esc(T("byThird", { s: a.name }))}</span>`;
@@ -1169,23 +1181,24 @@ function cardHtml(it, attr, used) {
 }
 // Results of the official MCP Registry for the search, below the repositories.
 function registryGroup(used) {
-  if (!BUNDLES?.registry || !(CAT.kind === "all" || CAT.kind === "remote")) return "";
+  if (!BUNDLES?.registry) return "";
   const q = CAT.q.trim();
-  if (!q && CAT.kind !== "remote") return "";
+  if (!q) return "";
+  const found = REG.items.map((it, i) => [it, i]).filter(([it]) => CAT.kind === "all" || itemKind(it) === CAT.kind);
   const head = `<summary class="section-title"><span style="min-width:0;overflow-wrap:anywhere"><span class="caret">▸</span> ${esc(T("regTitle"))}</span></summary>
     <p class="muted small" style="margin-top:0">${esc(T("regHelp"))}</p>`;
   let inner;
   if (q.length < 3) inner = `<div class="empty small">${esc(T("regMin"))}</div>`;
   else if (REG.q !== q || REG.state === "loading") inner = `<p class="muted small"><span class="spin"></span> ${esc(T("regSearching"))}</p>`;
   else if (REG.state === "error") inner = `<div class="result err small">${esc(REG.error)}</div>`;
-  else if (!REG.items.length) inner = `<div class="empty small">${esc(T("regNone"))}</div>`;
-  else inner = `<div class="tpl-grid">${REG.items.map((it, i) => cardHtml(it, `data-reg="${i}"`, used.has(it.repo + "|" + it.name))).join("")}</div>`;
+  else if (!found.length) inner = `<div class="empty small">${esc(T("regNone"))}</div>`;
+  else inner = `<div class="tpl-grid">${found.map(([it, i]) => cardHtml(it, `data-reg="${i}"`, used.has(it.repo + "|" + it.name))).join("")}</div>`;
   return `<details class="repo-group" open>${head}${inner}</details>`;
 }
 function searchRegistry() {
   const q = CAT.q.trim();
   clearTimeout(REG_TIMER);
-  if (q.length < 3 || !(CAT.kind === "all" || CAT.kind === "remote") || (REG.q === q && REG.state !== "error")) return;
+  if (q.length < 3 || (REG.q === q && REG.state !== "error")) return;
   REG.q = q; REG.state = "loading";
   REG_TIMER = setTimeout(async () => {
     try { const r = await api("bundles/registry?q=" + encodeURIComponent(q)); if (REG.q === q) { REG.items = r.items || []; REG.state = "done"; } }
@@ -1295,7 +1308,7 @@ function bindBundles(tab, listOnly = false) {
   });
   dlg.querySelectorAll("[data-reg]").forEach((b) => b.onclick = async () => {
     const it = REG.items[+b.dataset.reg];
-    if (!confirm(T("regConfirm", { s: it.author?.name || it.name }))) return;
+    if (!confirm(T(itemKind(it) === "remote" ? "regConfirm" : "regCodeConfirm", { s: it.author?.name || it.name }))) return;
     b.disabled = true; toast(T("installing", { s: it.title }));
     try {
       const { template } = await api("bundles/install", { method: "POST", body: { repo: it.repo, name: it.name } });

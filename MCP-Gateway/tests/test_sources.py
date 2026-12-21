@@ -13,6 +13,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "gateway"))
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bundles as bd  # noqa: E402
 
 REPO = "https://github.com/someone/demo-mcp"
@@ -116,12 +117,18 @@ def test_registry_search_remotes_only(tmp_path):
     package = {"name": "io.github.x/pkg", "version": "1.0.0",
                "packages": [{"registryType": "pypi", "identifier": "pkg", "version": "1.0.0", "transport": {"type": "stdio"}}]}
     old = dict(remote, name="io.github.x/old")
+    listed = dict(package, name="io.github.me/listed")
     s = store(tmp_path, {bd.REGISTRY + "/v0.1/servers?search=*": {"servers": [
-        {"server": remote}, {"server": package},
-        {"server": old, "_meta": {"io.modelcontextprotocol.registry/official": {"status": "deprecated"}}}]}})
+        {"server": remote}, {"server": package}, {"server": listed},
+        {"server": old, "_meta": {"io.modelcontextprotocol.registry/official": {"status": "deprecated"}}}]},
+        "https://raw.githubusercontent.com/me/cat/HEAD/catalog.json": {"servers": [{"server": dict(listed, name="io.github.me/new"),
+                                                                              "_meta": {"x": {"formerNames": ["io.github.me/listed"]}}}]}})
+    s._save_repositories(["https://github.com/me/cat"])
     assert s.search_registry("gi") == []
     items = s.search_registry("github")
-    assert [i["name"] for i in items] == ["io.github.github/github-mcp-server"]
+    assert [i["name"] for i in items] == ["io.github.github/github-mcp-server", "io.github.x/pkg"]
+    assert items[1]["kind"] == "pypi" and not items[1]["trusted"]
+    assert [i["name"] for i in s.lookup_registry(["io.github.x/pkg", "io.github.nobody/none"])] == ["io.github.x/pkg"]
     assert items[0]["author"]["name"] == "io.github.github" and items[0]["author"]["namespace"]
     template = s.install(bd.REGISTRY, "io.github.github/github-mcp-server")
     assert template["entry"]["url"] == "https://api.githubcopilot.com/mcp/"
@@ -186,3 +193,22 @@ def test_relink_older_builtin_template(tmp_path):
     moved = s.relink({"nas": old})["nas"]
     assert "template" not in moved and moved["bundle"]["repo"].endswith("atom2ueki/mcp-server-synology")
     assert moved["env"]["SYNOLOGY_PASSWORD"] == "p" and moved["bundle"]["config"]["username"] == "u"
+
+
+def test_registry_bundle_checked_by_sha256(tmp_path):
+    import hashlib
+    from test_bundles import make_bundle
+    data = make_bundle("1.0.0")
+    url = "https://github.com/x/demo/releases/download/v1.0.0/demo-1.0.0.mcpb"
+    server = {"name": "io.github.x/demo", "version": "1.0.0", "packages": [
+        {"registryType": "mcpb", "identifier": url, "version": "1.0.0", "transport": {"type": "stdio"},
+         "fileSha256": hashlib.sha256(data).hexdigest()}]}
+    s = store(tmp_path, {bd.REGISTRY + "/v0.1/servers?search=*": {"servers": [{"server": server}]}, url: data})
+    item = s.search_registry("demo")[0]
+    assert item["kind"] == "mcpb" and item["author"]["name"] == "io.github.x"
+    template = s.install(bd.REGISTRY, "io.github.x/demo")
+    assert template["entry"]["bundle"]["repo"] == bd.REGISTRY and template["entry"]["bundle"]["kind"] == "mcpb"
+    server["packages"][0]["fileSha256"] = "0" * 64
+    s._registry.clear()
+    with pytest.raises(bd.BundleError, match="SHA-256"):
+        s.install(bd.REGISTRY, "io.github.x/demo")
