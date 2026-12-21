@@ -143,6 +143,7 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
 .tpl .meta { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
 .tpl.off { opacity: .55; cursor: default; }
 #bundlelist { min-height: min(60vh, 560px); }
+.fam-title { font-size: .8rem; font-weight: 600; color: var(--muted); margin: 10px 0 6px; text-transform: uppercase; letter-spacing: .03em; }
 .cat-tools { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 4px; }
 .cat-tools input[type=search] { flex: 1; min-width: 180px; }
 details.repo-group { border-bottom: 1px solid var(--line); padding-bottom: 8px; }
@@ -278,7 +279,7 @@ const I18N = {
     followsDefault: "default", serverRo: "read-only server", disabled: "disabled", saved: "Saved. Apply the changes.",
     catSearch: "Search a server, an author...", kindAll: "All", kindsMcpb: "Bundles", kindsPackage: "Packages", kindsRemote: "Remote",
     noMatch: "No server of the repositories matches.", groupCount: "%n server(s)", groupMatch: "%n of %t",
-    runLocal: "Runs in the gateway", runNet: "Reached over the network", byOwn: "By %s", byThird: "Third party: %s",
+    runLocal: "Runs in the gateway", runNet: "Reached over the network", byOwn: "By %s", byThird: "Code: %s",
     kindHelp_mcpb: "Bundle: the code of the repository, packaged in a .mcpb file. The gateway downloads it from the release, checks its SHA-256 against the catalog and runs it.",
     kindHelp_package: "Package: code of its author, downloaded from %s at the pinned version by %c and run in the gateway. Its fingerprint is not checked by the gateway.",
     kindHelp_remote: "Remote: nothing runs in the gateway, which connects to the URL of the server.",
@@ -291,7 +292,9 @@ const I18N = {
     declRemote: "Remote server: nothing runs in the gateway.", declEnv: "Variables: %s", declArgs: "Arguments: %s",
     single: "single server", regTitle: "Official MCP Registry · public remote servers", regHelp: "Servers published by their editors. The registry checks the namespace of each publisher (a GitHub account or a domain), not the server itself.",
     regSearching: "Searching the official MCP Registry...", regNone: "No public remote server of the official MCP Registry matches.", regMin: "Type 3 letters or more to search the official MCP Registry too.",
-    pubBy: "Published by %s", nsHelp: "Namespace checked by the official MCP Registry: only its owner can publish under it.",
+    pubBy: "Published by %s", famOwn: "Code of this repository", famThird: "Third-party code listed by this repository", famConn: "Connection helps: nothing runs in the gateway",
+    famThirdHelp: "The entry (description, form, pinned version) comes from this repository; the code is its author's, downloaded from PyPI or npm. The verified mark of the repository does not cover it.",
+    trustedHelp: "Default repository of the add-on: its own code (bundles) is checked by SHA-256. The third-party code it lists is not.", nsHelp: "Namespace checked by the official MCP Registry: only its owner can publish under it.",
     service: "Service: %s", connHelp: "Connection help written by the repository: what to fill in to reach the server of its editor.",
     regConfirm: "This server is published in the official MCP Registry by %s. It runs on the side of its editor: the gateway sends it the requests of your clients, and the token you give. Continue?",
     addRepo: "Add", repoCount: "%n server(s)", noRepos: "No repository.", repoDelConfirm: "Remove the repository %s? Installed servers are kept.",
@@ -380,7 +383,7 @@ const I18N = {
     followsDefault: "par défaut", serverRo: "serveur en lecture seule", disabled: "désactivé", saved: "Enregistré. Appliquez les modifications.",
     catSearch: "Chercher un serveur, un auteur...", kindAll: "Tous", kindsMcpb: "Bundles", kindsPackage: "Paquets", kindsRemote: "Distants",
     noMatch: "Aucun serveur des dépôts ne correspond.", groupCount: "%n serveur(s)", groupMatch: "%n sur %t",
-    runLocal: "Exécuté dans la passerelle", runNet: "Joint par le réseau", byOwn: "Par %s", byThird: "Tiers : %s",
+    runLocal: "Exécuté dans la passerelle", runNet: "Joint par le réseau", byOwn: "Par %s", byThird: "Code : %s",
     kindHelp_mcpb: "Bundle : le code du dépôt, empaqueté dans un fichier .mcpb. La passerelle le télécharge depuis la release, vérifie son SHA-256 par rapport au catalogue et l'exécute.",
     kindHelp_package: "Paquet : code de son auteur, téléchargé depuis %s à la version épinglée par %c et exécuté dans la passerelle. Son empreinte n'est pas vérifiée par la passerelle.",
     kindHelp_remote: "Distant : rien ne tourne dans la passerelle, qui se connecte à l'URL du serveur.",
@@ -393,7 +396,9 @@ const I18N = {
     declRemote: "Serveur distant : rien ne tourne dans la passerelle.", declEnv: "Variables : %s", declArgs: "Arguments : %s",
     single: "serveur unique", regTitle: "Registre officiel MCP · serveurs distants publics", regHelp: "Serveurs publiés par leurs éditeurs. Le registre vérifie l'espace de noms de chaque éditeur (un compte GitHub ou un domaine), pas le serveur lui-même.",
     regSearching: "Recherche dans le registre officiel MCP...", regNone: "Aucun serveur distant public du registre officiel MCP ne correspond.", regMin: "Tapez au moins 3 lettres pour chercher aussi dans le registre officiel MCP.",
-    pubBy: "Publié par %s", nsHelp: "Espace de noms vérifié par le registre officiel MCP : seul son propriétaire peut publier sous ce nom.",
+    pubBy: "Publié par %s", famOwn: "Code de ce dépôt", famThird: "Code tiers référencé par ce dépôt", famConn: "Aides à la connexion : rien ne tourne dans la passerelle",
+    famThirdHelp: "La fiche (description, formulaire, version épinglée) vient de ce dépôt ; le code est celui de son auteur, téléchargé depuis PyPI ou npm. La mention « vérifié » du dépôt ne le couvre pas.",
+    trustedHelp: "Dépôt par défaut de l'add-on : son propre code (bundles) est vérifié par SHA-256. Le code tiers qu'il référence ne l'est pas.", nsHelp: "Espace de noms vérifié par le registre officiel MCP : seul son propriétaire peut publier sous ce nom.",
     service: "Service : %s", connHelp: "Aide à la connexion écrite par le dépôt : ce qu'il faut remplir pour joindre le serveur de son éditeur.",
     regConfirm: "Ce serveur est publié dans le registre officiel MCP par %s. Il tourne chez son éditeur : la passerelle lui transmet les requêtes de vos clients, et le jeton que vous donnez. Continuer ?",
     addRepo: "Ajouter", repoCount: "%n serveur(s)", noRepos: "Aucun dépôt.", repoDelConfirm: "Retirer le dépôt %s ? Les serveurs installés sont conservés.",
@@ -1189,6 +1194,12 @@ function searchRegistry() {
   }, 450);
 }
 
+// Family of an entry inside its repository: its own code, third-party code
+// it lists, or a connection help (a remote of another editor).
+function itemFamily(it) {
+  if (it.author?.own || !it.author?.name) return "own";
+  return itemKind(it) === "remote" ? "conn" : "third";
+}
 // Kind of a catalog entry for the page: mcpb, package or remote.
 function itemKind(it) { return it.kind === "pypi" || it.kind === "npm" ? "package" : it.kind; }
 function itemHelp(it) {
@@ -1219,13 +1230,16 @@ function bundleCards() {
     const count = filtering ? T("groupMatch", { n: own.length }).replace("%t", all.length) : T("groupCount", { n: all.length });
     const open = filtering || !folded.has(r.url);
     const head = `<summary class="section-title"><span style="min-width:0;overflow-wrap:anywhere"><span class="caret">▸</span> ${esc(repoLabel(r.url))}
-      <span class="chip ${r.trusted ? "k-read" : "warn"}">${r.trusted ? T("trusted") : T("untrusted")}</span>
+      <span class="chip ${r.trusted ? "k-read" : "warn"}" ${r.trusted ? `title="${esc(T("trustedHelp"))}"` : ""}>${r.trusted ? T("trusted") : T("untrusted")}</span>
       ${all.length && all[0][0].single ? `<span class="chip">${T("single")}</span>` : ""}</span>
       <span class="muted small" style="font-weight:400">${r.ok ? esc(count) : ""}</span></summary>`;
     const wrap = (inner) => `<details class="repo-group" data-repo="${esc(r.url)}" ${open ? "open" : ""}>${head}${inner}</details>`;
     if (!r.ok) return wrap(`<div class="result err small">${r.missing ? `<strong>${esc(T("repoMissing"))}</strong><br>` : ""}${esc(r.error)}</div>`);
     if (!all.length) return wrap(`<div class="empty">${T("noBundles")}</div>`);
-    return wrap(`<div class="tpl-grid">${own.map(([it, i]) => cardHtml(it, `data-bundle="${i}"`, used.has(it.repo + "|" + it.name))).join("")}</div>`);
+    const fams = ["own", "third", "conn"].map((f) => [f, own.filter(([it]) => itemFamily(it) === f)]).filter(([, l]) => l.length);
+    const grid = (list) => `<div class="tpl-grid">${list.map(([it, i]) => cardHtml(it, `data-bundle="${i}"`, used.has(it.repo + "|" + it.name))).join("")}</div>`;
+    if (fams.length < 2) return wrap(grid(own));
+    return wrap(fams.map(([f, list]) => `<div class="fam-title" ${f === "third" ? `title="${esc(T("famThirdHelp"))}"` : ""}>${esc(T({ own: "famOwn", third: "famThird", conn: "famConn" }[f]))}</div>${grid(list)}`).join(""));
   }).join("");
   const reg = registryGroup(used);
   if (!(BUNDLES.repositories || []).length && !reg) return `<div class="empty">${T("noRepos")}</div>`;
