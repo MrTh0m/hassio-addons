@@ -2,7 +2,7 @@ aiomqtt==2.5.1
 bcrypt==5.0.0
 fastapi==0.141.1
 ocpp==2.1.0
-PyJWT==2.13.0
+PyJWT==2.15.0
 python-multipart==0.0.32
 pywebpush==2.5.0
 SQLAlchemy==2.0.51
