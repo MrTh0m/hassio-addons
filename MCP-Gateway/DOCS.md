@@ -26,8 +26,8 @@ MCP client ── HTTPS + API key ──► reverse proxy ──► MCP Gateway 
 
 1. Install and start the add-on, then open **MCP Gateway** in the sidebar
    (or the **Open web UI** button of the add-on).
-2. Click **Add a server** and pick one in the catalog (Synology, Home
-   Assistant, Freebox, Omada, GitHub...), fill in its few fields, enter one
+2. Click **Add a server** and pick one in the catalog (Omada, Freebox,
+   Synology, Home Assistant...), fill in its few fields, enter one
    by hand (**Manual**), or paste a configuration copied from a README.
 3. Click **Test** to check that the server starts and to see its tools, untick
    the ones you do not want, then **Save** and **Apply**.
@@ -93,8 +93,14 @@ and it is not published on any port.
 
 **Add a server** has four tabs:
 
-- **Catalog**: the servers of the repositories, one section per repository.
-  Each card says what it is:
+- **Catalog**: the servers of the repositories, one section per repository
+  that folds (the page remembers the folded ones). The search field looks in
+  the title, description, author and kind of the servers, and the buttons
+  next to it keep one kind only: bundles, packages or remote servers. Each
+  card says what it is, where it runs (**Runs in the gateway** or **Reached
+  over the network**) and who wrote it: the repository itself, a third party
+  (**Third party**), or, for a connection help, the service it connects to
+  (**Service**). Hovering a card explains its kind:
   - **Bundle**: an `.mcpb` file (the
     [MCP Bundle format](https://github.com/modelcontextprotocol/mcpb), a zip
     with the server and its `manifest.json`). The add-on downloads it,
@@ -104,9 +110,18 @@ and it is not published on any port.
     only for Windows or macOS, or that needs a newer Python, is refused with
     the reason.
   - **Package**: a pypi or npm package, run with `uvx` or `npx` at the
-    version given by the catalog.
+    version given by the catalog. It is the code of its author, downloaded
+    from PyPI or npm; the add-on does not check its fingerprint.
   - **Remote**: a server reached over the network, by URL (Streamable HTTP
-    or SSE) with its headers.
+    or SSE) with its headers. Nothing runs in the gateway.
+
+  With 3 letters or more in the search field, the catalog also searches the
+  [official MCP Registry](https://registry.modelcontextprotocol.io) for
+  public remote servers published by their editors (GitHub, for instance).
+  Each one shows the namespace of its publisher, which the registry checks
+  (a GitHub account or a domain); the registry does not check the server
+  itself. Packages of the registry are not offered there: add the repository
+  of the server instead (see below).
 
   Clicking a card opens the form made from its settings; the server only
   exists once the form is saved.
@@ -115,7 +130,19 @@ and it is not published on any port.
   (standard `server.json` entries). Accepted addresses: a GitHub repository
   (its `catalog.json` on the default branch), the address of a catalog
   ending with `.json`, or the address of an MCP registry (its `/v0.1/servers`
-  list). Only https. The repository of the add-on,
+  list). Only https.
+
+  The GitHub repository of a single server, with no `catalog.json`, works
+  too. The add-on reads its `server.json` at the root; when its version is
+  a template (`{{VERSION}}`), the version comes from the official MCP
+  Registry, by the name of the server, or else from the latest GitHub
+  release. With no `server.json`, the add-on shows the configurations of its
+  README (a `uvx` or `npx` command, or a URL) and you declare the one to
+  use; its package is then taken at its latest version on PyPI or npm, and
+  the settings the README does not give are added in the **Advanced** part
+  of the server. Removing the repository removes the declaration.
+
+  The repository of the add-on,
   [nidobyte-fr/mcp-bundles](https://github.com/nidobyte-fr/mcp-bundles), is there by
   default and marked **verified**; a server from any other repository is
   marked **not verified** and asks for a confirmation.
@@ -148,14 +175,19 @@ moved to the matching catalog entry at start, with their settings; a server
 the add-on cannot move (repository unreachable) is tried again at the next
 start.
 
+Servers installed from a catalog entry that left its repository follow the
+source that replaces it, at start, with their settings and the version they
+run: the GitHub entry of the default repository now comes from the official
+MCP Registry, and the Synology NAS entry (atom2ueki) from its own repository,
+added to the list with its declaration.
+
 | In the default repository | Kind | Notes |
 |---|---|---|
 | TP-Link Omada | bundle | Omada SDN controller through its Open API, read only unless changes are allowed. See below. |
 | Freebox | bundle | Freebox OS (Ultra, Pop, Delta, Revolution, mini 4K), read only unless writes are allowed. See below. |
-| Synology NAS | package (pypi) | DSM 7. Use a dedicated DSM account. Deletions and admin changes are hidden by default. |
-| Home Assistant (built-in MCP server) | remote | Needs the Model Context Protocol integration and a long-lived token. |
-| Home Assistant (ha-mcp) | remote | The URL with its secret path given by ha-mcp. |
-| GitHub | remote | GitHub's hosted server, with a personal access token. |
+| Synology | bundle | Security of a DSM 7 NAS: connection and file logs, auto block list. |
+| Home Assistant (built-in MCP server) | connection help | Needs the Model Context Protocol integration and a long-lived token. |
+| Home Assistant (ha-mcp) | connection help | The URL with its secret path given by ha-mcp. |
 | Fetch, Time | package (pypi) | Web pages as Markdown; current time and time zones. |
 | Filesystem | package (npm) | One folder: `/share` (read-write) or `/media` (read-only) are mapped. |
 | Memory | package (npm) | Knowledge graph stored in the add-on data. |
