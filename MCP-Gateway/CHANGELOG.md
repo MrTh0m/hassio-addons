@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.16.1
+
+- In the catalog, a repository that lists more than one family of servers
+  shows them apart: its own code, the third-party code it lists, and the
+  connection helps (nothing runs in the gateway). A third-party card says
+  whose code it runs ("Code: <author>"), and the "verified" mark of the
+  repository explains that it covers the code of the repository only.
+
 ## 0.16.0
 
 Catalog easier to read, and third-party servers taken from their source.
