@@ -292,7 +292,8 @@ const I18N = {
     declRemote: "Remote server: nothing runs in the gateway.", declEnv: "Variables: %s", declArgs: "Arguments: %s",
     single: "single server", regTitle: "Official MCP Registry", regHelp: "Servers published by their editors, except those a repository of your list already offers. The registry checks the namespace of each publisher (a GitHub account or a domain), not the server itself: a bundle or a package runs the code of its publisher in the gateway.",
     regSearching: "Searching the official MCP Registry...", regNone: "No other server of the official MCP Registry matches.", regMin: "Type 3 letters or more to search the official MCP Registry too.",
-    pubBy: "Published by %s", famOwn: "Code of this repository", famThird: "Third-party code listed by this repository", famConn: "Connection helps: nothing runs in the gateway",
+    pubBy: "Published by %s", stage_experimental: "Experimental", stage_beta: "Beta",
+    stageHelp_experimental: "Experimental: written and tested against fakes, little real use yet.", stageHelp_beta: "Beta: in real use, its changes may still move.", famOwn: "Code of this repository", famThird: "Third-party code listed by this repository", famConn: "Connection helps: nothing runs in the gateway",
     famThirdHelp: "The entry (description, form, pinned version) comes from this repository; the code is its author's, downloaded from PyPI or npm. The verified mark of the repository does not cover it.",
     trustedHelp: "Default repository of the add-on: its own code (bundles) is checked by SHA-256. The third-party code it lists is not.", nsHelp: "Namespace checked by the official MCP Registry: only its owner can publish under it.",
     service: "Service: %s", connHelp: "Connection help written by the repository: what to fill in to reach the server of its editor.",
@@ -397,7 +398,8 @@ const I18N = {
     declRemote: "Serveur distant : rien ne tourne dans la passerelle.", declEnv: "Variables : %s", declArgs: "Arguments : %s",
     single: "serveur unique", regTitle: "Registre officiel MCP", regHelp: "Serveurs publiés par leurs éditeurs, sauf ceux qu'un dépôt de votre liste propose déjà. Le registre vérifie l'espace de noms de chaque éditeur (un compte GitHub ou un domaine), pas le serveur lui-même : un bundle ou un paquet exécute le code de son éditeur dans la passerelle.",
     regSearching: "Recherche dans le registre officiel MCP...", regNone: "Aucun autre serveur du registre officiel MCP ne correspond.", regMin: "Tapez au moins 3 lettres pour chercher aussi dans le registre officiel MCP.",
-    pubBy: "Publié par %s", famOwn: "Code de ce dépôt", famThird: "Code tiers référencé par ce dépôt", famConn: "Aides à la connexion : rien ne tourne dans la passerelle",
+    pubBy: "Publié par %s", stage_experimental: "Expérimental", stage_beta: "Bêta",
+    stageHelp_experimental: "Expérimental : écrit et testé sur des simulations, encore peu utilisé en conditions réelles.", stageHelp_beta: "Bêta : en usage réel, ses changements peuvent encore évoluer.", famOwn: "Code de ce dépôt", famThird: "Code tiers référencé par ce dépôt", famConn: "Aides à la connexion : rien ne tourne dans la passerelle",
     famThirdHelp: "La fiche (description, formulaire, version épinglée) vient de ce dépôt ; le code est celui de son auteur, téléchargé depuis PyPI ou npm. La mention « vérifié » du dépôt ne le couvre pas.",
     trustedHelp: "Dépôt par défaut de l'add-on : son propre code (bundles) est vérifié par SHA-256. Le code tiers qu'il référence ne l'est pas.", nsHelp: "Espace de noms vérifié par le registre officiel MCP : seul son propriétaire peut publier sous ce nom.",
     service: "Service : %s", connHelp: "Aide à la connexion écrite par le dépôt : ce qu'il faut remplir pour joindre le serveur de son éditeur.",
@@ -1175,9 +1177,16 @@ function cardHtml(it, attr, used) {
       <div class="meta">${it.installable ? `<span class="chip">${T("kind_" + k)}</span>
         <span class="chip ${k === "remote" ? "run-net" : "run-local"}">${T(k === "remote" ? "runNet" : "runLocal")}</span>` : ""}
         ${authorChip(it)}
+        ${stageChip(it)}
         <span class="chip">v${esc(it.version)}</span>
         ${used ? `<span class="chip a-full">${T("installed")}</span>` : ""}
         ${it.installable ? "" : `<span class="chip">${esc(T("notInstallable", { s: it.notInstallable }))}</span>`}</div></button>`;
+}
+// How far an entry is tested, from "stage" in its _meta: experimental or beta.
+function stageChip(it) {
+  const stage = String((it.meta || {}).stage || "").toLowerCase();
+  if (stage !== "experimental" && stage !== "beta") return "";
+  return `<span class="chip warn" title="${esc(T("stageHelp_" + stage))}">${T("stage_" + stage)}</span>`;
 }
 // Results of the official MCP Registry for the search, below the repositories.
 function registryGroup(used) {

@@ -72,6 +72,7 @@ your repository). They are all optional.
 | `changelogUrl` | Link to the release notes of the project, when there is no `changelog` |
 | `formerNames` | Names the entry had before: servers installed under one of them still find their updates |
 | `author` | `{"name", "url"}`: who wrote the code, when the addresses of the entry do not say it |
+| `stage` | How far the server is tested: `experimental`, `beta` or `stable`; the catalog shows the first two on the card |
 
 ### How the gateway sorts the entries of a catalog
 

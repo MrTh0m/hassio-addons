@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.16.3
+
+- The catalog shows how far a server is tested, from `"stage"` in the
+  `_meta` of its entry: **Experimental** or **Beta** on its card (nothing
+  for `stable`). REPOSITORIES.md documents the key.
+
 ## 0.16.2
 
 - The search in the official MCP Registry shows bundles and pypi or npm
