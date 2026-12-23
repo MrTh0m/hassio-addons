@@ -141,6 +141,12 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
 .tpl { text-align: left; border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; background: var(--card); }
 .tpl:hover { border-color: var(--accent); }
 .tpl .meta { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.tpl.used { border-color: color-mix(in srgb, var(--ok) 55%, var(--line)); background: color-mix(in srgb, var(--ok) 9%, var(--card)); box-shadow: inset 4px 0 0 var(--ok); padding-left: 16px; }
+.tpl.used:hover { border-color: var(--ok); }
+.tpl .used-line { display: flex; gap: 6px; align-items: baseline; margin-bottom: 6px; font-size: .8rem; font-weight: 600; color: var(--ok); }
+.tpl .used-line span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.sort { display: inline-flex; gap: 4px; align-items: center; }
+.sort select, .cat-tools select { width: auto; }
 .tpl.off { opacity: .55; cursor: default; }
 #bundlelist { min-height: min(60vh, 560px); }
 .fam-title { font-size: .8rem; font-weight: 600; color: var(--muted); margin: 10px 0 6px; text-transform: uppercase; letter-spacing: .03em; }
@@ -267,6 +273,10 @@ const I18N = {
     connected: "connection", roPath: "read-only endpoint", allPaths: "All addresses", pathFull: "Full: %s", pathRo: "Read-only: %s",
     tab_servers: "Servers", tab_clients: "Clients", tab_activity: "Activity", tab_connection: "Connection", tab_logs: "Log",
     collapseAll: "Compact view", expandAll: "Detailed view",
+    checkUpd: "Updates", checkUpdHelp: "Look for updates now, and refresh the servers", checking: "Checking…",
+    updFound: "%n update(s) available", updNone: "Everything is up to date", updPartial: "%n repository(ies) could not be read",
+    sortBy: "Sort the servers", sortReverse: "Reverse the order", sort_config: "Configuration order", sort_name: "Name", sort_status: "Status (issues first)",
+    sort_tools: "Number of tools", sort_source: "Origin",
     pairOk: "paired: %s", pair_pending: "Waiting for your approval on the Freebox", pair_denied: "Refused on the Freebox",
     pair_timeout: "Request expired", pair_unknown: "Request forgotten by the Freebox", pair_none: "Not paired",
     pairPendingHelp: "On the screen of the Freebox Server, accept the application \"MCP Gateway\". This page updates by itself.",
@@ -284,7 +294,9 @@ const I18N = {
     kindHelp_package: "Package: code of its author, downloaded from %s at the pinned version by %c and run in the gateway. Its fingerprint is not checked by the gateway.",
     kindHelp_remote: "Remote: nothing runs in the gateway, which connects to the URL of the server.",
     repos: "Repositories", kind_mcpb: "Bundle", kind_package: "Package", kind_remote: "Remote", trusted: "verified", untrusted: "not verified",
-    installed: "installed", notInstallable: "not installable here: %s", noBundles: "No server in this repository.",
+    installedAs: "Installed: %s", installedHelp: "Already installed (%s). Click to add another one.", groupInstalled: "%n installed",
+    instFilter: "Filter on the installed servers", inst_all: "Installed or not", inst_yes: "Installed", inst_no: "Not installed",
+    catSort: "Sort the catalog", catSort_repo: "Repository order", catSort_name: "Name", catSort_installed: "Installed first", notInstallable: "not installable here: %s", noBundles: "No server in this repository.",
     reposHelp: "Give a GitHub repository: its catalog.json (several servers: bundles, packages, remote servers), or else the server of the repository, read from its server.json or, failing that, from its README with your confirmation. A catalog URL ending with .json, or the address of an MCP registry, also works. Public remote servers of the official MCP Registry are found from the search field of the catalog.",
     declTitle: "This repository has no catalog.json and no server.json. Its README shows:",
     declNone: "Its README shows no configuration the gateway can read (a uvx or npx command, or a URL). Add the server from the Manual tab.",
@@ -373,6 +385,10 @@ const I18N = {
     connected: "connexion", roPath: "adresse lecture seule", allPaths: "Toutes les adresses", pathFull: "Complète : %s", pathRo: "Lecture seule : %s",
     tab_servers: "Serveurs", tab_clients: "Clients", tab_activity: "Activité", tab_connection: "Connexion", tab_logs: "Journal",
     collapseAll: "Vue compacte", expandAll: "Vue détaillée",
+    checkUpd: "Mises à jour", checkUpdHelp: "Rechercher des mises à jour et rafraîchir les serveurs", checking: "Recherche…",
+    updFound: "%n mise(s) à jour disponible(s)", updNone: "Tout est à jour", updPartial: "%n dépôt(s) illisible(s)",
+    sortBy: "Trier les serveurs", sortReverse: "Inverser l'ordre", sort_config: "Ordre de la configuration", sort_name: "Nom", sort_status: "État (problèmes d'abord)",
+    sort_tools: "Nombre d'outils", sort_source: "Origine",
     pairOk: "appairée : %s", pair_pending: "En attente de votre validation sur la Freebox", pair_denied: "Refusée sur la Freebox",
     pair_timeout: "Demande expirée", pair_unknown: "Demande oubliée par la Freebox", pair_none: "Non appairée",
     pairPendingHelp: "Sur l'écran du Freebox Server, acceptez l'application « MCP Gateway ». Cette page se met à jour toute seule.",
@@ -390,7 +406,9 @@ const I18N = {
     kindHelp_package: "Paquet : code de son auteur, téléchargé depuis %s à la version épinglée par %c et exécuté dans la passerelle. Son empreinte n'est pas vérifiée par la passerelle.",
     kindHelp_remote: "Distant : rien ne tourne dans la passerelle, qui se connecte à l'URL du serveur.",
     repos: "Dépôts", kind_mcpb: "Bundle", kind_package: "Paquet", kind_remote: "Distant", trusted: "vérifié", untrusted: "non vérifié",
-    installed: "installé", notInstallable: "non installable ici : %s", noBundles: "Aucun serveur dans ce dépôt.",
+    installedAs: "Installé : %s", installedHelp: "Déjà installé (%s). Cliquez pour en ajouter un autre.", groupInstalled: "%n installé(s)",
+    instFilter: "Filtrer sur les serveurs installés", inst_all: "Installés ou non", inst_yes: "Installés", inst_no: "Non installés",
+    catSort: "Trier le catalogue", catSort_repo: "Ordre du dépôt", catSort_name: "Nom", catSort_installed: "Installés d'abord", notInstallable: "non installable ici : %s", noBundles: "Aucun serveur dans ce dépôt.",
     reposHelp: "Donnez un dépôt GitHub : son catalog.json (plusieurs serveurs : bundles, paquets, serveurs distants), ou sinon le serveur du dépôt, lu dans son server.json ou, à défaut, dans son README avec votre confirmation. L'URL d'un catalogue en .json, ou l'adresse d'un registre MCP, marche aussi. Les serveurs distants publics du registre officiel MCP se trouvent depuis le champ de recherche du catalogue.",
     declTitle: "Ce dépôt n'a ni catalog.json ni server.json. Son README montre :",
     declNone: "Son README ne montre aucune configuration lisible par la passerelle (commande uvx ou npx, ou URL). Ajoutez le serveur depuis l'onglet Manuel.",
@@ -440,7 +458,14 @@ let TAB = TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : (stor
 let COMPACT = store.get("compact") === null ? window.matchMedia("(max-width: 640px)").matches : store.get("compact") === "1";
 const OPENED = new Set(); // servers unfolded in the compact view
 let BUNDLES = null;       // catalogs of the bundle repositories
-const CAT = { q: "", kind: "all" }; // catalog: search text and kind filter
+const CAT_SORTS = ["repo", "name", "installed"];
+// Catalog: search text, kind filter, installed filter and order.
+const CAT = { q: "", kind: "all", inst: "all", sort: CAT_SORTS.includes(store.get("catSort")) ? store.get("catSort") : "repo" };
+const SORTS = ["config", "name", "status", "tools", "source"];
+let SORT = SORTS.includes(store.get("sort")) ? store.get("sort") : "config"; // order of the servers list
+let SORT_REV = store.get("sortRev") === "1";
+let CHECKING = false; // looking for updates
+let LAST_LIVE = null; // last complete answer of LIVE: keeps the order still while it reloads
 const REG = { q: "", items: [], state: "idle", error: "" }; // official MCP Registry results for CAT.q
 let REG_TIMER = null;
 function catFolded() { try { return new Set(JSON.parse(store.get("catFolded") || "[]")); } catch { return new Set(); } }
@@ -496,6 +521,24 @@ async function loadBundles(refresh = false) {
   }
   if (!dlg.open) render();
   return BUNDLES;
+}
+// Reads the repositories and the servers again, then says what was found.
+async function checkUpdates() {
+  if (CHECKING) return;
+  CHECKING = true; render();
+  let msg;
+  try {
+    const before = BUNDLES;
+    S = await api("state");
+    await loadBundles(true);
+    const error = BUNDLES.error;
+    if (error) { BUNDLES = before; throw new Error(error); } // keep what was known
+    const n = Object.values(S.servers).filter(bundleUpdate).length;
+    const failed = (BUNDLES.repositories || []).filter((r) => !r.ok).length + (BUNDLES.registryItems === null ? 1 : 0);
+    msg = [n || !failed ? T(n ? "updFound" : "updNone", { n }) : "", failed ? T("updPartial", { n: failed }) : ""].filter(Boolean).join(" · ");
+  } catch (e) { msg = e.message; }
+  CHECKING = false;
+  render(); toast(msg); loadLive();
 }
 // Catalog entry of an installed server: by its name, or by a name the entry
 // had before it was renamed (formerNames).
@@ -570,7 +613,7 @@ function versionNewer(a, b) {
 async function loadLive() {
   if (!S || S.gateway.state !== "running") { LIVE = null; render(); return; }
   LIVE = "loading"; render();
-  try { LIVE = await api("live"); } catch { LIVE = null; }
+  try { LIVE = await api("live"); LAST_LIVE = LIVE; } catch { LIVE = null; }
   render();
 }
 
@@ -744,6 +787,40 @@ async function classifyAll() {
   render(); toast(T("classified"));
 }
 
+const byText = (a, b) => String(a).localeCompare(String(b), LANG, { numeric: true, sensitivity: "base" });
+// Tools count per server is only known when the tool names carry its prefix.
+function liveCounts() {
+  return LAST_LIVE && LAST_LIVE.ok && S.options.prefixMode === "always" && !S.gateway.dirty ? LAST_LIVE.servers || {} : null;
+}
+function toolCount(name) {
+  const s = S.servers[name], live = liveCounts(), c = accessCounts(s);
+  if (s.disabled) return -1;
+  return live ? live[name] || 0 : c ? c.read + c.write : 0;
+}
+// 0: does not work, 1: needs attention, 2: fine, 3: disabled.
+function statusRank(name) {
+  const s = S.servers[name], loc = S.local?.[name], pairing = (S.pairing || {})[name], live = liveCounts();
+  if (s.disabled) return 3;
+  if (loc?.state === "error" || (pairing && pairing.status !== "granted" && pairing.status !== "pending")) return 0;
+  if (loc?.state === "starting" || pairing?.status === "pending" || !accessCounts(s)) return 1;
+  if (live && !live[name]) return 0;
+  return (live && (LAST_LIVE.mismatch || []).includes(name)) || bundleUpdate(s) || sourceProblem(s) ? 1 : 2;
+}
+// Origin of a server: its repository, or custom servers at the end.
+function sourceKey(name) { const b = S.servers[name].bundle; return b ? "0" + repoLabel(repoOf(b.repo) || "") : "1"; }
+function sortedNames() {
+  const names = Object.keys(S.servers);
+  const by = { status: (a, b) => statusRank(a) - statusRank(b), tools: (a, b) => toolCount(b) - toolCount(a),
+               source: (a, b) => byText(sourceKey(a), sourceKey(b)) }[SORT];
+  if (SORT !== "config") names.sort((a, b) => (by ? by(a, b) : 0) || byText(a, b));
+  return SORT_REV ? names.reverse() : names;
+}
+function sortBox() {
+  return `<span class="sort"><select id="sort" aria-label="${esc(T("sortBy"))}" title="${esc(T("sortBy"))}">${SORTS.map((k) =>
+    `<option value="${k}" ${SORT === k ? "selected" : ""}>${esc(T("sort_" + k))}</option>`).join("")}</select>
+    <button id="sortrev" aria-pressed="${SORT_REV}" aria-label="${esc(T("sortReverse"))}" title="${esc(T("sortReverse"))}">${SORT_REV ? "↑" : "↓"}</button></span>`;
+}
+
 function serverSummary(name, s) {
   const remote = "url" in s;
   const what = remote ? s.url : [s.command, ...(s.args || [])].join(" ");
@@ -786,7 +863,8 @@ function serverSummary(name, s) {
   const chev = COMPACT ? `<svg class="chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg>` : "";
   if (folded) return `<div class="server compact ${s.disabled ? "off" : ""}" data-fold="${esc(name)}">
     <label class="switch"><input type="checkbox" data-toggle="${esc(name)}" ${s.disabled ? "" : "checked"}><span></span></label>
-    <div class="body"><div class="spread"><h3 class="mono">${esc(name)}</h3>${
+    <div class="body"><div class="spread"><h3 class="mono">${esc(name)}${
+      update ? ` <button class="chip warn" data-update="${esc(name)}">${esc(T("updateAvail", { s: update.version }))}</button>` : ""}</h3>${
       pairing && !s.disabled && pairing.status !== "granted" ? pairingPill(pairing) : live}</div></div>${chev}</div>`;
   const pairBox = pairing && !s.disabled ? pairingBox(name, pairing) : "";
   return `<div class="server ${s.disabled ? "off" : ""} ${COMPACT ? "open" : ""}" ${COMPACT ? `data-fold="${esc(name)}"` : ""}>
@@ -860,10 +938,11 @@ function pane() {
     </section>`;
   return `<section class="card">
       <div class="spread"><h2 style="margin:0">${T("servers")}</h2>
-        <div class="row"><button id="compact">${COMPACT ? T("expandAll") : T("collapseAll")}</button>
+        <div class="row">${names.length > 1 ? sortBox() : ""}<button id="checkupd" title="${esc(T("checkUpdHelp"))}" ${CHECKING ? "disabled" : ""}>${CHECKING ? `<span class="spin"></span> ${T("checking")}` : `<span aria-hidden="true">↻</span> ${T("checkUpd")}`}</button>
+        <button id="compact">${COMPACT ? T("expandAll") : T("collapseAll")}</button>
         <button class="primary" id="add">+ ${T("add")}</button></div></div>
       ${unclassifiedBanner(names)}
-      ${names.length ? names.map((n) => serverSummary(n, S.servers[n])).join("") : `<div class="empty">${T("noServers")}</div>`}
+      ${names.length ? sortedNames().map((n) => serverSummary(n, S.servers[n])).join("") : `<div class="empty">${T("noServers")}</div>`}
       <div class="row" style="margin-top:12px"><span class="muted small mono">${esc(S.serversFile)}</span><button class="link small" id="raw">${T("rawEdit")}</button></div>
     </section>`;
 }
@@ -942,6 +1021,10 @@ function bindMain() {
     try { S = await api("servers/" + encodeURIComponent(b.dataset.pair) + "/pair", { method: "POST" }); render(); toast(T("pairRequested")); }
     catch (e) { alert(e.message); }
   });
+  const so = document.getElementById("sort");
+  if (so) so.onchange = () => { SORT = so.value; SORT_REV = false; store.set("sort", SORT); store.set("sortRev", "0"); render(); };
+  on("sortrev", () => { SORT_REV = !SORT_REV; store.set("sortRev", SORT_REV ? "1" : "0"); render(); });
+  on("checkupd", checkUpdates);
   on("compact", () => { COMPACT = !COMPACT; OPENED.clear(); store.set("compact", COMPACT ? "1" : "0"); render(); });
   document.querySelectorAll("[data-fold]").forEach((row) => row.onclick = (e) => {
     if (e.target.closest("button, input, label.switch, a")) return;
@@ -1134,6 +1217,10 @@ async function openAdd(tab = "catalog") {
     body += `<div class="cat-tools"><input type="search" id="catq" placeholder="${esc(T("catSearch"))}" value="${esc(CAT.q)}" autocomplete="off">
       <div class="seg" id="catkind">${["all", "mcpb", "package", "remote"].map((k) =>
         `<button type="button" data-ck="${k}" class="${CAT.kind === k ? "active" : ""}">${T(k === "all" ? "kindAll" : "kinds" + k[0].toUpperCase() + k.slice(1))}</button>`).join("")}</div>
+      <select id="catinst" aria-label="${esc(T("instFilter"))}" title="${esc(T("instFilter"))}">${["all", "yes", "no"].map((k) =>
+        `<option value="${k}" ${CAT.inst === k ? "selected" : ""}>${esc(T("inst_" + k))}</option>`).join("")}</select>
+      <select id="catsort" aria-label="${esc(T("catSort"))}" title="${esc(T("catSort"))}">${CAT_SORTS.map((k) =>
+        `<option value="${k}" ${CAT.sort === k ? "selected" : ""}>${esc(T("catSort_" + k))}</option>`).join("")}</select>
       <button class="link small" id="bref">${T("refresh")}</button></div>
       <div id="bundlelist">${BUNDLES ? bundleCards() : `<p class="muted"><span class="spin"></span></p>`}</div>`;
   } else if (tab === "repos") {
@@ -1172,14 +1259,16 @@ function authorChip(it) {
 function cardHtml(it, attr, used) {
   const fr = LANG === "fr";
   const k = itemKind(it);
-  return `<button class="tpl ${it.installable ? "" : "off"}" ${attr} ${it.installable ? "" : "disabled"} title="${esc(it.installable ? itemHelp(it) : "")}">
+  const names = used ? used.join(", ") : "";
+  const help = [used ? T("installedHelp", { s: names }) : "", itemHelp(it)].filter(Boolean).join("\n");
+  return `<button class="tpl ${it.installable ? "" : "off"} ${used ? "used" : ""}" ${attr} ${it.installable ? "" : "disabled"} title="${esc(it.installable ? help : "")}">
+      ${used ? `<div class="used-line"><span aria-hidden="true">✓</span><span>${esc(T("installedAs", { s: names }))}</span></div>` : ""}
       <h3>${esc(it.title)}</h3><div class="muted small">${esc(fr && it.descriptionFr ? it.descriptionFr : it.description)}</div>
       <div class="meta">${it.installable ? `<span class="chip">${T("kind_" + k)}</span>
         <span class="chip ${k === "remote" ? "run-net" : "run-local"}">${T(k === "remote" ? "runNet" : "runLocal")}</span>` : ""}
         ${authorChip(it)}
         ${stageChip(it)}
         <span class="chip">v${esc(it.version)}</span>
-        ${used ? `<span class="chip a-full">${T("installed")}</span>` : ""}
         ${it.installable ? "" : `<span class="chip">${esc(T("notInstallable", { s: it.notInstallable }))}</span>`}</div></button>`;
 }
 // How far an entry is tested, from "stage" in its _meta: experimental or beta.
@@ -1188,12 +1277,31 @@ function stageChip(it) {
   if (stage !== "experimental" && stage !== "beta") return "";
   return `<span class="chip warn" title="${esc(T("stageHelp_" + stage))}">${T("stage_" + stage)}</span>`;
 }
+// Installed servers of each catalog entry: "repo|name" -> names in the gateway.
+function usedEntries() {
+  const used = new Map();
+  for (const [name, s] of Object.entries(S.servers)) {
+    const it = catalogItemOf(s.bundle);
+    if (it) used.set(usedKey(it), [...(used.get(usedKey(it)) || []), name]);
+  }
+  return used;
+}
+function usedKey(it) { return it.repo + "|" + it.name; }
+function instMatches(it, used) { return CAT.inst === "all" || used.has(usedKey(it)) === (CAT.inst === "yes"); }
+function catFiltering() { return Boolean(CAT.q.trim()) || CAT.kind !== "all" || CAT.inst !== "all"; }
+// Order of the cards; list holds [entry, index] pairs in the order of the repository.
+function sortCards(list, used) {
+  const title = ([a], [b]) => byText(a.title, b.title);
+  if (CAT.sort === "name") return [...list].sort(title);
+  if (CAT.sort === "installed") return [...list].sort((a, b) => used.has(usedKey(b[0])) - used.has(usedKey(a[0])));
+  return list;
+}
 // Results of the official MCP Registry for the search, below the repositories.
 function registryGroup(used) {
   if (!BUNDLES?.registry) return "";
   const q = CAT.q.trim();
   if (!q) return "";
-  const found = REG.items.map((it, i) => [it, i]).filter(([it]) => CAT.kind === "all" || itemKind(it) === CAT.kind);
+  const found = REG.items.map((it, i) => [it, i]).filter(([it]) => (CAT.kind === "all" || itemKind(it) === CAT.kind) && instMatches(it, used));
   const head = `<summary class="section-title"><span style="min-width:0;overflow-wrap:anywhere"><span class="caret">▸</span> ${esc(T("regTitle"))}</span></summary>
     <p class="muted small" style="margin-top:0">${esc(T("regHelp"))}</p>`;
   let inner;
@@ -1201,7 +1309,7 @@ function registryGroup(used) {
   else if (REG.q !== q || REG.state === "loading") inner = `<p class="muted small"><span class="spin"></span> ${esc(T("regSearching"))}</p>`;
   else if (REG.state === "error") inner = `<div class="result err small">${esc(REG.error)}</div>`;
   else if (!found.length) inner = `<div class="empty small">${esc(T("regNone"))}</div>`;
-  else inner = `<div class="tpl-grid">${found.map(([it, i]) => cardHtml(it, `data-reg="${i}"`, used.has(it.repo + "|" + it.name))).join("")}</div>`;
+  else inner = `<div class="tpl-grid">${sortCards(found, used).map(([it, i]) => cardHtml(it, `data-reg="${i}"`, used.get(usedKey(it)))).join("")}</div>`;
   return `<details class="repo-group" open>${head}${inner}</details>`;
 }
 function searchRegistry() {
@@ -1239,27 +1347,28 @@ function itemMatches(it, words) {
 
 function bundleCards() {
   const items = BUNDLES.items || [];
-  const used = new Set(Object.values(S.servers).map((s) => catalogItemOf(s.bundle)).filter(Boolean).map((it) => it.repo + "|" + it.name));
+  const used = usedEntries();
   const words = CAT.q.toLowerCase().split(/\s+/).filter(Boolean);
-  const filtering = words.length > 0 || CAT.kind !== "all";
+  const filtering = catFiltering();
   const folded = catFolded();
   let shown = 0;
   const groups = (BUNDLES.repositories || []).map((r) => {
     const all = items.map((it, i) => [it, i]).filter(([it]) => it.repo === r.url);
-    const own = all.filter(([it]) => itemMatches(it, words));
+    const own = all.filter(([it]) => itemMatches(it, words) && instMatches(it, used));
     if (filtering && r.ok && !own.length) return "";
     shown += own.length;
     const count = filtering ? T("groupMatch", { n: own.length }).replace("%t", all.length) : T("groupCount", { n: all.length });
+    const inst = all.filter(([it]) => used.has(usedKey(it))).length;
     const open = filtering || !folded.has(r.url);
     const head = `<summary class="section-title"><span style="min-width:0;overflow-wrap:anywhere"><span class="caret">▸</span> ${esc(repoLabel(r.url))}
       <span class="chip ${r.trusted ? "k-read" : "warn"}" ${r.trusted ? `title="${esc(T("trustedHelp"))}"` : ""}>${r.trusted ? T("trusted") : T("untrusted")}</span>
       ${all.length && all[0][0].single ? `<span class="chip">${T("single")}</span>` : ""}</span>
-      <span class="muted small" style="font-weight:400">${r.ok ? esc(count) : ""}</span></summary>`;
+      <span class="muted small" style="font-weight:400">${r.ok ? esc(count + (inst ? " · " + T("groupInstalled", { n: inst }) : "")) : ""}</span></summary>`;
     const wrap = (inner) => `<details class="repo-group" data-repo="${esc(r.url)}" ${open ? "open" : ""}>${head}${inner}</details>`;
     if (!r.ok) return wrap(`<div class="result err small">${r.missing ? `<strong>${esc(T("repoMissing"))}</strong><br>` : ""}${esc(r.error)}</div>`);
     if (!all.length) return wrap(`<div class="empty">${T("noBundles")}</div>`);
     const fams = ["own", "third", "conn"].map((f) => [f, own.filter(([it]) => itemFamily(it) === f)]).filter(([, l]) => l.length);
-    const grid = (list) => `<div class="tpl-grid">${list.map(([it, i]) => cardHtml(it, `data-bundle="${i}"`, used.has(it.repo + "|" + it.name))).join("")}</div>`;
+    const grid = (list) => `<div class="tpl-grid">${sortCards(list, used).map(([it, i]) => cardHtml(it, `data-bundle="${i}"`, used.get(usedKey(it)))).join("")}</div>`;
     if (fams.length < 2) return wrap(grid(own));
     return wrap(fams.map(([f, list]) => `<div class="fam-title" ${f === "third" ? `title="${esc(T("famThirdHelp"))}"` : ""}>${esc(T({ own: "famOwn", third: "famThird", conn: "famConn" }[f]))}</div>${grid(list)}`).join(""));
   }).join("");
@@ -1281,7 +1390,7 @@ function repoRows() {
 
 function bindCatalogList() {
   dlg.querySelectorAll("details.repo-group").forEach((d) => d.ontoggle = () => {
-    if (CAT.q || CAT.kind !== "all") return; // opened by a search: not remembered
+    if (catFiltering() || !d.dataset.repo) return; // opened by a search: not remembered
     const folded = catFolded();
     (d.open ? folded.delete(d.dataset.repo) : folded.add(d.dataset.repo));
     store.set("catFolded", JSON.stringify([...folded]));
@@ -1304,6 +1413,9 @@ function bindBundles(tab, listOnly = false) {
       dlg.querySelectorAll("[data-ck]").forEach((x) => x.classList.toggle("active", x === b));
       searchRegistry(); redrawCatalog();
     });
+    const ci = dlg.querySelector("#catinst"), cs = dlg.querySelector("#catsort");
+    if (ci) ci.onchange = () => { CAT.inst = ci.value; redrawCatalog(); };
+    if (cs) cs.onchange = () => { CAT.sort = cs.value; store.set("catSort", CAT.sort); redrawCatalog(); };
     bindCatalogList();
   }
   dlg.querySelectorAll("[data-bundle]").forEach((b) => b.onclick = async () => {
