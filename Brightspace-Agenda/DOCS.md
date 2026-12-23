@@ -1,6 +1,6 @@
 # Brightspace Agenda - addon Home Assistant
 
-Auto-hébergement de [Brightspace Agenda](https://github.com/MrTh0m/Brightspace_agenda)
+Auto-hébergement de [Brightspace Agenda](https://github.com/nidobyte-fr/Brightspace_agenda)
 directement depuis Home Assistant : conteneur Docker géré par le Supervisor,
 panneau dans le menu latéral (Ingress), et une URL directe stable pour
 l'installation PWA, les liens de partage et l'intégration HACS.
@@ -114,4 +114,4 @@ l'exécution. Pour publier une nouvelle version de l'addon :
 
 ## Support
 
-Bugs et suggestions : [github.com/MrTh0m/Brightspace_agenda/issues](https://github.com/MrTh0m/Brightspace_agenda/issues)
+Bugs et suggestions : [github.com/nidobyte-fr/Brightspace_agenda/issues](https://github.com/nidobyte-fr/Brightspace_agenda/issues)

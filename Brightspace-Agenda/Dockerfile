@@ -23,7 +23,7 @@ LABEL \
     io.hass.arch="${BUILD_ARCH}" \
     org.opencontainers.image.title="Brightspace Agenda" \
     org.opencontainers.image.description="Suivi des devoirs, live sessions et ateliers Brightspace by D2L, auto-hébergé" \
-    org.opencontainers.image.source="https://github.com/MrTh0m/Brightspace_agenda" \
+    org.opencontainers.image.source="https://github.com/nidobyte-fr/Brightspace_agenda" \
     org.opencontainers.image.licenses="MIT"
 
 # BSA_DATA_DIR : lu par api.php/setup.php (patch-data-dir-env.sh) pour que
@@ -69,7 +69,7 @@ RUN chmod a+x /usr/local/bin/patch-ingress-cookie.sh /usr/local/bin/patch-ingres
     && apt-get update \
     && apt-get install -y --no-install-recommends git ca-certificates \
     && rm -rf /var/www/html/* \
-    && git clone --depth 1 --branch "${BSA_REF}" https://github.com/MrTh0m/Brightspace_agenda.git /tmp/bsa \
+    && git clone --depth 1 --branch "${BSA_REF}" https://github.com/nidobyte-fr/Brightspace_agenda.git /tmp/bsa \
     && cp /tmp/bsa/index.html /tmp/bsa/api.php /tmp/bsa/proxy.php /tmp/bsa/setup.php \
           /tmp/bsa/manifest.json /tmp/bsa/sw.js /var/www/html/ \
     && (cp /tmp/bsa/icon-192.png /tmp/bsa/icon-512.png /tmp/bsa/apple-touch-icon.png /var/www/html/ 2>/dev/null || true) \
