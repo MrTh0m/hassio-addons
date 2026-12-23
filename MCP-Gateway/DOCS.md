@@ -42,6 +42,9 @@ at the top on a tablet or a narrow window, and on the left on a wide screen.
 A badge shows the servers with unclassified tools and the calls refused over
 24 hours. **Compact view** folds the servers list to one line per server (tap
 a server to unfold it); the page remembers the tab and the view.
+The servers list can be sorted by configuration order, name, status (issues
+first), number of tools or origin; the arrow reverses the order. The page
+remembers it, and the configuration file keeps its own order.
 
 Everything is managed from the page in the sidebar. It is served through
 Home Assistant (Ingress): only users logged in to Home Assistant can open it,
@@ -96,7 +99,9 @@ and it is not published on any port.
 - **Catalog**: the servers of the repositories, one section per repository
   that folds (the page remembers the folded ones). The search field looks in
   the title, description, author and kind of the servers, and the buttons
-  next to it keep one kind only: bundles, packages or remote servers. Each
+  next to it keep one kind only: bundles, packages or remote servers. The
+  servers already installed have a colored card with their names in the
+  gateway; two lists filter on them and sort the cards. Each
   card says what it is, where it runs (**Runs in the gateway** or **Reached
   over the network**) and who wrote it: the repository itself, a third party
   (**Third party**), or, for a connection help, the service it connects to
@@ -152,7 +157,9 @@ and it is not published on any port.
 - **Paste JSON**: a configuration copied from a README (`mcpServers`).
 
 **Updates**: when a repository publishes a newer version of an installed
-server, its row shows it with an **Update** button. It opens what changed
+server, its row shows it with an **Update** button (in the compact view, a
+badge to click). **Updates**, above the list, looks for new versions now. The
+**Update** button opens what changed
 between the installed version and the new one, from the change notes of the
 catalog (for a package, a link to the release notes of its project), before
 anything is installed. The update keeps the settings, the read-only switch,

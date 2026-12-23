@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.16.4
+
+- The servers list can be sorted: configuration order, name, status (issues
+  first), number of tools or origin, in either direction. The page remembers
+  the order; the configuration file is not changed.
+- **Updates** button above the servers list: reads the repositories and the
+  servers again, without waiting for the cache, and says how many updates are
+  available. The compact view shows the available updates too.
+- In the catalog, the installed servers stand out: colored card and the names
+  they have in the gateway. A filter keeps the installed or the not installed
+  ones, the cards can be sorted, and each repository shows how many of its
+  servers are installed.
+
 ## 0.16.3
 
 - The catalog shows how far a server is tested, from `"stage"` in the

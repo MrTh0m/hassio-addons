@@ -479,6 +479,8 @@ class Store:
     def catalog(self, refresh: bool = False) -> dict[str, Any]:
         with self.lock:
             if refresh or self._cache_at is None or time.monotonic() - self._cache_at > CATALOG_TTL:
+                if refresh:
+                    self._registry.clear()
                 repos, items = [], []
                 for repo in self.repositories():
                     try:
