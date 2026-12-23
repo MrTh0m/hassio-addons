@@ -2,7 +2,7 @@
 # patch-ingress-cookie.sh
 #
 # Unique modification apportée au code source récupéré depuis
-# github.com/MrTh0m/Brightspace_agenda : le flag "Secure" du cookie de
+# github.com/nidobyte-fr/Brightspace_agenda : le flag "Secure" du cookie de
 # session doit suivre l'en-tête X-Forwarded-Proto envoyé par le reverse
 # proxy Ingress de Home Assistant. Sans ce correctif, sur une instance HA
 # servie en HTTP en local, le navigateur ne renverrait jamais le cookie

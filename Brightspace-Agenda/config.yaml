@@ -5,7 +5,7 @@ description: >-
   Suivi des devoirs, live sessions et ateliers de groupe pour tout
   établissement utilisant Brightspace by D2L. Auto-hébergé directement
   depuis Home Assistant, panneau latéral inclus.
-url: "https://github.com/MrTh0m/Brightspace_agenda"
+url: "https://github.com/nidobyte-fr/Brightspace_agenda"
 arch:
   - amd64
   - aarch64

@@ -23,7 +23,7 @@ depuis Home Assistant.
 
 Voir [DOCS.md](DOCS.md) pour l'installation et la configuration détaillées.
 
-App source : [github.com/MrTh0m/Brightspace_agenda](https://github.com/MrTh0m/Brightspace_agenda)
+App source : [github.com/nidobyte-fr/Brightspace_agenda](https://github.com/nidobyte-fr/Brightspace_agenda)
 (licence MIT).
 
 [aarch64-badge]: https://img.shields.io/badge/aarch64-yes-green.svg?style=for-the-badge
