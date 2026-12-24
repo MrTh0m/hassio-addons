@@ -1,0 +1,367 @@
+"""Serveur web : API JSON et page unique."""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import logging
+import os
+import re
+import secrets
+import time
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Literal
+
+from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.responses import FileResponse, JSONResponse
+from pydantic import BaseModel, Field
+
+from . import VERSION, geo, networks
+from .engine import Engine
+from .matching import evaluate
+from .net import FetchError
+from .store import SEARCH_DEFAULT, Store
+from .text import CONTRACTS
+
+logging.basicConfig(level=os.environ.get("LOG_LEVEL", "info").upper(), format="%(asctime)s %(levelname)s %(message)s", datefmt="%H:%M:%S")
+logging.getLogger("httpx").setLevel(logging.WARNING)
+
+DATA = Path(os.environ.get("NIDOJOB_DATA", "/data"))
+WEB = Path(__file__).parent / "web"
+# En add-on, seul le proxy Ingress du Supervisor (déjà authentifié par Home Assistant) est accepté.
+INGRESS_PEER = "172.30.32.2"
+ADDON = bool(os.environ.get("SUPERVISOR_TOKEN"))
+PASSWORD = os.environ.get("NIDOJOB_PASSWORD", "")
+
+store: Store
+engine: Engine
+_failures: list[float] = []
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    global store, engine
+    DATA.mkdir(parents=True, exist_ok=True)
+    store = Store(str(DATA / "nidojob.db"))
+    if not store.get("cookie_key"):
+        store.set("cookie_key", secrets.token_hex(32))
+    engine = Engine(store)
+    if os.environ.get("NIDOJOB_NO_WORKER") != "1":
+        engine.start()
+    if not ADDON and not PASSWORD:
+        logging.warning("NIDOJOB_PASSWORD n'est pas défini : l'accès est refusé. Définissez un mot de passe et redémarrez.")
+    yield
+
+
+app = FastAPI(title="NidoJob", version=VERSION, lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+
+
+def _cookie() -> str:
+    # Le mot de passe entre dans la signature : le changer déconnecte tout le monde.
+    return hmac.new(bytes.fromhex(store.get("cookie_key")), hashlib.sha256(PASSWORD.encode()).digest(), hashlib.sha256).hexdigest()
+
+
+def _allowed(request: Request) -> bool:
+    if ADDON:
+        return bool(request.client) and request.client.host == INGRESS_PEER
+    return bool(PASSWORD) and hmac.compare_digest(request.cookies.get("nidojob", ""), _cookie())
+
+
+@app.middleware("http")
+async def guard(request: Request, call_next):
+    path = request.url.path
+    public = not ADDON and path in ("/", "/api/login", "/api/health")
+    if not public and not _allowed(request):
+        return JSONResponse({"detail": "Connexion nécessaire"}, 403 if ADDON else 401)
+    # Un formulaire d'un autre site ne peut pas ajouter cet en-tête.
+    if request.method != "GET" and request.headers.get("x-nidojob") != "1":
+        return JSONResponse({"detail": "Requête refusée"}, 403)
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["Cache-Control"] = "no-store"
+    if not ADDON:
+        response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Content-Security-Policy"] = ("default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; "
+                                                   "connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'")
+    return response
+
+
+@app.exception_handler(FetchError)
+async def fetch_error(_request, err):
+    return JSONResponse({"detail": str(err)}, 400)
+
+
+@app.get("/")
+def index():
+    return FileResponse(WEB / "index.html", media_type="text/html")
+
+
+@app.get("/api/health")
+def health():
+    return {"ok": True, "version": VERSION}
+
+
+class Login(BaseModel):
+    password: str = Field(max_length=500)
+
+
+@app.post("/api/login")
+def login(body: Login, request: Request, response: Response):
+    if ADDON:
+        return {"ok": True}
+    _failures[:] = [t for t in _failures if time.time() - t < 300]
+    if len(_failures) >= 10:
+        raise HTTPException(429, "Trop d'essais, réessayez dans quelques minutes")
+    if not PASSWORD:
+        raise HTTPException(403, "Aucun mot de passe défini sur le serveur (NIDOJOB_PASSWORD)")
+    if not hmac.compare_digest(body.password.encode(), PASSWORD.encode()):
+        _failures.append(time.time())
+        raise HTTPException(401, "Mot de passe incorrect")
+    secure = request.headers.get("x-forwarded-proto", request.url.scheme) == "https"
+    response.set_cookie("nidojob", _cookie(), httponly=True, samesite="strict", secure=secure, max_age=90 * 86400)
+    return {"ok": True}
+
+
+# --- Modèles ------------------------------------------------------------------
+Term = Field(max_length=100)
+
+
+class Place(BaseModel):
+    type: Literal["commune", "departement", "region", "pays"]
+    code: str = Field(max_length=5)
+    label: str = Field(max_length=100)
+    nom: str | None = Field(None, max_length=100)
+    insee: str | None = Field(None, max_length=5)
+    lat: float | None = None
+    lon: float | None = None
+    rayon: int = Field(0, ge=0, le=200)
+
+
+class Search(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    titles: list[str] = Field([], max_length=20)
+    keywords: list[str] = Field([], max_length=30)
+    exclude: list[str] = Field([], max_length=40)
+    places: list[Place] = Field([], max_length=10)
+    contracts: list[Literal["CDI", "CDD", "Intérim", "Alternance", "Stage", "Freelance"]] = []
+    remote: bool = False
+    max_age: int = Field(0, ge=0, le=365)
+    sites: list[int] | None = None
+    networks: list[str] | None = None
+    enabled: bool = True
+    notify: bool = True
+
+    def data(self) -> dict:
+        data = self.model_dump(include=set(SEARCH_DEFAULT))
+        for key in ("titles", "keywords", "exclude"):
+            data[key] = list(dict.fromkeys(t.strip()[:100] for t in data[key] if t.strip()))
+        _, _, deps, _, regions, _ = geo._data()
+        for place in data["places"]:
+            known = {"region": regions, "pays": {"FR": 1}}.get(place["type"], deps)
+            if place["code"] not in known or (place["type"] == "commune" and (place["lat"] is None or place["lon"] is None or not place["nom"])):
+                raise HTTPException(422, f"Lieu inconnu : {place['label']}")
+        return data
+
+
+class NewSite(BaseModel):
+    analysis: str = Field(max_length=64)
+    name: str = Field(min_length=1, max_length=80)
+
+
+class SiteChange(BaseModel):
+    name: str | None = Field(None, min_length=1, max_length=80)
+    enabled: bool | None = None
+
+
+class Url(BaseModel):
+    url: str = Field(min_length=4, max_length=2000)
+
+
+class Status(BaseModel):
+    ids: list[int] = Field(max_length=2000)
+    status: Literal["nouvelle", "vue", "suivie", "postulee", "ecartee"]
+
+
+class Network(BaseModel):
+    enabled: bool | None = None
+    client_id: str | None = Field(None, max_length=300)
+    client_secret: str | None = Field(None, max_length=300)
+
+
+class Settings(BaseModel):
+    every: int = Field(12, ge=3, le=168)
+    notify_mode: Literal["ha", "ntfy", "webhook", "off"] = "ha"
+    notify_service: str = Field("", pattern=r"^[a-z0-9_]*$", max_length=120)
+    notify_url: str = Field("", max_length=500)
+
+
+# --- Offres -------------------------------------------------------------------
+@app.get("/api/state")
+def state():
+    settings = engine.settings()
+    return {"version": VERSION, "addon": ADDON, "running": engine.state["running"], "step": engine.state["step"],
+            "last_run": engine.state["last_run"], "next_run": engine.state["next_run"], "searches": store.searches(),
+            "sites": [{k: v for k, v in s.items() if k != "config"} for s in store.sites()],
+            "networks": [{"key": k, **{x: networks.NETWORKS[k][x] for x in ("name", "note")}, **v,
+                          "ready": k != "francetravail" or bool(store.get("secret:francetravail", {}).get("client_secret"))}
+                         for k, v in engine.network_config().items()],
+            "settings": settings, "contracts": CONTRACTS, "notify_error": store.get("notify_error")}
+
+
+@app.get("/api/offers")
+def offers():
+    out = store.matched()
+    for offer in out:
+        text = offer.pop("description") or ""
+        offer["excerpt"] = re.sub(r"\s+", " ", text)[:220]
+    out.sort(key=lambda o: (o["posted"] or o["first_seen"][:10], o["id"]), reverse=True)
+    return out
+
+
+@app.get("/api/offers/{offer_id}")
+def offer_detail(offer_id: int):
+    found = store.offers("id=?", (offer_id,))
+    if not found:
+        raise HTTPException(404, "Offre introuvable")
+    return {"description": found[0]["description"], "first_seen": found[0]["first_seen"], "last_seen": found[0]["last_seen"]}
+
+
+@app.post("/api/offers/status")
+def offers_status(body: Status):
+    store.set_status(body.ids, body.status)
+    return {"ok": True}
+
+
+# --- Recherches ---------------------------------------------------------------
+@app.post("/api/searches")
+def search_create(body: Search):
+    search_id = store.save_search(None, body.name.strip(), body.data(), body.enabled, body.notify)
+    return {"id": search_id}
+
+
+@app.put("/api/searches/{search_id}")
+def search_update(search_id: int, body: Search):
+    if search_id not in {s["id"] for s in store.searches()}:
+        raise HTTPException(404, "Recherche introuvable")
+    store.save_search(search_id, body.name.strip(), body.data(), body.enabled, body.notify)
+    return {"id": search_id}
+
+
+@app.delete("/api/searches/{search_id}")
+def search_delete(search_id: int):
+    store.delete_search(search_id)
+    return {"ok": True}
+
+
+@app.post("/api/searches/preview")
+def search_preview(body: Search):
+    """Offres déjà collectées qui correspondraient à ces critères."""
+    search, total, found = {**SEARCH_DEFAULT, **body.data()}, 0, []
+    for offer in store.offers("closed=0"):
+        if not store.wants(search, offer["source"]):
+            continue
+        total += 1
+        doubts = evaluate(search, offer)
+        if doubts is not None:
+            found.append({"title": offer["title"], "company": offer["company"], "location": offer["location"], "doubts": doubts})
+    return {"total": total, "count": len(found), "sample": found[:6]}
+
+
+@app.get("/api/places")
+def places(q: str = ""):
+    return geo.suggest(q[:80])
+
+
+# --- Sites --------------------------------------------------------------------
+@app.post("/api/analyses")
+def analysis_start(body: Url):
+    return {"id": engine.analyse(body.url)}
+
+
+@app.get("/api/analyses/{key}")
+def analysis_get(key: str):
+    job = engine.analyses.get(key)
+    if not job:
+        raise HTTPException(404, "Analyse expirée")
+    out = {"done": job["done"], "step": job["step"], "error": job.get("error")}
+    if job.get("result"):
+        result = job["result"]
+        out["result"] = {k: result[k] for k in ("method", "total", "company", "warning", "complete")}
+        out["result"]["read"] = len(result["offers"])
+        out["result"]["sample"] = [{k: o.get(k) for k in ("title", "location", "contract", "posted", "url")} for o in result["offers"][:8]]
+    return out
+
+
+@app.post("/api/sites")
+def site_create(body: NewSite):
+    job = engine.analyses.get(body.analysis)
+    if not job or not job.get("result"):
+        raise HTTPException(400, "Analysez d'abord l'adresse")
+    result = job["result"]
+    if any(s["kind"] == result["kind"] and s["config"] == result["config"] for s in store.sites()):
+        raise HTTPException(409, "Ce site est déjà dans la liste")
+    site_id = store.add_site(body.name.strip(), job["url"] if job["url"].startswith("http") else "https://" + job["url"],
+                             result["kind"], result["method"], result["config"])
+    engine.ask(f"site:{site_id}")
+    return {"id": site_id}
+
+
+@app.put("/api/sites/{site_id}")
+def site_update(site_id: int, body: SiteChange):
+    values = {k: v for k, v in body.model_dump().items() if v is not None}
+    if not store.site(site_id):
+        raise HTTPException(404, "Site introuvable")
+    if values:
+        store.update_site(site_id, **values)
+    return {"ok": True}
+
+
+@app.delete("/api/sites/{site_id}")
+def site_delete(site_id: int):
+    store.delete_site(site_id)
+    return {"ok": True}
+
+
+# --- Connecteurs, réglages, passages --------------------------------------------
+@app.put("/api/networks/{key}")
+def network_update(key: str, body: Network):
+    if key not in networks.NETWORKS:
+        raise HTTPException(404, "Connecteur inconnu")
+    if body.client_id is not None or body.client_secret is not None:
+        saved = store.get(f"secret:{key}", {})
+        store.set(f"secret:{key}", {k: (getattr(body, k) or saved.get(k) or "").strip() for k in ("client_id", "client_secret")})
+    if body.enabled is not None:
+        if body.enabled and key == "francetravail" and not store.get(f"secret:{key}", {}).get("client_secret"):
+            raise HTTPException(400, "Renseignez d'abord l'identifiant et la clé")
+        engine.update_network(key, enabled=body.enabled)
+        if body.enabled:
+            engine.ask(f"net:{key}")
+    return {"ok": True}
+
+
+@app.post("/api/run/{what}")
+def run(what: str):
+    if not re.fullmatch(r"all|(site|search):\d+|net:[a-z]+", what):
+        raise HTTPException(404, "Passage inconnu")
+    return {"queued": engine.ask(what)}
+
+
+@app.get("/api/notify-services")
+def notify_services():
+    return engine.ha_services()
+
+
+@app.put("/api/settings")
+def settings_update(body: Settings):
+    if body.notify_mode in ("ntfy", "webhook") and not re.match(r"https?://", body.notify_url):
+        raise HTTPException(422, "Indiquez l'adresse d'envoi (http ou https)")
+    store.set("settings", body.model_dump())
+    return {"ok": True}
+
+
+@app.post("/api/notify-test")
+def notify_test():
+    engine.send("NidoJob", "Les notifications fonctionnent.")
+    return {"ok": True}

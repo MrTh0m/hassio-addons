@@ -1,0 +1,14 @@
+# Installation sans Home Assistant. Lancer avec : docker compose up -d --build
+services:
+  nidojob:
+    build: .
+    container_name: nidojob
+    restart: unless-stopped
+    environment:
+      # Obligatoire hors Home Assistant : sans mot de passe, l'accès est refusé.
+      NIDOJOB_PASSWORD: ${NIDOJOB_PASSWORD:?définissez NIDOJOB_PASSWORD dans un fichier .env}
+      TZ: Europe/Paris
+    ports:
+      - "8099:8099"
+    volumes:
+      - ./data:/data

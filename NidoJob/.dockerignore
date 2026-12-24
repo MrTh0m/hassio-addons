@@ -1,0 +1,7 @@
+**/__pycache__
+.pytest_cache
+tests
+tools
+data
+.env
+*.md

@@ -1,0 +1,5 @@
+configuration:
+  log_level:
+    name: Log level
+    description: >-
+      Level of detail of the log. Everything else is set in the add-on page.
