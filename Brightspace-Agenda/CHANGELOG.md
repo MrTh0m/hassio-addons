@@ -1,5 +1,22 @@
 # Changelog - addon Brightspace Agenda
 
+## 1.3.0 - 2026-12-24
+
+Mise à jour de l'application embarquée vers la **v46**. Aucun changement dans
+l'addon lui-même : la version est incrémentée pour que Home Assistant propose
+la mise à jour et récupère le code de l'app.
+
+Nouveautés utiles dans l'addon :
+
+- Un lien de partage complet (`https://…/index.html?share=TOKEN`) est reconnu
+  quel que soit le champ où il est collé, avec ou sans `https://`.
+- Connexion par mot de passe à un autre serveur : une adresse terminée par
+  `/index.html` est acceptée.
+- Correction du mode lecture seule, qui affichait « Invité » après un
+  rechargement sans `?share=` dans l'adresse.
+
+Les v44 et v45 ne concernent que la version en ligne. Aucune migration.
+
 ## 1.2.1 - 2026-11-11
 
 Reconstruction pour embarquer l'`api.php` corrigé le même jour (après la
