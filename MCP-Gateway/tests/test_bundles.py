@@ -129,8 +129,8 @@ def store(tmp_path, repo):
 
 
 def test_catalog_urls():
-    assert bd.catalog_url("https://github.com/MrTh0m/mcp-bundles") == \
-        "https://raw.githubusercontent.com/MrTh0m/mcp-bundles/HEAD/catalog.json"
+    assert bd.catalog_url("https://github.com/nidobyte-fr/mcp-bundles") == \
+        "https://raw.githubusercontent.com/nidobyte-fr/mcp-bundles/HEAD/catalog.json"
     assert bd.catalog_url("https://github.com/a/b.git/") == "https://raw.githubusercontent.com/a/b/HEAD/catalog.json"
     assert bd.catalog_url("https://example.org/x/catalog.json") == "https://example.org/x/catalog.json"
     assert bd.catalog_url("https://registry.example.org") == \
@@ -431,7 +431,7 @@ def test_moved_repository_is_read_at_its_new_address(tmp_path, monkeypatch):
 def test_author_of_own_and_third_party():
     from gateway import bundles as b
     repo = "https://github.com/nidobyte-fr/mcp-bundles"
-    own = b.author_of({"websiteUrl": "https://github.com/MrTh0m/mcp-bundles/tree/main/bundles/omada",
+    own = b.author_of({"websiteUrl": "https://github.com/nidobyte-fr/mcp-bundles/tree/main/bundles/omada",
                        "repository": {"url": repo}}, {}, repo)
     assert own["own"] and own["name"] == "nidobyte-fr"
     third = b.author_of({"websiteUrl": "https://github.com/atom2ueki/mcp-server-synology",
