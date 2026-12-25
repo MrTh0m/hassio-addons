@@ -193,3 +193,23 @@ def test_fiche_sans_boutons_ni_autres_offres(micro):
     assert "\n-\n" not in text and detail["contract"] == "CDI"
     if micro:
         assert text.startswith("Vous encadrez") and detail["company"] == "Atelier du Nord"
+
+
+def test_liste_france_travail():
+    """Cartes telles que le site les publie : employeur, lieu et extrait."""
+    card = """<li class="result" data-id-offre="{0}"><a class="media" href="/offres/recherche/detail/{0}" title="{1}"><div class="media-left"><span class="deja-vu sr-only">(déjà vu)</span></div>
+<div class="media-body"><h2 class="t4 media-heading">\n{1}\n</h2><p class="subtext">\n{2} - <span>50 - Cherbourg-en-Cotentin</span></p><p class="description">{3}</p>
+<p class="contrat visible-xs-inline-block">CDI\n - Non renseigné</p><p class="date">\nPublié il y a 2 jours\n</p></div><div class="media-right"><p class="contrat">CDI<br/>Non renseigné</p></div></a></li>"""
+    text = "Au sein du pôle technique, vous prenez en charge la configuration des interfaces du projet, avec Python..."
+    html = "<ul>" + "".join(card.format(*row) for row in (("217AAAA", "Ingénieur configuration F/H", "Atelier-Nord\n", text), ("9687238", "Tech Lead H/F", "", text), ("217CCCC", "Technicien réseau H/F", "Boîte & Cie", "Court"))) + "</ul>"
+    offers, _ = generic.offers_in(html, "https://candidat.francetravail.fr/offres/recherche?lieux=50D")
+    assert [o["title"] for o in offers] == ["Ingénieur configuration F/H", "Tech Lead H/F", "Technicien réseau H/F"]
+    assert [o["company"] for o in offers] == ["Atelier-Nord", None, "Boîte & Cie"]
+    assert offers[0]["excerpt"] == text and offers[2]["excerpt"] is None
+    assert all(o["location"] == "50 - Cherbourg-en-Cotentin" and contracts_in(o["contract"]) == ["CDI"] and o["posted"] for o in offers)
+
+
+def test_fiche_avec_une_seule_suggestion():
+    page = '<h1>Soudeur H/F</h1><p>Vous soudez des tuyaux en atelier.</p><h2>D\'autres offres</h2><ul><li class="result"><a href="/offres/detail/217AAAA"><h3>Officier de sécurité F/H</h3><p>Un tout autre métier.</p></a></li></ul><a href="#">Afficher plus d\'offres</a>'
+    text = generic.read_detail(f"<html><body>{page}</body></html>", "https://emploi.exemple.fr/offres/detail/217WXYZ")["description"]
+    assert text == "Vous soudez des tuyaux en atelier."

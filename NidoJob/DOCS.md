@@ -133,6 +133,7 @@ filtre. Un filtre sans titre, mot-clé ni entreprise n'est pas envoyé.
 **France Travail** n'a pas de connecteur : les règles de son API excluent la recherche d'emploi
 personnelle. Vous pouvez faire une recherche précise sur candidat.francetravail.fr (lieu,
 domaine, date de création, sans mot-clé) et ajouter son adresse dans **Entreprises**.
+NidoJob y lit l'employeur et un extrait ; le texte complet s'ouvre avec **Voir l'annonce**.
 
 Vous êtes responsable du respect des conditions d'utilisation des sites que vous
 activez. L'outil est prévu pour un usage personnel, à faible volume.

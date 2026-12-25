@@ -64,7 +64,7 @@ def evaluate(search: dict, offer: dict) -> list[str] | None:
         elif not set(search["contracts"]) & set(offer["contracts"]):
             return None
     if search["keywords"]:
-        body = title + norm(offer.get("description")).split()
+        body = title + norm(offer.get("description") or offer.get("excerpt")).split()
         if not any(has(t, body) for t in search["keywords"]):
             if offer.get("description"):
                 return None

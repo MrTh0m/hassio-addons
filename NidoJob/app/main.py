@@ -18,7 +18,7 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
-from . import VERSION, geo, networks
+from . import VERSION, geo, networks, sites
 from .engine import Engine
 from .matching import evaluate, has
 from .net import FetchError
@@ -252,7 +252,7 @@ def offers_find(body: Find):
     terms = [t[:100] for t in body.terms]
     found, unread = [], []
     for offer in store.matched(body.everything):
-        words = norm(" ".join(filter(None, (offer["title"], offer["company"], offer["location"])))).split() + norm(offer["description"]).split()
+        words = norm(" ".join(filter(None, (offer["title"], offer["company"], offer["location"])))).split() + norm(offer["description"] or offer["excerpt"]).split()
         if any(has(t, words) for t in terms):
             found.append(offer["id"])
         elif not offer["description"]:
@@ -271,7 +271,10 @@ def offer_detail(offer_id: int):
 def _detail(offer: dict) -> dict:
     kind = next((s["kind"] for s in store.sites() if offer["source"] == f"site:{s['id']}"), "")
     source = kind in ("page", "sitemap", "rss") or offer["source"] == "net:hellowork" or bool(offer["raw"].get("detail"))
-    return {"description": offer["description"], "last_seen": offer["last_seen"], "readable": source and not offer["description"], "again": source and bool(offer["description"])}
+    # Leur page ne contient pas le texte : un script du site le charge dans le navigateur. Inutile de la demander.
+    script = sites.is_board(offer["url"])
+    source = source and not script
+    return {"description": offer["description"], "excerpt": offer["excerpt"], "script": script, "last_seen": offer["last_seen"], "readable": source and not offer["description"], "again": source and bool(offer["description"])}
 
 
 @app.post("/api/offers/{offer_id}/read")

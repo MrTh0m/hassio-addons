@@ -60,12 +60,14 @@ class Store:
                 db.execute("ALTER TABLE searches ADD COLUMN collected TEXT")
             if "due" not in {r[1] for r in db.execute("PRAGMA table_info(offers)")}:
                 db.execute("ALTER TABLE offers ADD COLUMN due TEXT")
+            if "excerpt" not in {r[1] for r in db.execute("PRAGMA table_info(offers)")}:
+                db.execute("ALTER TABLE offers ADD COLUMN excerpt TEXT")
             # Connecteur retiré en 0.3.3 : sa clé ne doit pas rester sur l'installation.
             db.execute("DELETE FROM settings WHERE key='secret:francetravail'")
-            if db.execute("PRAGMA user_version").fetchone()[0] < 1:
-                # Fiches lues avant 0.3.4 : boutons et autres offres mêlés au texte, site pris pour l'employeur. Relues à l'ouverture.
+            if db.execute("PRAGMA user_version").fetchone()[0] < 2:
+                # La page d'une offre France Travail ne contient pas son texte : ce qui en a été lu n'était que des boutons et d'autres offres.
                 db.execute("UPDATE offers SET description=NULL, detailed=0, company=NULL WHERE url LIKE 'https://candidat.francetravail.fr/%'")
-                db.execute("PRAGMA user_version=1")
+                db.execute("PRAGMA user_version=2")
 
     @property
     def db(self) -> sqlite3.Connection:
@@ -182,7 +184,7 @@ class Store:
                 values = {
                     "url": o["url"], "title": o["title"], "company": o.get("company") or company or (old["company"] if old else None), "location": o.get("location"),
                     "contracts": json.dumps(contracts, ensure_ascii=False), "remote": remote, "posted": sane_date(o.get("posted")),
-                    "description": description, "terms": json.dumps(sorted(terms), ensure_ascii=False), "last_seen": stamp,
+                    "description": description, "excerpt": o.get("excerpt") or (old["excerpt"] if old else None), "terms": json.dumps(sorted(terms), ensure_ascii=False), "last_seen": stamp,
                     "closed": 0, "missing": 0, "raw": json.dumps({k: o[k] for k in ("detail", "rough", "contract", "direct") if o.get(k)})}
                 if old and old["detailed"]:
                     # La page de l'offre a déjà été lue : ses informations sont plus complètes que la liste.

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.5
+
+- France Travail : l'employeur et un extrait de l'annonce sont lus dans la liste, pendant la
+  collecte. Les fiches ne sont plus demandées : leur page ne contient pas le texte, chargé
+  ensuite par un script du site. Relancez une collecte pour compléter les offres déjà en base.
+- L'extrait compte dans la recherche par mots-clés, aussi pour les flux RSS et les autres sites
+  qui en affichent un dans leur liste.
+- Une offre suggérée seule en bas d'une fiche n'est plus prise pour l'annonce.
+
 ## 0.3.4
 
 - Fiches : les boutons du site, le titre répété et les autres offres suggérées ne sont plus

@@ -17,12 +17,8 @@ LONG_LIST = 20       # au-delà, la collecte peut être ciblée par les filtres
 SEARCH_PAGES = 20    # pages lues par mot cherché
 
 
-# Sites qui publient les offres de nombreux employeurs : leur nom n'est pas celui de l'entreprise.
-BOARDS = {"candidat.francetravail.fr"}
-
-
 def is_board(url: str) -> bool:
-    return urlsplit(url).hostname in BOARDS
+    return urlsplit(url).hostname in generic.BOARDS
 
 
 def refuse_challenge(html: str, url: str) -> None:

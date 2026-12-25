@@ -78,7 +78,8 @@ def _shape(url: str) -> str | None:
             out.append(segment.lower())
     # /offre/titre-du-poste/12345 et /offre/comptable/12345 ont la même forme.
     if len(out) >= 2 and out[-1] == "*" and variable and not JOB_WORDS.search(out[-2]):
-        if re.fullmatch(r"\d+", segments[-1]):
+        # Un mot fixe comme /detail/ n'est pas un titre : /detail/12345 et /detail/217ABCD vont ensemble.
+        if re.fullmatch(r"\d+", segments[-1]) and not re.fullmatch(r"(details?|view|show|fiche|id|item|page|p)", out[-2]):
             out[-2] = "*"
     keys = []
     for key, value in parse_qsl(parts.query):
@@ -173,6 +174,20 @@ def _details(card: Tag, title: str) -> dict:
     return {"location": location or guess, "contract": contract, "posted": posted}
 
 
+def _summary(card: Tag) -> str | None:
+    """Extrait de l'annonce affiché dans la liste."""
+    tag = card.find(class_=re.compile(r"(^|[-_])(description|excerpt|extrait|resume|summary|snippet)($|[-_])", re.I))
+    text = squash(tag.get_text(" ")) if tag else ""
+    return text[:600] if len(text) >= 40 else None
+
+
+def _employer(card: Tag) -> str | None:
+    """Employeur d'une carte « Employeur - <span>lieu</span> » (France Travail)."""
+    line = card.find(class_="subtext")
+    name = squash("".join(str(n) for n in line.contents if not isinstance(n, Tag))) if line else ""
+    return name.rstrip(" -") or None
+
+
 def offers_in(html: str, url: str, soup: BeautifulSoup | None = None) -> tuple[list[dict], str | None]:
     """Offres trouvées dans une page et forme des adresses retenue."""
     soup = soup or soup_of(html)
@@ -219,7 +234,7 @@ def offers_in(html: str, url: str, soup: BeautifulSoup | None = None) -> tuple[l
     if not best or best_score < 4:
         return [], None
     shape, rows = best
-    return [{"id": target, "url": target, "title": title, **_details(card, title)}
+    return [{"id": target, "url": target, "title": title, "excerpt": _summary(card), "company": _employer(card) if urlsplit(url).hostname in BOARDS else None, **_details(card, title)}
             for target, card, title in rows if len(title) >= 3], shape
 
 
@@ -443,10 +458,12 @@ _LABELS = {
 }
 
 
+# Sites qui publient les offres de nombreux employeurs : leur nom n'est pas celui de l'entreprise.
+BOARDS = {"candidat.francetravail.fr"}
 # Boutons et mentions qui entourent l'annonce, sans rapport avec le poste.
 _ACTION = re.compile(r"^(aide|retour( .*)?|postuler( (a|en|sur|avec|maintenant|directement)\b.{0,160})?|je postule|apply( now)?|(ajouter|enregistrer|sauvegarder) .*(selection|favoris?|offre)( .*)?|offre ajoutee .*|"
                      r"envoyer (a|par) .{0,30}|partager( .{0,40})?|share|voir plus d options de partage|imprimer|signaler( .{0,40})?|localiser|deja vu|"
-                     r"le (detail|lieu de travail) de l offre .*|copier le lien|facebook|linkedin|twitter|x|whatsapp|e mail)$")
+                     r"le (detail|lieu de travail) de l offre .*|copier le lien|afficher plus d offres|voir plus d offres|facebook|linkedin|twitter|x|whatsapp|e mail)$")
 _OTHERS = re.compile(r"^(d autres offres|offres similaires|(ces|autres) offres|offres (qui|susceptibles)|vous aimerez|similar jobs|decouvrez d autres|nos autres offres)\b")
 
 
@@ -460,11 +477,14 @@ def _only_the_job(root: Tag, url: str) -> None:
         return
     links = [a for a in root.find_all("a", href=True) if canonical(urljoin(url, a["href"])) != here and _shape(urljoin(url, a["href"])) == shape]
     group = {canonical(urljoin(url, a["href"])) for a in links}
-    if len(group) < 2:
+    if len(group) == 1:
+        # Une seule suggestion : sa carte est l'élément de liste qui la porte.
+        for link in links:
+            if not link.decomposed:
+                (link.find_parent(["li", "article", "tr"]) or link).decompose()
         return
+    cards = []
     for link in links:
-        if link.decomposed:
-            continue
         card = link
         # La carte s'arrête avant le bloc commun à toutes les offres, ou avant un texte trop long pour être une carte.
         while isinstance(card.parent, Tag) and card.parent is not root and len(card.parent.get_text(" ", strip=True)) < 1500:
@@ -472,7 +492,10 @@ def _only_the_job(root: Tag, url: str) -> None:
             if len(around & group) > 1 or card.parent.find(["h1", "main"]) or card.parent.find(attrs={"itemprop": "description"}):
                 break
             card = card.parent
-        card.decompose()
+        cards.append(card)
+    for card in cards:
+        if not card.decomposed:
+            card.decompose()
 
 
 def _clean_lines(text: str, title: str | None) -> str:

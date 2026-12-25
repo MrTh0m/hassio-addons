@@ -390,20 +390,37 @@ def test_cle_du_connecteur_retire_effacee(tmp_path):
 def test_site_a_plusieurs_employeurs(client, web, monkeypatch):
     """Le nom du site n'est pas celui de l'employeur ; il est lu dans la fiche, puis gardé."""
     from app import sites
-    monkeypatch.setattr(sites, "BOARDS", {"127.0.0.1"})
+    monkeypatch.setattr(sites.generic, "BOARDS", {"127.0.0.1"})
     client.post("/api/searches", json={"name": "Atelier", "titles": ["soudeur"]})
     site, _ = add_site(client, web.url + "/petit/", "Portail")
     offer = client.get("/api/offers").json()[0]
     assert offer["company"] is None
-    read = sites.generic.read_detail
-    monkeypatch.setattr(sites.generic, "read_detail", lambda *a: {**read(*a), "company": "Atelier du Nord"})
+    # Le texte n'est pas dans la page : elle n'est jamais demandée.
+    detail = client.get(f"/api/offers/{offer['id']}").json()
+    assert detail["script"] and not detail["readable"] and not detail["again"]
+    assert client.post(f"/api/offers/{offer['id']}/read?again=1").json()["description"] is None
+
+
+def test_relire_une_annonce(client, web, monkeypatch):
+    from app import sites
+    client.post("/api/searches", json={"name": "Atelier", "titles": ["soudeur"]})
+    add_site(client, web.url + "/petit/", "Petit")
+    offer = client.get("/api/offers").json()[0]
     assert not client.get(f"/api/offers/{offer['id']}").json()["again"]
     assert client.post(f"/api/offers/{offer['id']}/read").json()["again"]
-    collect(client, f"site:{site}")
-    assert client.get("/api/offers").json()[0]["company"] == "Atelier du Nord"
+    read = sites.generic.read_detail
     monkeypatch.setattr(sites.generic, "read_detail", lambda *a: {**read(*a), "description": "Texte relu"})
-    assert "Texte relu" not in client.post(f"/api/offers/{offer['id']}/read").json()["description"]
+    assert client.post(f"/api/offers/{offer['id']}/read").json()["description"] != "Texte relu"
     assert client.post(f"/api/offers/{offer['id']}/read?again=1").json()["description"] == "Texte relu"
+
+
+def test_extrait_dans_les_mots_cles(client):
+    from app.matching import evaluate
+    search = {**main.SEARCH_DEFAULT, "keywords": ["python"]}
+    offer = {"title": "Ingénieur", "company": None, "excerpt": "Vous codez en Python...", "description": None}
+    assert evaluate(search, offer) == []
+    assert evaluate(search, {**offer, "excerpt": "Vous codez..."}) == ["mots-clés"]  # la suite est inconnue
+    assert evaluate(search, {**offer, "description": "Vous codez en Java"}) is None
 
 
 def test_anciennes_fiches_france_travail_a_relire(tmp_path):

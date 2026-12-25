@@ -34,7 +34,7 @@ HTML = f"""<body><header><nav aria-label="Menu principal"><ul><li><a href="{BASE
 def test_liste():
     soup = generic.soup_of(HTML)
     offers, _ = generic.offers_in(HTML, f"{BASE}/SearchJobs", soup)
-    assert offers == [
+    assert [{k: v for k, v in o.items() if k not in ("excerpt", "company")} for o in offers] == [
         {"id": f"{BASE}/JobDetail/Responsable-Des-Autorisations-de-Travail-RDAT/17525", "url": f"{BASE}/JobDetail/Responsable-Des-Autorisations-de-Travail-RDAT/17525",
          "title": "Responsable Des Autorisations de Travail (RDAT) F/H", "location": "Manche, France", "contract": "CDI", "posted": "2026-12-10"},
         {"id": f"{BASE}/JobDetail/Contr-leur-de-projets/17730", "url": f"{BASE}/JobDetail/Contr-leur-de-projets/17730",

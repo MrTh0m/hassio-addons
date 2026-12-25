@@ -63,7 +63,7 @@ def _item(node, base: str) -> dict | None:
     return {"id": values.get("guid") or values.get("id") or generic.canonical(url), "url": url, "title": title.strip()[:300], "company": _company(description),
             "location": location, "contract": contract, "remote": detail["remote"],
             "posted": parse_date(values.get("pubdate") or values.get("published") or values.get("date") or values.get("updated")),
-            "description": description if len(description) >= FULL_TEXT else None}
+            "excerpt": description[:600] or None, "description": description if len(description) >= FULL_TEXT else None}
 
 
 def parse(content: bytes, base: str) -> tuple[str | None, list[dict]]:

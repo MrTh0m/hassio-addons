@@ -400,7 +400,9 @@ async function openOffer(o) {
         if (mine === seq) dlg.addEventListener("close", () => draw(), { once: true }); else draw();
       }
       if (r.description) desc.replaceChildren(...readable(r.description, o.title), r.again ? h("button", { class: "btn small", style: "margin-top:12px", onclick: () => read(true) }, "Relire l'annonce sur le site") : "");
-      else desc.textContent = "Cette source ne fournit pas la description. Ouvrez l'annonce sur le site pour la lire.";
+      else desc.replaceChildren(r.excerpt ? h("p", null, r.excerpt) : "", h("p", { class: "muted small" }, r.script
+        ? (r.excerpt ? "Extrait donné par la liste d'offres. " : "Lancez une collecte pour obtenir l'extrait de cette annonce. ") + "Ce site n'affiche le texte complet que dans un navigateur : cliquez sur « Voir l'annonce »."
+        : "Cette source ne fournit pas la description. Ouvrez l'annonce sur le site pour la lire."));
     } catch (e) {
       if (again) { desc.replaceChildren(...old); toast("Annonce non relue : " + e.message); }
       else desc.replaceChildren(h("div", { class: "note err" }, "Description non lue : " + e.message), "Vous pouvez ouvrir l'annonce sur le site.");
