@@ -10,7 +10,7 @@ def main() -> None:
         from jobspy import scrape_jobs
         frame = scrape_jobs(**request)
         errors = frame.attrs.get("errors") or {}
-        columns = [c for c in ("id", "job_url", "title", "company", "location", "job_type", "is_remote", "date_posted", "description")
+        columns = [c for c in ("id", "job_url", "job_url_direct", "title", "company", "location", "job_type", "is_remote", "date_posted", "description")
                    if c in frame.columns]
         rows = json.loads(frame[columns].to_json(orient="records", date_format="iso")) if len(frame) else []
         result = {"rows": rows, "error": "; ".join(map(str, errors.values())) or None}

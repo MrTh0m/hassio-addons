@@ -38,6 +38,25 @@ def soup_of(html: str) -> BeautifulSoup:
     return soup
 
 
+# Marques laissées par les pages de contrôle des protections courantes.
+_CHALLENGE = re.compile(r"(cf-chl-|/cdn-cgi/challenge-platform|_Incapsula_Resource|captcha-delivery\.com|px-captcha|awswaf\.com|"
+                        r"<title>\s*(just a moment|un instant|access denied|attention required))", re.I)
+
+
+def is_challenge(html: str) -> bool:
+    """Page de contrôle anti-robot servie à la place du contenu, souvent avec un code 200."""
+    text = re.sub(r"(?is)<(script|style|noscript)\b.*?</\1>", " ", html)
+    words = len(re.sub(r"<[^>]+>", " ", text).split())
+    if words > 120:
+        return False
+    if _CHALLENGE.search(html):
+        return True
+    # Presque aucun texte, pas de titre, et un gros script illisible dans la page elle-même.
+    inline = max((len(s) for s in re.findall(r"(?is)<script(?![^>]*\bsrc=)(?![^>]*json)[^>]*>(.*?)</script>", html)), default=0)
+    title = re.search(r"(?is)<title[^>]*>\s*\S.*?</title>", html)
+    return words < 15 and not title and inline > 20000
+
+
 def canonical(url: str) -> str:
     """Adresse stable d'une offre : sans suivi ni ancre."""
     parts = urlsplit(url)
@@ -292,7 +311,7 @@ def offers_in_json(soup: BeautifulSoup, url: str) -> list[dict]:
 def total_in(soup: BeautifulSoup) -> int | None:
     """Total annoncé par la page : « 1-6 de 754 résultats », « 128 offres »."""
     text = squash(soup.get_text(" "))
-    for pattern in (r"\d+\s*[-–à]\s*\d+\s*(?:de|sur|of)\s*(\d[\d\s\u202f.,]*)", r"(\d[\d\s\u202f]*)\s*(?:offres?|résultats?|postes?|jobs?|results?|emplois?)\b"):
+    for pattern in (r"(?:offres?|résultats?|postes?|jobs?|results?)\s+(?:sur|of)\s+(\d[\d\s\u202f]*)", r"\d+\s*[-–à]\s*\d+\s*(?:de|sur|of)\s*(\d[\d\s\u202f.,]*)", r"(\d[\d\s\u202f]*)\s*(?:offres?|résultats?|postes?|jobs?|results?|emplois?)\b"):
         match = re.search(pattern, text, re.I)
         if match:
             number = re.sub(r"\D", "", match[1])

@@ -1,6 +1,7 @@
 import pytest
 
 from app import generic, net, sites
+from app.text import contracts_in
 from app.net import Client, FetchError, Robots
 from tests.fake_sites import STATE
 
@@ -10,7 +11,8 @@ def analyse(web, path):
         return sites.analyse(client, web.url + path)
 
 
-def test_accueil_puis_liste_paginee_avec_recherche(web):
+def test_accueil_puis_liste_paginee_avec_recherche(web, monkeypatch):
+    monkeypatch.setattr(sites, "MAX_PAGES", 40)
     found = analyse(web, "/accueil")
     assert found["kind"] == "page" and found["total"] == 300 and len(found["offers"]) == 6
     assert "{}" in found["config"]["search"]  # 50 pages : la recherche du site est utilisée
@@ -19,7 +21,8 @@ def test_accueil_puis_liste_paginee_avec_recherche(web):
     assert first["contract"] == "CDI" and first["posted"] == "2026-11-01" and "source=" not in first["id"]
 
 
-def test_collecte_par_la_recherche_du_site(web):
+def test_collecte_par_la_recherche_du_site(web, monkeypatch):
+    monkeypatch.setattr(sites, "MAX_PAGES", 40)
     found = analyse(web, "/grand/SearchJobs")
     with Client() as client:
         offers, complete, total = sites.collect(client, {"kind": found["kind"], "config": found["config"]}, ["chef projet"])
@@ -27,8 +30,7 @@ def test_collecte_par_la_recherche_du_site(web):
     assert sum("Chef de projet" in o["title"] for o in offers) == 30
 
 
-def test_pagination_lue_en_entier(web, monkeypatch):
-    monkeypatch.setattr(sites, "MAX_PAGES", 60)
+def test_pagination_lue_en_entier(web):
     with Client() as client:
         offers, complete, total = sites.collect(client, {"kind": "page", "config": {"list_url": web.url + "/grand/SearchJobs"}}, [])
     assert len(offers) == 300 and complete and total == 300
@@ -122,3 +124,40 @@ def test_source_vide_conserve_les_offres(web, store):
         assert store.site(site_id)["offers"] == 4
     finally:
         STATE["petit"] = 5
+
+
+def test_site_protege_annonce_clairement(web):
+    with pytest.raises(FetchError, match="protégé contre la lecture automatique"):
+        analyse(web, "/protege/")
+    assert not generic.is_challenge('<html><head><title>Emploi</title><script src="/app.js"></script></head><body><div id="root"></div></body></html>')
+    assert generic.is_challenge("<html><head><title>Just a moment...</title></head><body></body></html>")
+
+
+def test_references_melangees(web):
+    found = analyse(web, "/protege/liste")
+    assert len(found["offers"]) == 3 and not found["complete"]
+    assert [contracts_in(o["title"]) for o in found["offers"]] == [["Stage"], ["CDI"], ["CDI"]]
+
+
+COLLE = """<html><body><!--StartFragment--><a href="https://www.exemple.fr/fr/presse">Presse</a><a href="https://www.exemple.fr/fr/talents/login">Espace candidat</a><p>2 résultats sur 602</p>
+<div class="card-type type-job"><h3><a href="https://www.exemple.fr/fr/talents/offer/2026-54913" title="Voir plus"> STAGE - Pilotage production (Centre d'Essais) - H/F</a></h3><p>Qualité et progrès</p>
+<p><span>Type de contrat</span> Stagiaire </p><p><span>Localisation du contrat</span> France, Nantes </p></div>
+<div class="card-type type-job"><h3><a href="https://www.exemple.fr/fr/talents/offer/P2027-000140-1" title="Voir plus">CDI - Mécanicien naval monteur-ajusteur - F/H</a></h3><p>Production</p>
+<p><span>Type de contrat</span> CDI </p><p><span>Localisation du contrat</span> France, Cherbourg-en-Cotentin </p></div>
+<a href="https://www.exemple.fr/fr/nous-rejoindre?page=1">Page suivante</a><!--EndFragment--></body></html>"""
+
+
+def test_page_collee():
+    found = sites.from_paste(COLLE, "www.exemple.fr/fr/nous-rejoindre")
+    assert [(o["title"], o["location"], contracts_in(o["contract"])) for o in found["offers"]] == [
+        ("STAGE - Pilotage production (Centre d'Essais) - H/F", "France, Nantes", ["Stage"]),
+        ("CDI - Mécanicien naval monteur-ajusteur - F/H", "France, Cherbourg-en-Cotentin", ["CDI"])]
+    assert found["kind"] == "import" and generic.total_in(generic.soup_of(COLLE)) == 602
+    with pytest.raises(FetchError, match="Aucune offre reconnue"):
+        sites.from_paste("<p>Bonjour</p>", "https://www.exemple.fr")
+
+
+def test_arret_demande(web):
+    seen = []
+    with Client(stopped=lambda: len(seen) >= 3 or bool(seen.append(1))) as client, pytest.raises(net.Stopped):
+        sites.collect(client, {"kind": "page", "config": {"list_url": web.url + "/grand/SearchJobs"}}, [])

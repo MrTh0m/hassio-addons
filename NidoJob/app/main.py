@@ -142,6 +142,7 @@ class Place(BaseModel):
 class Search(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     titles: list[str] = Field([], max_length=20)
+    companies: list[str] = Field([], max_length=20)
     keywords: list[str] = Field([], max_length=30)
     exclude: list[str] = Field([], max_length=40)
     places: list[Place] = Field([], max_length=10)
@@ -155,7 +156,7 @@ class Search(BaseModel):
 
     def data(self) -> dict:
         data = self.model_dump(include=set(SEARCH_DEFAULT))
-        for key in ("titles", "keywords", "exclude"):
+        for key in ("titles", "companies", "keywords", "exclude"):
             data[key] = list(dict.fromkeys(t.strip()[:100] for t in data[key] if t.strip()))
         _, _, deps, _, regions, _ = geo._data()
         for place in data["places"]:
@@ -175,6 +176,17 @@ class SiteChange(BaseModel):
     enabled: bool | None = None
 
 
+class Paste(BaseModel):
+    url: str = Field(min_length=4, max_length=2000)
+    html: str = Field(min_length=1, max_length=8_000_000)
+
+
+class Collect(BaseModel):
+    sources: list[str] | None = Field(None, max_length=500)
+    filters: list[int] | None = Field(None, max_length=200)
+    targeted: list[int] = Field([], max_length=500)
+
+
 class Url(BaseModel):
     url: str = Field(min_length=4, max_length=2000)
 
@@ -191,7 +203,7 @@ class Network(BaseModel):
 
 
 class Settings(BaseModel):
-    every: int = Field(12, ge=3, le=168)
+    auto: int = Field(0, ge=0, le=720)
     notify_mode: Literal["ha", "ntfy", "webhook", "off"] = "ha"
     notify_service: str = Field("", pattern=r"^[a-z0-9_]*$", max_length=120)
     notify_url: str = Field("", max_length=500)
@@ -203,16 +215,17 @@ def state():
     settings = engine.settings()
     return {"version": VERSION, "addon": ADDON, "running": engine.state["running"], "step": engine.state["step"],
             "last_run": engine.state["last_run"], "next_run": engine.state["next_run"], "searches": store.searches(),
-            "sites": [{k: v for k, v in s.items() if k != "config"} for s in store.sites()],
+            "sites": [{**{k: v for k, v in s.items() if k != "config"}, "pages": s["config"].get("pages"), "can_target": bool(s["config"].get("search"))}
+                      for s in store.sites()],
             "networks": [{"key": k, **{x: networks.NETWORKS[k][x] for x in ("name", "note")}, **v,
                           "ready": k != "francetravail" or bool(store.get("secret:francetravail", {}).get("client_secret"))}
                          for k, v in engine.network_config().items()],
-            "settings": settings, "contracts": CONTRACTS, "notify_error": store.get("notify_error")}
+            "settings": settings, "contracts": CONTRACTS, "stored": store.db.execute("SELECT COUNT(*) FROM offers WHERE closed=0").fetchone()[0], "notify_error": store.get("notify_error")}
 
 
 @app.get("/api/offers")
 def offers():
-    out = store.matched()
+    out = [dict(o) for o in store.matched()]
     for offer in out:
         text = offer.pop("description") or ""
         offer["excerpt"] = re.sub(r"\s+", " ", text)[:220]
@@ -225,7 +238,23 @@ def offer_detail(offer_id: int):
     found = store.offers("id=?", (offer_id,))
     if not found:
         raise HTTPException(404, "Offre introuvable")
-    return {"description": found[0]["description"], "first_seen": found[0]["first_seen"], "last_seen": found[0]["last_seen"]}
+    return _detail(found[0])
+
+
+def _detail(offer: dict) -> dict:
+    kind = next((s["kind"] for s in store.sites() if offer["source"] == f"site:{s['id']}"), "")
+    readable = not offer["description"] and (kind in ("page", "sitemap") or bool(offer["raw"].get("detail")))
+    return {"description": offer["description"], "last_seen": offer["last_seen"], "readable": readable}
+
+
+@app.post("/api/offers/{offer_id}/read")
+def offer_read(offer_id: int):
+    found = store.offers("id=?", (offer_id,))
+    if not found:
+        raise HTTPException(404, "Offre introuvable")
+    if _detail(found[0])["readable"]:
+        engine.read_offer(found[0])
+    return _detail(store.offers("id=?", (offer_id,))[0])
 
 
 @app.post("/api/offers/status")
@@ -244,7 +273,7 @@ def search_create(body: Search):
 @app.put("/api/searches/{search_id}")
 def search_update(search_id: int, body: Search):
     if search_id not in {s["id"] for s in store.searches()}:
-        raise HTTPException(404, "Recherche introuvable")
+        raise HTTPException(404, "Filtre introuvable")
     store.save_search(search_id, body.name.strip(), body.data(), body.enabled, body.notify)
     return {"id": search_id}
 
@@ -285,7 +314,7 @@ def analysis_get(key: str):
     job = engine.analyses.get(key)
     if not job:
         raise HTTPException(404, "Analyse expirée")
-    out = {"done": job["done"], "step": job["step"], "error": job.get("error")}
+    out = {"done": job["done"], "step": job["step"], "error": job.get("error"), "protected": bool(job.get("protected"))}
     if job.get("result"):
         result = job["result"]
         out["result"] = {k: result[k] for k in ("method", "total", "company", "warning", "complete")}
@@ -304,8 +333,26 @@ def site_create(body: NewSite):
         raise HTTPException(409, "Ce site est déjà dans la liste")
     site_id = store.add_site(body.name.strip(), job["url"] if job["url"].startswith("http") else "https://" + job["url"],
                              result["kind"], result["method"], result["config"])
-    engine.ask(f"site:{site_id}")
+    # Les offres de l'aperçu rejoignent la base locale ; le reste vient avec la première collecte.
+    engine.add_offers(site_id, result["offers"])
     return {"id": site_id}
+
+
+@app.post("/api/analyses/paste")
+def analysis_paste(body: Paste):
+    return {"id": engine.paste(body.html, body.url)}
+
+
+@app.post("/api/sites/{site_id}/paste")
+def site_paste(site_id: int, body: Paste):
+    """Page suivante d'une entreprise suivie par copier-coller."""
+    site = store.site(site_id)
+    if not site or site["kind"] != "import":
+        raise HTTPException(404, "Site introuvable")
+    offers = engine.analyses[engine.paste(body.html, body.url)]["result"]["offers"]
+    before = site["offers"]
+    engine.add_offers(site_id, offers)
+    return {"read": len(offers), "added": store.site(site_id)["offers"] - before}
 
 
 @app.put("/api/sites/{site_id}")
@@ -336,16 +383,22 @@ def network_update(key: str, body: Network):
         if body.enabled and key == "francetravail" and not store.get(f"secret:{key}", {}).get("client_secret"):
             raise HTTPException(400, "Renseignez d'abord l'identifiant et la clé")
         engine.update_network(key, enabled=body.enabled)
-        if body.enabled:
-            engine.ask(f"net:{key}")
     return {"ok": True}
 
 
-@app.post("/api/run/{what}")
-def run(what: str):
-    if not re.fullmatch(r"all|(site|search):\d+|net:[a-z]+", what):
-        raise HTTPException(404, "Passage inconnu")
-    return {"queued": engine.ask(what)}
+@app.post("/api/collect")
+def collect(body: Collect):
+    if body.sources is None:
+        return {"queued": engine.ask("all", body.filters, body.targeted)}
+    if not body.sources or not all(re.fullmatch(r"site:\d+|net:[a-z]+", s) for s in body.sources):
+        raise HTTPException(422, "Choisissez au moins une source")
+    return {"queued": engine.ask(",".join(sorted(set(body.sources))), body.filters, body.targeted)}
+
+
+@app.post("/api/collect/stop")
+def collect_stop():
+    engine.cancel()
+    return {"ok": True}
 
 
 @app.get("/api/notify-services")

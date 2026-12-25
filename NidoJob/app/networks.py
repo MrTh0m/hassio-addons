@@ -27,7 +27,11 @@ MAX_TERMS, MAX_PLACES, RESULTS = 4, 3, 40
 
 def queries(search: dict) -> list[tuple[str, dict | None]]:
     """Requêtes (mots, lieu) d'une recherche. Le tri fin se fait ensuite, en local."""
-    terms = [t.replace('"', "").replace("*", "") for t in (search["titles"] or search["keywords"])][:MAX_TERMS]
+    clean = lambda values: [v.replace('"', "").replace("*", "") for v in values]  # noqa: E731
+    terms, companies = clean(search["titles"] or search["keywords"]), clean(search.get("companies") or [])
+    if companies:
+        terms = [f"{term} {company}" for term in terms for company in companies] or companies
+    terms = terms[:MAX_TERMS]
     places = [p for p in search["places"]][:MAX_PLACES] or [None]
     return [(term, place) for term in terms for place in places]
 
@@ -74,7 +78,7 @@ def _jobspy(key: str, term: str, place: dict | None) -> list[dict]:
             kind = None  # Indeed mélange stage et alternance : on lit le titre et la description
         out.append({"id": row["id"] or row["job_url"], "url": row["job_url"], "title": row["title"], "company": row.get("company"),
                     "location": row.get("location"), "contract": kind, "remote": bool(row.get("is_remote")) and key != "indeed",
-                    "posted": parse_date(row.get("date_posted")), "description": row.get("description")})
+                    "posted": parse_date(row.get("date_posted")), "direct": row.get("job_url_direct"), "description": row.get("description")})
     return out
 
 

@@ -8,7 +8,7 @@ import threading
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 
-from . import geo
+from . import generic, geo
 from .matching import evaluate
 from .text import contract_of, norm, sane_date, title_key
 
@@ -34,7 +34,7 @@ CREATE INDEX IF NOT EXISTS offers_source ON offers(source);
 CREATE INDEX IF NOT EXISTS matches_offer ON matches(offer_id);
 """
 STATUSES = ("nouvelle", "vue", "suivie", "postulee", "ecartee")
-SEARCH_DEFAULT = {"titles": [], "keywords": [], "exclude": [], "places": [], "contracts": [], "remote": False, "max_age": 0,
+SEARCH_DEFAULT = {"titles": [], "companies": [], "keywords": [], "exclude": [], "places": [], "contracts": [], "remote": False, "max_age": 0,
                   "sites": None, "networks": None}
 
 
@@ -47,8 +47,12 @@ class Store:
         self.path = path
         self.local = threading.local()
         self.write_lock = threading.RLock()
+        self.version = 0
+        self._matched: tuple[int, list[dict]] | None = None
         with self.write() as db:
             db.executescript(SCHEMA)
+            if "collected" not in {r[1] for r in db.execute("PRAGMA table_info(searches)")}:
+                db.execute("ALTER TABLE searches ADD COLUMN collected TEXT")
 
     @property
     def db(self) -> sqlite3.Connection:
@@ -64,6 +68,7 @@ class Store:
         with self.write_lock:
             with self.db as db:
                 yield db
+            self.version += 1
 
     # --- Réglages -----------------------------------------------------------
     def get(self, key: str, default=None):
@@ -107,11 +112,15 @@ class Store:
             LEFT JOIN matches m ON m.search_id=s.id LEFT JOIN offers o ON o.id=m.offer_id AND o.closed=0 AND o.status!='ecartee'
             GROUP BY s.id ORDER BY s.name COLLATE NOCASE""").fetchall()
         return [{**SEARCH_DEFAULT, **json.loads(r["data"]), "id": r["id"], "name": r["name"], "enabled": bool(r["enabled"]),
-                 "notify": bool(r["notify"]), "total": r["total"], "fresh": r["fresh"]} for r in rows]
+                 "notify": bool(r["notify"]), "collected": r["collected"], "total": r["total"], "fresh": r["fresh"]} for r in rows]
 
     def save_search(self, search_id: int | None, name: str, data: dict, enabled: bool, notify: bool) -> int:
         with self.write() as db:
             if search_id:
+                old = next(s for s in self.searches() if s["id"] == search_id)
+                if any(old[k] != data.get(k, SEARCH_DEFAULT[k]) for k in ("titles", "companies", "keywords", "places")):
+                    # Ce qui est demandé aux sites a changé : la base locale peut être incomplète.
+                    db.execute("UPDATE searches SET collected=NULL WHERE id=?", (search_id,))
                 db.execute("UPDATE searches SET name=?,data=?,enabled=?,notify=? WHERE id=?",
                            (name, json.dumps(data), enabled, notify, search_id))
             else:
@@ -120,6 +129,10 @@ class Store:
         # Les offres déjà collectées sont classées tout de suite, sans notification.
         self.rematch(search_ids=[search_id], quiet=True)
         return search_id
+
+    def mark_collected(self, search_ids: list[int]) -> None:
+        with self.write() as db:
+            db.executemany("UPDATE searches SET collected=? WHERE id=?", [(now(), i) for i in search_ids])
 
     def delete_search(self, search_id: int) -> None:
         with self.write() as db:
@@ -156,7 +169,7 @@ class Store:
                     "url": o["url"], "title": o["title"], "company": o.get("company") or company, "location": o.get("location"),
                     "contracts": json.dumps(contracts, ensure_ascii=False), "remote": remote, "posted": sane_date(o.get("posted")),
                     "description": description, "terms": json.dumps(sorted(terms), ensure_ascii=False), "last_seen": stamp,
-                    "closed": 0, "missing": 0, "raw": json.dumps({k: o[k] for k in ("detail", "rough", "contract") if o.get(k)})}
+                    "closed": 0, "missing": 0, "raw": json.dumps({k: o[k] for k in ("detail", "rough", "contract", "direct") if o.get(k)})}
                 if old and old["detailed"]:
                     # La page de l'offre a déjà été lue : ses informations sont plus complètes que la liste.
                     for key in ("title", "location", "contracts", "remote", "posted", "raw"):
@@ -187,14 +200,15 @@ class Store:
             missing = [r[0] for r in db.execute("SELECT id FROM offers WHERE source=? AND closed=0", (source,)) if r[0] not in set(seen)]
             db.executemany("UPDATE offers SET closed=(missing>=1), missing=missing+1 WHERE id=?", [(i,) for i in missing])
 
-    def purge(self) -> None:
-        """Offres sans suite de l'utilisateur : oubliées après 60 jours sans être revues."""
-        limit = (datetime.now(timezone.utc) - timedelta(days=60)).isoformat(timespec="seconds")
+    def purge(self, collected: dict[str, str]) -> None:
+        """Ménage après une collecte. `collected` : dernière collecte de chaque site d'emploi."""
+        ago = lambda stamp, days: (datetime.fromisoformat(stamp) - timedelta(days=days)).isoformat(timespec="seconds")  # noqa: E731
         with self.write() as db:
-            db.execute("DELETE FROM offers WHERE last_seen<? AND status IN ('nouvelle','vue')", (limit,))
-            # Sites d'emploi : jamais lus en entier, une offre non revue depuis 21 jours est considérée fermée.
-            db.execute("UPDATE offers SET closed=1 WHERE source LIKE 'net:%' AND last_seen<?",
-                       ((datetime.now(timezone.utc) - timedelta(days=21)).isoformat(timespec="seconds"),))
+            # Un site d'emploi n'est jamais lu en entier : une offre qui n'y a pas été revue
+            # depuis 21 jours, à la date de sa dernière collecte, est considérée comme retirée.
+            for source, stamp in collected.items():
+                db.execute("UPDATE offers SET closed=1 WHERE source=? AND last_seen<?", (source, ago(stamp, 21)))
+            db.execute("DELETE FROM offers WHERE closed=1 AND last_seen<? AND status IN ('nouvelle','vue')", (ago(now(), 60),))
 
     def set_status(self, ids: list[int], status: str) -> None:
         assert status in STATUSES
@@ -239,18 +253,29 @@ class Store:
         return added
 
     def matched(self) -> list[dict]:
-        """Offres retenues, une ligne par offre, doublons entre sources regroupés."""
-        found: dict[int, dict] = {}
-        for row in self.db.execute("SELECT o.*, m.search_id, m.doubts FROM offers o JOIN matches m ON m.offer_id=o.id"):
-            offer = found.get(row["id"])
-            if not offer:
-                offer = self.offer(row)
-                offer["searches"] = {}
-                for key in ("search_id", "doubts", "raw", "terms", "ext_id"):
-                    offer.pop(key)
-                found[row["id"]] = offer
-            offer["searches"][row["search_id"]] = json.loads(row["doubts"])
-        return group_duplicates(list(found.values()))
+        """Offres retenues, une ligne par annonce, avec tous les endroits où elle est publiée.
+
+        Le regroupement porte sur toute la base locale : une annonce retenue grâce à un site
+        indique aussi les autres sites, même si leur version est moins complète.
+        """
+        with self.write_lock:
+            if self._matched and self._matched[0] == self.version:
+                return self._matched[1]
+            version = self.version
+        doubts: dict[int, dict] = {}
+        for row in self.db.execute("SELECT search_id, offer_id, doubts FROM matches"):
+            doubts.setdefault(row["offer_id"], {})[row["search_id"]] = json.loads(row["doubts"])
+        offers = []
+        for row in self.db.execute("SELECT * FROM offers"):
+            offer = self.offer(row)
+            offer["direct"] = offer["raw"].get("direct")
+            offer["searches"] = doubts.get(offer["id"], {})
+            for key in ("raw", "terms"):
+                offer.pop(key)
+            offers.append(offer)
+        result = [o for o in group_duplicates(offers) if o["searches"]]
+        self._matched = (version, result)
+        return result
 
     def pending_notifications(self) -> dict[int, list[dict]]:
         out: dict[int, list[dict]] = {}
@@ -276,25 +301,70 @@ def _same_place(a: str | None, b: str | None) -> bool:
     return any((x.dep and x.dep == y.dep) or ((not x.dep or not y.dep) and x.region == y.region) for x in first for y in second)
 
 
+def _words(offer: dict) -> frozenset[str]:
+    """Mots du titre qui identifient le poste : sans contrat, H/F, ville ni mots de liaison."""
+    skip = {"de", "du", "des", "la", "le", "les", "en", "et", "un", "une", "d", "l", "a", "au", "aux", "pour", "sur", "e", "h", "f", "s"}
+    for spot in geo.parse(offer["location"]):
+        if spot.city:
+            skip |= set(norm(spot.label).split())
+    key = title_key(offer["title"]).split()
+    return frozenset(w for w in key if w not in skip) or frozenset(key)
+
+
+def _same_offer(a: dict, b: dict) -> bool:
+    if a["words"] != b["words"]:
+        common = len(a["words"] & b["words"])
+        # Titres longs légèrement différents d'un site à l'autre.
+        if common < 3 or common / len(a["words"] | b["words"]) < 0.75:
+            return False
+    if a["contracts"] and b["contracts"] and not set(a["contracts"]) & set(b["contracts"]):
+        return False
+    return _same_company(a["company"], b["company"]) and _same_place(a["location"], b["location"])
+
+
 def group_duplicates(offers: list[dict]) -> list[dict]:
     """Regroupe une même offre vue sur plusieurs sources. Deux offres d'une même source restent distinctes."""
     offers.sort(key=lambda o: (not o["source"].startswith("site:"), o["id"]))
-    by_title: dict[str, list[dict]] = {}
+    by_word: dict[str, list[dict]] = {}
+    by_url: dict[str, dict] = {}
     out = []
     for offer in offers:
-        offer["also"] = []
-        twins = by_title.setdefault(title_key(offer["title"]), [])
-        for twin in twins:
-            sources = {twin["source"], *(a["source"] for a in twin["also"])}
-            if offer["source"] not in sources and _same_company(twin["company"], offer["company"]) and _same_place(twin["location"], offer["location"]):
-                twin["also"].append({"id": offer["id"], "source": offer["source"], "url": offer["url"]})
-                for search, doubts in offer["searches"].items():
-                    if search not in twin["searches"] or len(doubts) < len(twin["searches"][search]):
-                        twin["searches"][search] = doubts
-                twin["posted"] = twin["posted"] or offer["posted"]
-                twin["description"] = twin["description"] or offer["description"]
-                break
-        else:
-            twins.append(offer)
+        offer["also"], offer["words"] = [], _words(offer)
+        direct = generic.canonical(offer["direct"]) if offer.get("direct") else None
+        near = {id(t): t for w in offer["words"] for t in by_word.get(w, []) if t["source"] != offer["source"]}
+        # Le lien d'origine donné par Indeed désigne l'annonce exacte ; sinon titre, entreprise et lieu.
+        twins = ([by_url[direct]] if direct in by_url else []) + sorted(
+            (t for t in near.values() if _same_offer(t, offer)), key=lambda t: (t["words"] != offer["words"], t["id"]))
+        twin = next((t for t in twins if offer["source"] not in {t["source"], *(a["source"] for a in t["also"])}), None)
+        if twin is None:
             out.append(offer)
+            by_url[generic.canonical(offer["url"])] = offer
+            for word in offer["words"]:
+                by_word.setdefault(word, []).append(offer)
+            continue
+        twin["also"].append({k: offer[k] for k in ("id", "source", "url", "posted", "first_seen", "closed", "direct")})
+        for search, doubts in offer["searches"].items():
+            if search not in twin["searches"] or len(doubts) < len(twin["searches"][search]):
+                twin["searches"][search] = doubts
+        for key in ("posted", "description"):
+            twin[key] = twin[key] or offer[key]
+        # Retirée d'un site mais encore visible sur un autre : l'offre reste ouverte.
+        twin["open"] = twin.get("open") or not offer["closed"]
+    for offer in out:
+        offer["places"] = _presence(offer)
+        offer["closed"] = int(offer["closed"] and not offer.pop("open", False))
+        for key in ("words", "direct", "open", "ext_id"):
+            offer.pop(key, None)
     return out
+
+
+def _presence(offer: dict) -> list[dict]:
+    """Tous les endroits où l'annonce est publiée, une ligne par site."""
+    rows = [{k: o.get(k) for k in ("source", "url", "posted", "first_seen", "closed")} for o in (offer, *offer["also"])]
+    known = {generic.canonical(r["url"]) for r in rows}
+    if not any(r["source"].startswith("site:") for r in rows):
+        for o in (offer, *offer["also"]):
+            if str(o.get("direct") or "").startswith(("http://", "https://")) and generic.canonical(o["direct"]) not in known:
+                rows.append({"source": "origine", "url": o["direct"], "posted": None, "first_seen": None, "closed": 0})
+                break
+    return rows

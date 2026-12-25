@@ -34,11 +34,17 @@ def has(term: str, words: list[str]) -> bool:
 
 
 def evaluate(search: dict, offer: dict) -> list[str] | None:
-    """None si l'offre est écartée, sinon la liste des points à vérifier (lieu, contrat, mots-clés)."""
+    """None si l'offre est écartée, sinon la liste des points à vérifier (entreprise, lieu, contrat, mots-clés)."""
     doubts: list[str] = []
     title = norm(offer["title"]).split()
     if search["titles"] and not any(has(t, title) for t in search["titles"]):
         return None
+    if search["companies"]:
+        company = norm(offer.get("company")).split()
+        if not company:
+            doubts.append("entreprise")
+        elif not any(has(c, company) for c in search["companies"]):
+            return None
     around = title + norm(offer.get("company")).split()
     if any(has(t, around) for t in search["exclude"]):
         return None

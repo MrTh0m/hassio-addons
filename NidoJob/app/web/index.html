@@ -85,7 +85,7 @@ table { width:100%; border-collapse:collapse; font-size:.92rem; margin-top:8px; 
 </head>
 <body>
 <div class="app" id="app" hidden>
-  <header class="top"><h1>NidoJob</h1><span class="state" id="state" role="status"></span><button class="btn" id="run">Lancer un passage</button></header>
+  <header class="top"><h1>NidoJob</h1><span class="state" id="state" role="status"></span><button class="btn primary" id="run">Collecter</button></header>
   <nav role="tablist" id="tabs"></nav>
   <main id="view"></main>
 </div>
@@ -111,7 +111,7 @@ const $ = id => document.getElementById(id);
 const dlg = $("dlg");
 let S = null, offers = [], tab = "offres", seq = 0;
 const filter = { search: "", status: "actives", source: "", text: "", doubt: true };
-const TABS = [["offres", "Offres"], ["recherches", "Recherches"], ["sites", "Entreprises"], ["connecteurs", "Connecteurs"], ["reglages", "Réglages"]];
+const TABS = [["offres", "Offres"], ["recherches", "Filtres"], ["sites", "Entreprises"], ["connecteurs", "Connecteurs"], ["reglages", "Réglages"]];
 const STATUS = { nouvelle: "Nouvelle", vue: "Vue", suivie: "Suivie", postulee: "Candidature envoyée", ecartee: "Écartée" };
 
 async function api(path, method = "GET", body) {
@@ -137,6 +137,7 @@ function ago(iso) {
 const day = iso => iso ? new Date(iso.slice(0, 10) + "T12:00").toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: iso.slice(0, 4) === String(new Date().getFullYear()) ? undefined : "numeric" }) : "";
 function sourceName(key) {
   const [k, v] = key.split(":");
+  if (k === "origine") return "Site d'origine";
   return k === "site" ? (S.sites.find(s => s.id == v) || { name: "Site supprimé" }).name : (S.networks.find(n => n.key === v) || { name: v }).name;
 }
 
@@ -154,12 +155,32 @@ function frame() {
   const counts = { offres: fresh, sites: bad, connecteurs: badNet };
   $("tabs").replaceChildren(...TABS.map(([k, label]) => h("button", { role: "tab", "aria-selected": String(tab === k), onclick: () => { tab = k; frame(); draw(); } },
     label, counts[k] ? h("span", { class: "n" + (k === "offres" ? "" : " err"), title: k === "offres" ? "nouvelles offres" : "en erreur" }, String(counts[k])) : null)));
-  $("state").replaceChildren(...(S.running ? [h("span", { class: "spin" }), `Passage en cours : ${S.step || "démarrage"}`]
-    : [S.last_run ? `Dernier passage ${ago(S.last_run)}` + (S.next_run ? `, prochain ${ago(S.next_run)}` : "") : "Aucun passage pour le moment"]));
-  $("run").disabled = S.running;
+  $("state").replaceChildren(...(S.running ? [h("span", { class: "spin" }), `Collecte en cours : ${S.step || "démarrage"}`]
+    : [S.stored ? `Base locale : ${plural(S.stored, "annonce")}` + (S.last_run ? `, collectées ${ago(S.last_run)}` : "") + (S.next_run ? `. Prochaine collecte ${ago(S.next_run)}` : "") : "Aucune annonce collectée"]));
+  $("run").textContent = S.running ? "Arrêter" : "Collecter"; $("run").className = "btn" + (S.running ? "" : " primary");
 }
 function draw() { $("view").replaceChildren(...[VIEWS[tab]()].flat()); }
-$("run").onclick = act(async () => { await api("run/all", "POST"); toast("Passage demandé"); setTimeout(poll, 600); });
+$("run").onclick = act(async () => { if (!S.running) { collect(); return; } await api("collect/stop", "POST"); toast("Arrêt demandé"); });
+function collect(only) {
+  const list = [...S.sites.filter(s => s.kind !== "import" && (only ? "site:" + s.id === only : s.enabled)).map(s => ["site:" + s.id, s.name, s.last_run, s]), ...S.networks.filter(n => n.enabled && !only).map(n => ["net:" + n.key, n.name, n.last_run, null])];
+  if (!list.length) { toast("Ajoutez d'abord une entreprise ou activez un connecteur"); return; }
+  const words = f => f.titles.length || f.keywords.length;
+  const usable = f => f.titles.length || f.keywords.length || f.companies.length;
+  const active = S.searches.filter(f => f.enabled), picked = new Set(list.map(x => x[0])), chosen = new Set(active.map(f => f.id));
+  const targeted = new Set(list.filter(x => x[3] && x[3].can_target && active.some(words)).map(x => x[3].id));
+  const warn = h("div"), check = () => { const on = active.filter(f => chosen.has(f.id)); const aim = list.some(x => x[3] && picked.has(x[0]) && targeted.has(x[3].id)); const need = aim || [...picked].some(p => p.startsWith("net:")); const ok = aim ? on.some(words) : on.some(usable);
+    warn.replaceChildren(need && !ok ? h("div", { class: "note" }, "Une collecte ciblée a besoin d'un filtre avec un titre ou un mot-clé (une entreprise suffit pour les connecteurs).") : ""); return !need || ok; };
+  const set = (group, id) => e => { e.target.checked ? group.add(id) : group.delete(id); check(); };
+  const row = ([id, name, last, s]) => h("div", { class: "row", style: "justify-content:space-between" }, h("label", { class: "check" }, h("input", { type: "checkbox", checked: true, onchange: set(picked, id) }), h("span", null, name, h("span", { class: "muted small" }, last ? "  collecté " + ago(last) : "  jamais collecté"))),
+    !s ? h("span", { class: "muted small" }, "selon les filtres") : s.can_target ? h("select", { style: "width:auto", "aria-label": "Étendue pour " + name, onchange: e => { e.target.value === "f" ? targeted.add(s.id) : targeted.delete(s.id); check(); } }, h("option", { value: "f", selected: targeted.has(s.id) }, "Selon les filtres"), h("option", { value: "t", selected: !targeted.has(s.id) }, "Toutes les offres" + (s.pages ? ` (${Math.max(1, Math.round(s.pages * 1.6 / 60))} min)` : ""))) : h("span", { class: "muted small" }, "toutes les offres"));
+  show(h("div", { class: "dlg" }, h("div", { class: "head" }, h("h2", null, "Collecter les annonces"), closeBtn()),
+    h("p", { class: "muted" }, "Les annonces sont copiées dans la base locale. Rien d'autre n'est lu sur les sites ensuite."),
+    h("h3", { style: "margin-top:14px" }, "Sources"), list.map(row),
+    h("h3", { style: "margin-top:14px" }, "Filtres utilisés pour cibler"), active.length ? h("div", { class: "checks" }, active.map(f => h("label", null, h("input", { type: "checkbox", checked: true, onchange: set(chosen, f.id) }), f.name))) : h("p", { class: "muted" }, "Aucun filtre actif."), warn),
+    h("div", { class: "foot" }, h("button", { class: "btn", onclick: () => dlg.close() }, "Annuler"), h("button", { class: "btn primary", onclick: act(async () => { if (!picked.size) throw new Error("Choisissez au moins une source"); if (!check()) throw new Error("Choisissez un filtre avec un titre ou un mot-clé");
+      await api("collect", "POST", { sources: [...picked], filters: [...chosen], targeted: [...targeted] }); toast("Collecte lancée"); wasRunning = true; setTimeout(poll, 500); dlg.close(); }) }, "Lancer la collecte")));
+  check();
+}
 let wasRunning = false;
 async function poll() {
   if (document.hidden || $("app").hidden) return;
@@ -207,13 +228,13 @@ VIEWS.offres = () => {
         fresh.length ? h("button", { class: "btn small", onclick: act(async () => { await api("offers/status", "POST", { ids: fresh.flatMap(o => [o.id, ...o.also.map(a => a.id)]), status: "vue" }); fresh.forEach(o => o.status = "vue"); frame(); draw(); }) }, "Tout marquer comme vu") : null),
       ...rows.slice(0, shown).map(offerCard),
       rows.length > shown ? h("button", { class: "btn", onclick: () => { shown += 60; fill(); } }, "Afficher la suite") : "",
-      rows.length ? "" : h("div", { class: "empty" }, h("h2", null, "Aucune offre ici"), offers.length ? "Élargissez les filtres ci-dessus." : S.running ? "Le premier passage est en cours." : "Rien ne correspond à vos recherches pour le moment."));
+      rows.length ? "" : h("div", { class: "empty" }, h("h2", null, "Aucune offre ici"), offers.length ? "Élargissez les filtres ci-dessus." : S.running ? "La collecte est en cours." : S.stored ? "Aucune annonce de la base locale ne correspond à vos filtres." : "Lancez une collecte pour copier les annonces sur votre installation."));
   };
   const select = (key, options) => h("select", { "aria-label": options[0][1], onchange: e => { filter[key] = e.target.value; shown = 60; fill(); } }, options.map(([v, t]) => h("option", { value: v, selected: filter[key] === String(v) }, t)));
   const sources = [...S.sites.map(s => ["site:" + s.id, s.name]), ...S.networks.filter(n => n.enabled || offers.some(o => o.source === "net:" + n.key)).map(n => ["net:" + n.key, n.name])];
   const bar = h("div", { class: "bar" },
     h("input", { type: "search", placeholder: "Filtrer la liste", "aria-label": "Filtrer la liste", value: filter.text, oninput: e => { filter.text = e.target.value; shown = 60; fill(); } }),
-    select("search", [["", "Toutes les recherches"], ...S.searches.map(s => [s.id, s.name])]),
+    select("search", [["", "Tous les filtres"], ...S.searches.map(s => [s.id, s.name])]),
     select("status", [["actives", "En cours"], ["nouvelle", "Nouvelles"], ["suivie", "Suivies"], ["postulee", "Candidatures envoyées"], ["ecartee", "Écartées"], ["fermees", "Retirées du site"]]),
     select("source", [["", "Toutes les sources"], ...sources]),
     h("label", { class: "check small" }, h("input", { type: "checkbox", checked: filter.doubt, onchange: e => { filter.doubt = e.target.checked; fill(); } }), "Inclure les offres à vérifier"));
@@ -223,7 +244,7 @@ VIEWS.offres = () => {
 function offerTags(o) {
   return [...(o.contracts.length ? o.contracts.map(c => h("span", { class: "tag" }, c)) : []), o.remote ? h("span", { class: "tag" }, "Télétravail") : null,
     ...doubts(o).map(d => h("span", { class: "tag warn", title: "L'annonce ne permet pas de le vérifier" }, d + " à vérifier")),
-    [o.source, ...o.also.map(a => a.source)].filter(s => o.also.length || sourceName(s) !== o.company).map(s => h("span", { class: "tag" }, sourceName(s))),
+    o.places.length > 1 ? h("span", { class: "tag ok" }, "Publiée sur " + o.places.length + " sites : " + o.places.map(p => sourceName(p.source)).join(", ")) : sourceName(o.source) !== o.company ? h("span", { class: "tag" }, sourceName(o.source)) : null,
     ["suivie", "postulee", "ecartee"].includes(o.status) ? h("span", { class: "tag ok" }, STATUS[o.status]) : null, o.closed ? h("span", { class: "tag err" }, "Retirée du site") : null];
 }
 function offerCard(o) {
@@ -242,15 +263,17 @@ async function openOffer(o) {
   show(h("div", { class: "dlg" }, h("div", { class: "head" }, h("h2", null, o.title), closeBtn()),
     h("div", { class: "muted" }, [o.company, o.location].filter(Boolean).join(" · ")),
     h("div", { class: "row", style: "margin-top:8px" }, offerTags(o)),
+    h("h3", { style: "margin-top:16px" }, "Où elle est publiée"), h("table", null, h("tbody", null, o.places.map(p => h("tr", null, h("td", null, h("a", { href: p.url, target: "_blank", rel: "noopener noreferrer" }, sourceName(p.source))),
+      h("td", null, p.source === "origine" ? "Lien donné par le site d'emploi" : [p.posted ? "publiée le " + day(p.posted) : "", p.first_seen ? "vue la première fois le " + day(p.first_seen) : "", p.closed ? "retirée" : ""].filter(Boolean).join(", ")))))),
     h("p", { class: "small muted" }, `${o.posted ? "Publiée le " + day(o.posted) + ", trouvée" : "Trouvée"} le ${day(o.first_seen)} pour : ${Object.keys(o.searches).map(id => (S.searches.find(s => s.id == id) || {}).name).filter(Boolean).join(", ")}.`), desc),
     h("div", { class: "foot" }, h("select", { class: "left", style: "width:auto", "aria-label": "Statut", onchange: act(async e => { await setStatus(o, e.target.value); }) },
       Object.entries(STATUS).map(([k, v]) => h("option", { value: k, selected: (o.status === "nouvelle" ? "vue" : o.status) === k }, v))),
-      o.also.map(a => h("a", { class: "btn", href: a.url, target: "_blank", rel: "noopener noreferrer" }, sourceName(a.source))),
       h("a", { class: "btn primary", href: o.url, target: "_blank", rel: "noopener noreferrer" }, "Voir sur " + sourceName(o.source))));
-  try { desc.textContent = (await api("offers/" + o.id)).description || "La description n'est pas fournie par cette source. Ouvrez l'annonce pour la lire."; } catch (e) { desc.textContent = e.message; }
+  const fill = r => { if (r.description) desc.textContent = r.description; else desc.replaceChildren(h("p", { class: "muted" }, "La description n'est pas dans la base locale."), r.readable ? h("button", { class: "btn", onclick: act(async () => { fill(await api("offers/" + o.id + "/read", "POST")); offers = await api("offers"); }) }, "Lire cette annonce sur le site") : ""); };
+  try { fill(await api("offers/" + o.id)); } catch (e) { desc.textContent = e.message; }
 }
 function welcome() {
-  const steps = [[S.searches.length, "Enregistrez une recherche", "Titres, lieux, contrats et mots à exclure.", "recherches", () => editSearch()],
+  const steps = [[S.searches.length, "Enregistrez un filtre", "Titres, lieux, contrats et mots à exclure.", "recherches", () => editSearch()],
     [S.sites.length || S.networks.some(n => n.enabled), "Ajoutez une source", "La page emploi d'une entreprise, ou un site d'emploi dans Connecteurs.", "sites", () => addSite()]];
   return [h("div", { class: "head" }, h("h2", null, "Deux étapes pour commencer")), ...steps.map(([done, t, d, to, go]) => h("div", { class: "card line" }, h("div", { class: "grow" }, h("h3", null, t), h("div", { class: "muted" }, d)),
     done ? h("span", { class: "tag ok" }, "Fait") : h("button", { class: "btn primary", onclick: () => { tab = to; frame(); draw(); go(); } }, "Commencer")))];
@@ -267,17 +290,17 @@ function ask(title, text, label, fn) {
 }
 
 /* --- Recherches --- */
-VIEWS.recherches = () => [h("div", { class: "head" }, h("h2", null, "Recherches"), h("button", { class: "btn primary", onclick: () => editSearch() }, "Nouvelle recherche")),
-  S.searches.length ? "" : h("div", { class: "empty" }, h("h2", null, "Aucune recherche"), "Une recherche réunit vos critères : titre, mots-clés, exclusions, lieu, contrat."),
+VIEWS.recherches = () => [h("div", { class: "head" }, h("h2", null, "Filtres"), h("button", { class: "btn primary", onclick: () => editSearch() }, "Nouveau filtre")),
+  S.searches.length ? "" : h("div", { class: "empty" }, h("h2", null, "Aucun filtre"), "Un filtre réunit vos critères : titre, entreprise, mots-clés, exclusions, lieu, contrat. Il cible la collecte, puis trie la base locale."),
   ...S.searches.map(s => h("div", { class: "card line wrap" }, h("div", { class: "grow" }, h("h3", null, s.name), h("div", { class: "muted small" }, summary(s)),
-    h("div", { class: "small", style: "margin-top:4px" }, s.enabled ? h("a", { href: "#", onclick: e => { e.preventDefault(); filter.search = String(s.id); filter.status = "actives"; tab = "offres"; frame(); draw(); } }, `${plural(s.total, "offre")}` + (s.fresh ? `, dont ${plural(s.fresh, "nouvelle")}` : "")) : "En pause")),
+    h("div", { class: "small", style: "margin-top:4px" }, s.enabled ? h("a", { href: "#", onclick: e => { e.preventDefault(); filter.search = String(s.id); filter.status = "actives"; tab = "offres"; frame(); draw(); } }, `${plural(s.total, "offre")}` + (s.fresh ? `, dont ${plural(s.fresh, "nouvelle")}` : "")) : "En pause", s.enabled && !s.collected ? h("span", { class: "tag warn", style: "margin-left:8px", title: "Les critères ont changé depuis la dernière collecte : les sources ciblées peuvent être incomplètes" }, "À collecter") : null)),
     h("button", { class: "btn small", onclick: () => editSearch(s) }, "Modifier"),
     toggle(s.enabled, "Activer " + s.name, v => saveSearch({ ...s, enabled: v }, s.id))))];
 function summary(s) {
-  return [s.titles.length && "Titre : " + s.titles.join(" ou "), s.keywords.length && "Mots-clés : " + s.keywords.join(" ou "), s.exclude.length && "Sans : " + s.exclude.join(", "),
+  return [s.titles.length && "Titre : " + s.titles.join(" ou "), s.companies.length && "Entreprise : " + s.companies.join(" ou "), s.keywords.length && "Mots-clés : " + s.keywords.join(" ou "), s.exclude.length && "Sans : " + s.exclude.join(", "),
     s.places.length && "Lieu : " + s.places.map(p => p.label + (p.type === "commune" && p.rayon ? ` +${p.rayon} km` : "")).join(" ou ") + (s.remote ? " ou télétravail" : ""), s.contracts.length && s.contracts.join(" ou "), s.max_age && `Moins de ${s.max_age} jours`].filter(Boolean).join(" · ") || "Toutes les offres";
 }
-const pickSearch = s => ({ name: s.name, titles: s.titles, keywords: s.keywords, exclude: s.exclude, places: s.places, contracts: s.contracts, remote: s.remote, max_age: s.max_age, sites: s.sites, networks: s.networks, enabled: s.enabled, notify: s.notify });
+const pickSearch = s => ({ name: s.name, titles: s.titles, companies: s.companies, keywords: s.keywords, exclude: s.exclude, places: s.places, contracts: s.contracts, remote: s.remote, max_age: s.max_age, sites: s.sites, networks: s.networks, enabled: s.enabled, notify: s.notify });
 async function saveSearch(s, id) { const r = await api("searches" + (id ? "/" + id : ""), id ? "PUT" : "POST", pickSearch(s)); await refresh(); draw(); return r.id; }
 function toggle(on, label, fn) {
   return h("span", { class: "switch" }, h("input", { type: "checkbox", role: "switch", "aria-label": label, checked: !!on, onchange: async e => { const v = e.target.checked; try { await fn(v); } catch (err) { e.target.checked = !v; toast(err.message); } } }), h("span"));
@@ -304,11 +327,11 @@ function places(list, changed) {
   return wrap;
 }
 function editSearch(old) {
-  const s = old ? structuredClone(old) : { name: "", titles: [], keywords: [], exclude: [], places: [], contracts: [], remote: false, max_age: 0, sites: null, networks: null, enabled: true, notify: true };
+  const s = old ? structuredClone(old) : { name: "", titles: [], companies: [], keywords: [], exclude: [], places: [], contracts: [], remote: false, max_age: 0, sites: null, networks: null, enabled: true, notify: true };
   const out = h("div", { class: "preview", role: "status" }, "Ajoutez un critère pour voir les offres déjà collectées qui correspondent."); let timer; const mine = ++seq;
   const changed = () => { clearTimeout(timer); timer = setTimeout(async () => {
     try { const r = await api("searches/preview", "POST", { ...pickSearch(s), name: s.name || "aperçu" }); if (mine !== seq) return;
-      out.replaceChildren(h("strong", null, r.total ? `${plural(r.count, "offre correspond", "offres correspondent")} sur ${r.total} déjà collectées` : "Aucune offre collectée pour le moment : l'aperçu viendra après le premier passage."),
+      out.replaceChildren(h("strong", null, r.total ? `${plural(r.count, "offre correspond", "offres correspondent")} sur ${r.total} déjà collectées` : "Aucune offre collectée pour le moment : l'aperçu viendra après la première collecte."),
         r.sample.length ? h("ul", null, r.sample.map(o => h("li", null, [o.title, o.location].filter(Boolean).join(" · ")))) : ""); } catch (e) { out.textContent = e.message; } }, 300); };
   const sourcePick = () => { const all = [...S.sites.map(x => ["sites", x.id, x.name]), ...S.networks.filter(n => n.enabled).map(n => ["networks", n.key, n.name])];
     const boxes = h("div", { class: "checks", hidden: s.sites === null && s.networks === null }, all.map(([k, id, name]) => h("label", null, h("input", { type: "checkbox", checked: s[k] === null || s[k].includes(id), onchange: e => {
@@ -316,10 +339,11 @@ function editSearch(old) {
     return [h("label", { class: "check" }, h("input", { type: "checkbox", checked: s.sites === null && s.networks === null, onchange: e => { if (e.target.checked) { s.sites = s.networks = null; boxes.hidden = true; boxes.querySelectorAll("input").forEach(i => i.checked = true); } else { s.sites = all.filter(a => a[0] === "sites").map(a => a[1]); s.networks = all.filter(a => a[0] === "networks").map(a => a[1]); boxes.hidden = false; } changed(); } }), "Toutes les sources, y compris celles ajoutées plus tard"), boxes]; };
   const name = h("input", { type: "text", id: "f-name", maxLength: 80, value: s.name, placeholder: "Exemple : Chef de projet, Cotentin", oninput: e => s.name = e.target.value });
   dlg.dataset.keep = "1";
-  show(h("div", { class: "dlg" }, h("div", { class: "head" }, h("h2", null, old ? "Modifier la recherche" : "Nouvelle recherche"), closeBtn()),
+  show(h("div", { class: "dlg" }, h("div", { class: "head" }, h("h2", null, old ? "Modifier le filtre" : "Nouveau filtre"), closeBtn()),
     h("label", { class: "f", for: "f-name" }, "Nom"), name,
     h("label", { class: "f", for: "f-titles" }, "Titre du poste"), chips(s.titles, "Exemple : chef de projet, puis Entrée", changed, "f-titles"),
     h("p", { class: "help" }, "Un seul suffit. Les mots peuvent être dans n'importe quel ordre. \"chef de projet\" entre guillemets : expression exacte. dévelop* : début de mot."),
+    h("label", { class: "f", for: "f-co" }, "Entreprise"), chips(s.companies, "Exemple : Airbus, Entrée", changed, "f-co"), h("p", { class: "help" }, "Facultatif. Suffit, seule, pour suivre une entreprise par les connecteurs."),
     h("label", { class: "f", for: "f-kw" }, "Mots-clés dans l'annonce"), chips(s.keywords, "Exemple : python, Entrée", changed, "f-kw"), h("p", { class: "help" }, "Facultatif. L'annonce doit en citer au moins un."),
     h("label", { class: "f", for: "f-ex" }, "Exclure"), chips(s.exclude, "Exemple : stage, senior", changed, "f-ex"), h("p", { class: "help" }, "Écarte l'offre si son titre ou le nom de l'entreprise contient l'un de ces mots."),
     h("label", { class: "f", for: "f-place" }, "Lieu"), places(s.places, changed),
@@ -328,10 +352,10 @@ function editSearch(old) {
     h("label", { class: "f", for: "f-age" }, "Date de publication"), h("select", { id: "f-age", onchange: e => { s.max_age = +e.target.value; changed(); } }, [[0, "Toutes"], [7, "Moins de 7 jours"], [15, "Moins de 15 jours"], [30, "Moins de 30 jours"], [90, "Moins de 3 mois"]].map(([v, t]) => h("option", { value: String(v), selected: s.max_age === v }, t))),
     h("label", { class: "f" }, "Sources"), sourcePick(),
     h("label", { class: "f" }, "Alerte"), h("label", { class: "check" }, h("input", { type: "checkbox", checked: s.notify, onchange: e => s.notify = e.target.checked }), "Me prévenir des nouvelles offres"), out),
-    h("div", { class: "foot" }, old ? h("button", { class: "btn danger left", onclick: () => ask("Supprimer la recherche ?", `« ${old.name} » sera supprimée. Les offres trouvées restent dans les autres recherches.`, "Supprimer", () => api("searches/" + old.id, "DELETE")) }, "Supprimer") : null,
+    h("div", { class: "foot" }, old ? h("button", { class: "btn danger left", onclick: () => ask("Supprimer le filtre ?", `« ${old.name} » sera supprimé. Les offres restent dans la base locale.`, "Supprimer", () => api("searches/" + old.id, "DELETE")) }, "Supprimer") : null,
       h("button", { class: "btn", onclick: () => dlg.close() }, "Annuler"),
-      h("button", { class: "btn primary", onclick: act(async () => { if (!s.name.trim()) { s.name = s.titles[0] || s.keywords[0] || ""; if (!s.name) { name.focus(); throw new Error("Donnez un nom à la recherche"); } }
-        const id = await saveSearch(s, old && old.id); dlg.close(); if (S.sites.length || S.networks.some(n => n.enabled)) { await api("run/search:" + id, "POST"); toast("Recherche enregistrée, passage lancé"); setTimeout(poll, 600); } else toast("Recherche enregistrée"); }) }, "Enregistrer")));
+      h("button", { class: "btn primary", onclick: act(async () => { if (!s.name.trim()) { s.name = s.titles[0] || s.companies[0] || s.keywords[0] || ""; if (!s.name) { name.focus(); throw new Error("Donnez un nom au filtre"); } }
+        const id = await saveSearch(s, old && old.id); dlg.close(); const found = S.searches.find(x => x.id === id); toast(`Filtre enregistré : ${plural(found ? found.total : 0, "annonce")} dans la base locale`); }) }, "Enregistrer")));
   if (old) changed(); else name.focus();
 }
 
@@ -341,8 +365,8 @@ VIEWS.sites = () => [h("div", { class: "head" }, h("h2", null, "Pages emploi d'e
   S.sites.length ? "" : h("div", { class: "empty" }, h("h2", null, "Aucune entreprise"), "Collez l'adresse d'une page emploi : l'outil cherche comment la lire et vous montre les offres trouvées."),
   ...S.sites.map(s => h("div", { class: "card" }, h("div", { class: "line wrap" }, h("div", { class: "grow" }, h("div", { class: "row" }, h("h3", null, s.name), s.enabled ? stateTag(s) : h("span", { class: "tag" }, "En pause")),
     h("div", { class: "muted small" }, h("a", { href: s.url, target: "_blank", rel: "noopener noreferrer" }, s.url.replace(/^https?:\/\//, "").slice(0, 60)), ` · ${s.method}`),
-    h("div", { class: "muted small" }, s.last_run ? `Lu ${ago(s.last_run)} : ${plural(s.last_count || 0, "offre lue", "offres lues")}` + (s.total > s.last_count ? ` sur ${s.total} annoncées` : "") : "Première lecture à venir")),
-    h("button", { class: "btn small", disabled: S.running, onclick: act(async () => { await api("run/site:" + s.id, "POST"); toast("Lecture demandée"); setTimeout(poll, 600); }) }, "Relire"),
+    h("div", { class: "muted small" }, s.last_run ? s.kind === "import" ? `${plural(s.offers, "annonce")}, dernier collage ${ago(s.last_run)}` : `Collecté ${ago(s.last_run)} : ${plural(s.last_count || 0, "offre")}` + (s.total > s.last_count ? ` sur ${s.total} annoncées` : "") : `Pas encore collecté (${plural(s.offers, "offre")} de l'aperçu)`)),
+    s.kind === "import" ? h("button", { class: "btn small", onclick: () => pasteDialog(s) }, "Coller une page") : h("button", { class: "btn small", disabled: S.running, onclick: () => collect("site:" + s.id) }, "Collecter"),
     h("button", { class: "btn small", onclick: () => editSite(s) }, "Modifier"), toggle(s.enabled, "Activer " + s.name, async v => { await api("sites/" + s.id, "PUT", { enabled: v }); await refresh(); draw(); })),
     s.message && s.enabled ? h("div", { class: "note" + (s.status === "erreur" ? " err" : "") }, s.message) : ""))];
 function editSite(s) {
@@ -359,7 +383,7 @@ function addSite() {
     const { id } = await api("analyses", "POST", { url: url.value });
     for (;;) {
       const r = await api("analyses/" + id); if (mine !== seq) return;
-      if (r.done) { r.error ? out.replaceChildren(h("div", { class: "note err" }, r.error)) : found(id, r.result); return; }
+      if (r.done) { r.error ? out.replaceChildren(h("div", { class: "note err" }, r.error), h("button", { class: "btn", onclick: () => pasteDialog(null, url.value) }, "Coller la page depuis mon navigateur")) : found(id, r.result); return; }
       out.replaceChildren(h("p", { class: "muted" }, h("span", { class: "spin" }), r.step)); await new Promise(z => setTimeout(z, 700));
     } }) }, "Analyser");
   const found = (id, r) => {
@@ -367,7 +391,7 @@ function addSite() {
     out.replaceChildren(h("div", { class: "preview" }, h("strong", null, `${plural(r.total, "offre trouvée", "offres trouvées")}`), h("div", { class: "small" }, "Méthode : " + r.method)), r.warning ? h("div", { class: "note" }, r.warning) : "",
       r.sample.length ? h("table", null, h("tbody", null, r.sample.map(o => h("tr", null, h("td", null, o.title), h("td", null, o.location || "Lieu à lire dans l'offre"), h("td", null, day(o.posted)))))) : h("p", { class: "muted" }, "Le compte existe mais ne publie aucune offre aujourd'hui."),
       h("p", { class: "help" }, "Vérifiez que ce sont bien des offres avant d'ajouter."), h("label", { class: "f", for: "s-name" }, "Nom de l'entreprise"), name);
-    foot.append(h("button", { class: "btn primary", onclick: act(async () => { await api("sites", "POST", { analysis: id, name: name.value }); dlg.close(); await refresh(); draw(); toast("Entreprise ajoutée, première lecture lancée"); setTimeout(poll, 600); }) }, "Ajouter"));
+    foot.append(h("button", { class: "btn primary", onclick: act(async () => { await api("sites", "POST", { analysis: id, name: name.value }); dlg.close(); await refresh(); draw(); toast("Entreprise ajoutée. Lancez une collecte pour copier toutes ses annonces."); }) }, "Ajouter"));
   };
   dlg.dataset.keep = "1";
   show(h("div", { class: "dlg" }, h("div", { class: "head" }, h("h2", null, "Ajouter une entreprise"), closeBtn()), h("label", { class: "f", for: "s-url" }, "Adresse de sa page emploi"), h("div", { class: "row", style: "flex-wrap:nowrap" }, url, go),
@@ -375,12 +399,31 @@ function addSite() {
   url.focus();
 }
 
+function pasteDialog(site, address) {
+  let html = ""; const out = h("div", { role: "status" });
+  const url = h("input", { type: "url", id: "p-url", value: site ? site.url : address || "", placeholder: "https://jobs.exemple.fr/offres" });
+  const zone = h("div", { class: "chips", contentEditable: "true", tabIndex: 0, role: "textbox", "aria-label": "Zone de collage", style: "min-height:90px;padding:12px;cursor:text", onkeydown: e => { if (!e.ctrlKey && !e.metaKey && e.key !== "Tab" && e.key !== "Escape") e.preventDefault(); }, onpaste: async e => {
+    e.preventDefault(); html = e.clipboardData.getData("text/html"); if (!html) { out.replaceChildren(h("div", { class: "note err" }, "Aucun lien dans ce qui a été collé. Copiez la page elle-même (Ctrl+A puis Ctrl+C), pas son adresse.")); return; }
+    out.replaceChildren(h("p", { class: "muted" }, h("span", { class: "spin" }), "Lecture"));
+    try {
+      if (site) { const r = await api(`sites/${site.id}/paste`, "POST", { url: url.value, html }); out.replaceChildren(h("div", { class: "preview" }, `${plural(r.read, "annonce lue", "annonces lues")}, dont ${plural(r.added, "nouvelle")}. Vous pouvez coller la page suivante.`)); await refresh(); return; }
+      const { id } = await api("analyses/paste", "POST", { url: url.value, html }); const r = (await api("analyses/" + id)).result; const name = h("input", { type: "text", id: "p-name", value: r.company || "", maxLength: 80 });
+      out.replaceChildren(h("div", { class: "preview" }, h("strong", null, plural(r.total, "annonce trouvée", "annonces trouvées"))), h("table", null, h("tbody", null, r.sample.map(o => h("tr", null, h("td", null, o.title), h("td", null, o.location || ""))))), h("label", { class: "f", for: "p-name" }, "Nom de l'entreprise"), name,
+        h("div", { class: "row", style: "margin-top:12px" }, h("button", { class: "btn primary", onclick: act(async () => { const made = await api("sites", "POST", { analysis: id, name: name.value }); await refresh(); draw(); toast("Annonces ajoutées à la base locale"); pasteDialog(S.sites.find(x => x.id === made.id)); }) }, "Ajouter")));
+    } catch (err) { out.replaceChildren(h("div", { class: "note err" }, err.message)); } } }, h("span", { class: "muted" }, "Cliquez ici, puis Ctrl+V"));
+  show(h("div", { class: "dlg" }, h("div", { class: "head" }, h("h2", null, site ? "Coller une page : " + site.name : "Coller une page"), closeBtn()),
+    h("p", null, "Pour les sites que NidoJob ne peut pas lire lui-même : c'est vous qui ouvrez la page, il range les annonces."),
+    h("ol", null, h("li", null, "Ouvrez la liste d'offres dans votre navigateur. Filtrez-la d'abord sur le site pour réduire le nombre de pages."), h("li", null, "Sélectionnez tout et copiez : Ctrl+A puis Ctrl+C."), h("li", null, "Collez ci-dessous. Recommencez pour chaque page.")),
+    site ? "" : [h("label", { class: "f", for: "p-url" }, "Adresse de la page"), url], h("label", { class: "f" }, "Page copiée"), zone, out)); zone.focus();
+  dlg.dataset.keep = "1"; dlg.addEventListener("close", () => draw(), { once: true });
+}
+
 /* --- Connecteurs --- */
-VIEWS.connecteurs = () => [h("div", { class: "head" }, h("h2", null, "Sites d'emploi")), h("p", { class: "muted" }, "Chaque connecteur envoie les titres et les lieux de vos recherches au site, puis applique tous vos filtres aux résultats."),
+VIEWS.connecteurs = () => [h("div", { class: "head" }, h("h2", null, "Sites d'emploi")), h("p", { class: "muted" }, "À chaque collecte, un connecteur activé envoie les titres, entreprises et lieux des filtres choisis au site. Les autres critères s'appliquent ensuite à la base locale."),
   ...S.networks.map(n => { const ft = n.key === "francetravail"; const id = h("input", { type: "text", autocomplete: "off", "aria-label": "Identifiant client", placeholder: "Identifiant client" }), secret = h("input", { type: "password", autocomplete: "new-password", "aria-label": "Clé secrète", placeholder: n.ready ? "Clé enregistrée" : "Clé secrète" });
     const set = v => api("networks/" + n.key, "PUT", { enabled: v }).then(() => refresh()).then(draw);
     return h("div", { class: "card" }, h("div", { class: "line" }, h("div", { class: "grow" }, h("div", { class: "row" }, h("h3", null, n.name), n.enabled ? stateTag(n) : null), h("div", { class: "muted small" }, n.note),
-      n.last_run ? h("div", { class: "muted small" }, `Lu ${ago(n.last_run)} : ${plural(n.last_count || 0, "offre lue", "offres lues")}`) : ""),
+      n.last_run ? h("div", { class: "muted small" }, `Collecté ${ago(n.last_run)} : ${plural(n.last_count || 0, "offre lue", "offres lues")}`) : ""),
       toggle(n.enabled, "Activer " + n.name, async v => { if (v && n.key === "linkedin") { draw(); show(h("div", { class: "dlg" }, h("h2", null, "Activer LinkedIn ?"), h("p", null, n.note)), h("div", { class: "foot" }, h("button", { class: "btn", onclick: () => dlg.close() }, "Annuler"), h("button", { class: "btn primary", onclick: act(async () => { await set(true); dlg.close(); }) }, "Activer"))); return; } await set(v); })),
       ft ? h("div", { style: "margin-top:12px" }, h("div", { class: "row", style: "flex-wrap:nowrap" }, id, secret, h("button", { class: "btn", onclick: act(async () => { if (!id.value || !secret.value) throw new Error("Renseignez l'identifiant et la clé"); await api("networks/" + n.key, "PUT", { client_id: id.value, client_secret: secret.value }); await refresh(); draw(); toast("Identifiants enregistrés"); }) }, "Enregistrer")), h("p", { class: "help" }, "La clé reste sur votre installation et n'est jamais réaffichée.")) : "",
       n.message && n.enabled ? h("div", { class: "note" + (n.status === "erreur" ? " err" : "") }, n.message) : ""); })];
@@ -394,11 +437,11 @@ VIEWS.reglages = () => {
   drawTarget();
   const save = async () => { await api("settings", "PUT", s); S.settings = s; };
   return [h("div", { class: "head" }, h("h2", null, "Réglages")), h("div", { class: "card" },
-    h("label", { class: "f", style: "margin-top:0", for: "r-every" }, "Fréquence des passages"), h("select", { id: "r-every", onchange: e => s.every = +e.target.value }, [[6, "Toutes les 6 heures"], [12, "Toutes les 12 heures"], [24, "Une fois par jour"], [72, "Tous les 3 jours"]].map(([v, t]) => h("option", { value: String(v), selected: s.every === v }, t))),
-    h("p", { class: "help" }, "Des passages espacés limitent le risque d'être bloqué par les sites. LinkedIn n'est lu que toutes les 12 heures au plus."),
+    h("label", { class: "f", style: "margin-top:0", for: "r-auto" }, "Collecte"), h("select", { id: "r-auto", onchange: e => s.auto = +e.target.value }, [[0, "Manuelle uniquement"], [24, "Automatique, une fois par jour"], [72, "Automatique, tous les 3 jours"], [168, "Automatique, une fois par semaine"]].map(([v, t]) => h("option", { value: String(v), selected: s.auto === v }, t))),
+    h("p", { class: "help" }, "Manuelle : rien n'est lu sur les sites sans que vous cliquiez sur Collecter. Les notifications ne concernent que la collecte automatique."),
     h("label", { class: "f", for: "r-mode" }, "Notifications"), h("select", { id: "r-mode", onchange: e => { s.notify_mode = e.target.value; drawTarget(); } }, modes.map(([k, t]) => h("option", { value: k, selected: s.notify_mode === k }, t))), target,
     h("div", { class: "row", style: "margin-top:18px" }, h("button", { class: "btn primary", onclick: act(async () => { await save(); toast("Réglages enregistrés"); }) }, "Enregistrer"), h("button", { class: "btn", onclick: act(async () => { await save(); await api("notify-test", "POST"); toast("Notification envoyée"); }) }, "Enregistrer et tester"))),
-    h("p", { class: "muted small" }, `NidoJob ${S.version}. Vos recherches et vos offres restent sur votre installation. Coordonnées des communes : GeoNames (CC BY 4.0), découpage administratif : INSEE / Etalab.`)];
+    h("p", { class: "muted small" }, `NidoJob ${S.version}. Vos filtres et vos offres restent sur votre installation. Coordonnées des communes : GeoNames (CC BY 4.0), découpage administratif : INSEE / Etalab.`)];
 };
 
 /* --- Connexion (hors Home Assistant) --- */

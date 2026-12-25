@@ -122,5 +122,6 @@ def clean_title(title: str) -> str:
 
 def title_key(title: str) -> str:
     """Titre comparable entre deux sites : sans (H/F), F/H, « m/w/d »..."""
-    key = norm(re.sub(r"(?i)\(?\b(h\s*/\s*f(\s*/\s*[xn])?|f\s*/\s*h(\s*/\s*[xn])?|m\s*/\s*[fw](\s*/\s*[dx])?)\b\)?", " ", title))
+    key = re.sub(r"(?i)^\s*\W*(cdi|cdd|stage|stagiaire|alternance|alternant\(?e?\)?|apprentissage|int[ée]rim|freelance)\s*[-–:|]\s*", " ", title)
+    key = norm(re.sub(r"(?i)\(?\b(h\s*/\s*f(\s*/\s*[xn])?|f\s*/\s*h(\s*/\s*[xn])?|m\s*/\s*[fw](\s*/\s*[dx])?)\b\)?", " ", key))
     return key

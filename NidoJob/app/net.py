@@ -26,6 +26,14 @@ class FetchError(Exception):
     """Erreur montrée telle quelle à l'utilisateur."""
 
 
+class Stopped(FetchError):
+    """Collecte arrêtée par l'utilisateur."""
+
+
+class Protected(FetchError):
+    """Site protégé contre la lecture automatique."""
+
+
 def resolve_public(host: str, port: int) -> str:
     """Adresse IP publique d'un hôte. Refuse le réseau local et les adresses réservées."""
     try:
@@ -106,7 +114,8 @@ class Client:
     _last: dict[str, float] = {}
     _lock = threading.Lock()
 
-    def __init__(self, check_robots: bool = True):
+    def __init__(self, check_robots: bool = True, stopped=lambda: False):
+        self.stopped = stopped
         self.check_robots = check_robots
         self.robots: dict[str, Robots] = {}
         self.requests = 0
@@ -140,6 +149,8 @@ class Client:
 
     def _request(self, method: str, url: str, robots: bool = True, **kwargs) -> httpx.Response:
         for _ in range(8):
+            if self.stopped():
+                raise Stopped("Collecte arrêtée")
             parts = urlsplit(url)
             if parts.scheme not in ("http", "https") or not parts.hostname:
                 raise FetchError("Seules les adresses http et https sont acceptées")

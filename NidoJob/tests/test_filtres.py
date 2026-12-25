@@ -84,3 +84,16 @@ def test_grandes_villes_bien_placees():
                                 ("Saint-Denis", "93", 48.94, 2.36), ("Lille", "59", 50.63, 3.06), ("Ajaccio", "2A", 41.93, 8.74)):
         spot = geo.parse(name)[0]
         assert spot.dep == dep and geo.distance(spot.lat, spot.lon, lat, lon) < 12, name
+
+
+def test_entreprise():
+    s = search(companies=["naval exemple"])
+    assert evaluate(s, offer(company="Naval Exemple SA")) == [] and evaluate(s, offer(company="Autre")) is None
+    assert evaluate(s, offer(company=None)) == ["entreprise"]
+
+
+def test_requetes_avec_entreprise():
+    from app.networks import queries
+    assert queries(search(companies=["Acme"])) == [("Acme", None)]
+    assert queries(search(companies=["Acme"], titles=["soudeur"], places=[MANCHE])) == [("soudeur Acme", MANCHE)]
+    assert queries(search(titles=["soudeur"])) == [("soudeur", None)] and queries(search()) == []

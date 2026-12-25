@@ -7,11 +7,18 @@ from collections.abc import Callable
 from urllib.parse import quote_plus, urlsplit
 
 from . import ats, generic
-from .net import Client, FetchError
+from .net import Client, FetchError, Protected
 from .text import norm
 
-MAX_PAGES = 40       # pages lues par passage pour une liste complète
+MAX_PAGES = 200      # pages lues par collecte pour une liste complète
+LONG_LIST = 20       # au-delà, la collecte peut être ciblée par les filtres
 SEARCH_PAGES = 20    # pages lues par mot cherché
+
+
+def refuse_challenge(html: str, url: str) -> None:
+    if generic.is_challenge(html):
+        raise Protected(f"{urlsplit(url).hostname} est protégé contre la lecture automatique, et NidoJob ne contourne pas cette protection. "
+                        "Vous pouvez coller la page depuis votre navigateur, ou suivre l'entreprise par un connecteur.")
 
 
 class Page:
@@ -24,6 +31,7 @@ class Page:
         if "html" not in kind and "<html" not in response.text[:1000].lower():
             raise FetchError("Cette adresse n'est pas une page web")
         self.html = response.text
+        refuse_challenge(self.html, self.url)
         self.soup = generic.soup_of(self.html)
         self.offers, self.shape = generic.offers_in(self.html, self.url, self.soup)
         self.from_data = False
@@ -93,6 +101,18 @@ def analyse(client: Client, url: str, say: Callable[[str], None] = lambda _: Non
     raise FetchError("Aucune liste d'offres reconnue sur cette page. Essayez l'adresse exacte de la liste d'offres.")
 
 
+def from_paste(html: str, url: str) -> dict:
+    """Offres d'une page ouverte par l'utilisateur dans son navigateur, puis copiée et collée."""
+    url = url.strip() if re.match(r"https?://", url.strip()) else "https://" + url.strip()
+    soup = generic.soup_of(html)
+    offers, _ = generic.offers_in(html, url, soup)
+    if not offers:
+        raise FetchError("Aucune offre reconnue dans ce qui a été collé. Copiez toute la page de la liste d'offres (Ctrl+A puis Ctrl+C).")
+    host = urlsplit(url).netloc.split(".")
+    return {"kind": "import", "method": "Pages collées depuis votre navigateur", "config": {"list_url": url}, "offers": offers,
+            "total": len(offers), "company": (host[-2] if len(host) >= 2 else host[0]).replace("-", " ").title(), "complete": False, "warning": None}
+
+
 def _company(page: Page) -> str | None:
     tag = page.soup.find("meta", property="og:site_name")
     if tag and tag.get("content"):
@@ -108,7 +128,7 @@ def _from_ats(client: Client, url: str, key: str, token: str) -> dict:
         company = (name[1] if key == "lever" and len(name) > 1 else name[0]).replace("-", " ").title()
     return {"kind": f"ats:{key}", "method": f"{ats.NAMES[key]} (flux public)", "config": {"token": token, "list_url": url},
             "offers": offers, "total": len(offers), "company": company, "complete": complete,
-            "warning": None if complete else "Liste très longue : les titres de vos recherches seront envoyés à la recherche du site."}
+            "warning": None if complete else "Liste très longue : la collecte sera ciblée par vos filtres."}
 
 
 def _from_page(client: Client, page: Page, say) -> dict:
@@ -117,14 +137,19 @@ def _from_page(client: Client, page: Page, say) -> dict:
     has_next = generic.next_page(page.soup, page.url, {generic.canonical(page.url)}) is not None
     pages = -(-(total or 0) // max(1, len(page.offers)))
     warning = None
-    if pages > MAX_PAGES:
+    if pages > LONG_LIST:
         say("Essai de la recherche du site")
-        template = _working_search(client, page)
-        if template:
-            config["search"] = template
-            warning = f"{total} offres sur {pages} pages : les titres de vos recherches seront envoyés à la recherche du site."
+        config["search"] = _working_search(client, page)
+        config["pages"] = pages
+    if pages > MAX_PAGES:
+        if config["search"]:
+            warning = f"{total} offres sur {pages} pages : la collecte sera ciblée par vos filtres."
         else:
-            warning = f"{total} offres sur {pages} pages : seules les {MAX_PAGES} premières pages seront lues à chaque passage."
+            warning = f"{total} offres sur {pages} pages : seules les {MAX_PAGES} premières pages seront lues."
+    elif pages > LONG_LIST:
+        warning = f"{total} offres sur {pages} pages : une collecte complète prendra environ {max(1, round(pages * 1.6 / 60))} min."
+        if config["search"]:
+            warning += " Vous pourrez aussi la cibler avec vos filtres."
     elif not total and not has_next and len(page.offers) >= 10:
         warning = "Aucune page suivante trouvée : si le site charge la suite en défilant, seules ces offres seront lues."
     return {"kind": "page", "method": "Données de la page" if page.from_data else "Lecture de la page", "config": config,
@@ -166,7 +191,7 @@ def _walk_pages(client: Client, url: str, limit: int, out: dict[str, dict]) -> t
     return False, total
 
 
-def collect(client: Client, site: dict, terms: list[str]) -> tuple[list[dict], bool, int]:
+def collect(client: Client, site: dict, terms: list[str], targeted: bool = False) -> tuple[list[dict], bool, int]:
     """(offres, liste complète, total annoncé) pour un site enregistré."""
     config, kind = site["config"], site["kind"]
     if kind.startswith("ats:"):
@@ -176,8 +201,10 @@ def collect(client: Client, site: dict, terms: list[str]) -> tuple[list[dict], b
         offers = generic.from_sitemaps(client, config["list_url"])
         return offers, True, len(offers)
     out: dict[str, dict] = {}
-    if config.get("search") and terms:
-        first = Page(client, config["list_url"])
+    if targeted and config.get("search") and not terms:
+        raise FetchError("Aucun filtre choisi n'a de titre ou de mot-clé pour cibler ce site")
+    first = Page(client, config["list_url"]) if config.get("search") and terms else None
+    if first and (targeted or -(-(first.total or 0) // max(1, len(first.offers))) > MAX_PAGES):
         for offer in first.offers:
             out[offer["id"]] = offer
         if not first.offers:
@@ -198,6 +225,7 @@ def enrich(client: Client, offer: dict) -> dict:
         ats.workday_detail(client, offer)
         return offer
     response = client.fetch(offer["url"])
+    refuse_challenge(response.text, offer["url"])
     detail = generic.read_detail(response.text, offer["url"])
     if offer.get("rough") and detail.get("title"):
         offer["title"] = detail["title"]

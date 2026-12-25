@@ -106,6 +106,11 @@ class Handler(BaseHTTPRequestHandler):
             body = page("<h1>Électricien bâtiment H/F</h1><p>Lieu de travail : Saint-Lô (50)</p><p>Type de contrat : CDI</p><p>Pose de tableaux.</p>")
         elif path == "/js/":
             body = '<html><head><script src="/app.js"></script></head><body><div id="root"></div></body></html>'
+        elif path == "/protege/":
+            body = "<!doctype html><html><head><title></title></head><body><script>(function(){var p=['" + "K9QFOL3KQg" * 4000 + "']})()</script></body></html>"
+        elif path == "/protege/liste":
+            body = page("".join(f'<h3><a href="/fr/talents/offer/{i}">{t}</a></h3>' for i, t in (("2026-54913", "STAGE - Pilotage production - H/F"), ("P2018-002479-2", "CDI - Responsable performance"),
+                        ("P2027-000140-1", "CDI - Mécanicien naval - F/H"))) + '<a href="?page=1">Page 2</a><a href="?page=1">Page suivante</a>')
         elif path == "/blog/":
             body = page("".join(f'<article><h3><a href="/blog/{i}-notre-bel-article-numero-{i}">{html.escape(t)}</a></h3></article>' for i, t in ((101, "La vie au bureau"), (102, "Notre bilan carbone"), (103, "Un nouveau siège"))))
         elif path == "/redirige":

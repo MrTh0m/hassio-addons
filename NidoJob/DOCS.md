@@ -3,19 +3,47 @@
 ## Démarrer
 
 1. Ouvrez **NidoJob** dans le panneau latéral.
-2. **Recherches > Nouvelle recherche** : donnez au moins un titre de poste, puis
+2. **Filtres > Nouveau filtre** : donnez au moins un titre de poste, puis
    un lieu et un contrat si vous le souhaitez.
 3. **Entreprises > Ajouter une entreprise** : collez l'adresse d'une page emploi,
    vérifiez l'aperçu, ajoutez. Ou activez un site dans **Connecteurs**.
 
-La première lecture démarre aussitôt. Elle ne déclenche pas de notification : seules
-les offres apparues ensuite le font.
+4. Cliquez sur **Collecter** et choisissez les sources.
 
-## Recherches
+## Collecte et base locale
+
+Rien n'est lu sur les sites sans votre accord : une collecte copie les annonces sur
+votre installation, puis les filtres travaillent sur cette copie. Vous pouvez créer ou
+modifier des filtres autant que vous voulez sans retourner sur les sites.
+
+Au moment de collecter, vous choisissez les sources et les filtres qui ciblent la collecte :
+
+- **connecteurs** : toujours ciblés par les filtres ;
+- **entreprises** : toutes les offres, ou seulement selon les filtres quand la liste dépasse
+  20 pages et que le site a une recherche utilisable.
+
+- Une liste longue prend du temps : environ une seconde et demie par page. Le bouton
+  **Arrêter** interrompt la collecte.
+- Chaque collecte ouvre au plus 60 annonces retenues par vos filtres, pour en lire
+  la description. Pour les autres, un bouton dans l'annonce la lit à la demande.
+- Une collecte ciblée ne rapporte que ce que demandent les filtres choisis. Si vous changez
+  ensuite un titre, une entreprise, un mot-clé ou un lieu, le filtre est signalé
+  **À collecter** : rien ne se relance tout seul.
+- Une collecte automatique (jour, 3 jours, semaine) peut être activée dans les réglages.
+
+## Où une annonce est publiée
+
+Une même annonce vue sur plusieurs sites n'apparaît qu'une fois, avec la liste des sites,
+un lien et une date pour chacun. Le rapprochement se fait par le lien d'origine quand le
+site d'emploi le donne, sinon par le titre, l'entreprise, le lieu et le contrat. Seuls les
+sites collectés sont connus.
+
+## Filtres
 
 | Critère | Effet |
 |---|---|
 | Titre du poste | Un des titres doit être présent. `chef projet` trouve « Chef de projet ». `"chef de projet"` entre guillemets : expression exacte. `dévelop*` : début de mot. Accents, majuscules et pluriels sont ignorés. |
+| Entreprise | Le nom de l'entreprise doit contenir un de ces noms. Suffit, seul, pour interroger les connecteurs. |
 | Mots-clés | L'annonce doit en citer au moins un, dans le titre ou la description. |
 | Exclure | Écarte l'offre si le titre ou le nom de l'entreprise contient le mot. |
 | Lieu | Commune avec rayon, département, région ou France entière. Plusieurs lieux possibles. |
@@ -36,12 +64,12 @@ L'adresse est essayée dans cet ordre :
 3. **Liens vers la liste d'offres**, si l'adresse est une page d'accueil.
 4. **Plan du site** (sitemap).
 
-Une liste de plus de 40 pages n'est pas lue en entier : les titres de vos recherches
+Une liste de plus de 200 pages n'est pas lue en entier : les titres de vos filtres
 sont envoyés à la recherche du site, si elle fonctionne.
 
 Si une page qui donnait des offres n'en donne plus aucune, elle passe **en erreur** et les
 offres connues sont conservées. Une offre est marquée « Retirée du site » après deux
-lectures complètes où elle est absente.
+collectes complètes où elle est absente.
 
 Limites :
 
@@ -49,12 +77,15 @@ Limites :
   un message. Il n'y a pas de navigateur intégré ;
 - les pages interdites par le `robots.txt` du site ne sont pas lues, ce qui exclut
   SmartRecruiters ;
+- un site protégé contre les robots (page de contrôle à la place du contenu) n'est pas lu :
+  collez la page depuis votre navigateur (bouton proposé après l'analyse), ou suivez
+  l'entreprise avec le critère « Entreprise » et un connecteur ;
 - les adresses du réseau local sont refusées.
 
 ## Connecteurs
 
-Tous sont désactivés au départ. Chaque passage envoie au plus 4 titres et 3 lieux par
-recherche. Une recherche sans titre ni mot-clé n'est pas envoyée.
+Tous sont désactivés au départ. Chaque collecte envoie au plus 4 titres et 3 lieux par
+filtre. Un filtre sans titre, mot-clé ni entreprise n'est pas envoyé.
 
 | Connecteur | Accès |
 |---|---|
@@ -68,7 +99,8 @@ activez. L'outil est prévu pour un usage personnel, à faible volume.
 ## Notifications
 
 Dans **Réglages** : Home Assistant (service `notify` au choix, ou notification dans
-l'interface), ntfy, ou webhook (JSON `title`, `message`, `url`).
+l'interface), ntfy, ou webhook (JSON `title`, `message`, `url`). Elles ne concernent que la
+collecte automatique.
 
 ## Installer sans Home Assistant
 
@@ -83,7 +115,7 @@ derrière un reverse proxy en HTTPS.
 ## Données
 
 Tout est dans `/data/nidojob.db` (SQLite), inclus dans les sauvegardes de l'add-on, y compris
-la clé France Travail. Les offres non suivies sont oubliées après 60 jours sans être
-revues.
+la clé France Travail. Les offres retirées des sites et non suivies sont oubliées
+après 60 jours.
 
 Communes : INSEE / Etalab. Coordonnées : [GeoNames](https://www.geonames.org), CC BY 4.0.

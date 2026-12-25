@@ -20,9 +20,14 @@ def client(tmp_path, monkeypatch):
 
 def drain():
     while not main.engine.queue.empty():
-        what = main.engine.queue.get()
+        what, filters, targeted = main.engine.queue.get()
         main.engine.queued.discard(what)
-        main.engine.run(what)
+        main.engine.run(what, filters, targeted)
+
+
+def collect(client, *sources):
+    client.post("/api/collect", json={"sources": list(sources) or None})
+    drain()
 
 
 def add_site(client, url, name):
@@ -59,7 +64,9 @@ def test_parcours_complet(client, web):
     search = client.post("/api/searches", json=body).json()["id"]
     site, result = add_site(client, web.url + "/accueil", "Grand Groupe")
     assert result["total"] == 300 and result["read"] == 6
-    drain()
+    # Rien n'est collecté sans demande : seules les offres de l'aperçu sont dans la photo.
+    assert main.engine.queue.empty() and client.get("/api/state").json()["stored"] == 6
+    collect(client, f"site:{site}")
     state = client.get("/api/state").json()
     assert state["sites"][0]["status"] == "ok" and state["sites"][0]["total"] == 300 and "config" not in state["sites"][0]
     offers = client.get("/api/offers").json()
@@ -69,8 +76,7 @@ def test_parcours_complet(client, web):
     assert "planning" in client.get(f"/api/offers/{offers[0]['id']}").json()["description"]
     # Le statut choisi survit au passage suivant.
     client.post("/api/offers/status", json={"ids": [offers[0]["id"]], "status": "suivie"})
-    client.post(f"/api/run/site:{site}")
-    drain()
+    collect(client)
     assert next(o for o in client.get("/api/offers").json() if o["id"] == offers[0]["id"])["status"] == "suivie"
     # Modifier la recherche reclasse tout de suite.
     assert client.put(f"/api/searches/{search}", json={**body, "places": [{"type": "departement", "code": "13", "label": "Bouches-du-Rhône (13)"}]}).status_code == 200
@@ -80,26 +86,97 @@ def test_parcours_complet(client, web):
     assert client.delete(f"/api/sites/{site}").status_code == 200 and client.get("/api/state").json()["sites"] == []
 
 
-def test_notifications(client, web, monkeypatch):
+def test_notifications_seulement_en_automatique(client, web, monkeypatch):
+    from tests.fake_sites import STATE
     sent = []
     monkeypatch.setattr(main.engine, "send", lambda title, message, link=None: sent.append((title, message)))
-    client.post("/api/searches", json={"name": "Atelier", "titles": ["soudeur", "magasinier"]})
-    from tests.fake_sites import STATE
-    STATE["petit"] = 1
+    client.post("/api/searches", json={"name": "Atelier", "titles": ["soudeur", "magasinier", "dessinateur"]})
+    STATE["petit"] = 2
     try:
-        from app import sites
-        monkeypatch.setattr(sites, "analyse", lambda *_: {"kind": "page", "method": "", "config": {"list_url": web.url + "/petit/"}, "offers": [], "total": 0,
-                                                         "company": "", "warning": None, "complete": True})
-        add_site(client, web.url + "/petit/", "Petit")
-        drain()
-        assert sent == []  # première lecture : pas d'avalanche
+        site, _ = add_site(client, web.url + "/petit/", "Petit")
+        collect(client)
+        assert client.get("/api/state").json()["sites"][0]["last_count"] == 2 and site
+        STATE["petit"] = 3
+        collect(client)
+        assert sent == []
         STATE["petit"] = 5
-        main.engine.run("all")
-        assert len(sent) == 1 and "1 nouvelle offre : Atelier" == sent[0][0] and "Magasinier" in sent[0][1]
-        main.engine.run("all")
+        main.engine.run("auto")
+        assert len(sent) == 1 and sent[0][0] == "1 nouvelle offre : Atelier" and "Dessinateur" in sent[0][1]
+        main.engine.run("auto")
         assert len(sent) == 1
     finally:
         STATE["petit"] = 5
+
+
+def test_aucune_collecte_automatique_par_defaut(client):
+    # Un ancien réglage « every » ne relance rien.
+    main.store.set("settings", {"every": 6, "notify_mode": "off"})
+    assert client.get("/api/state").json()["settings"]["auto"] == 0
+
+
+def test_collecte_ciblee_par_les_filtres_choisis(client, web):
+    chef = client.post("/api/searches", json={"name": "Chef", "titles": ["chef projet"]}).json()["id"]
+    achat = client.post("/api/searches", json={"name": "Achat", "titles": ["acheteur"]}).json()["id"]
+    site, _ = add_site(client, web.url + "/grand/SearchJobs", "Grand")
+    assert client.get("/api/state").json()["sites"][0]["can_target"]
+    client.post("/api/collect", json={"sources": [f"site:{site}"], "filters": [chef], "targeted": [site]})
+    drain()
+    found = {s["id"]: s for s in client.get("/api/state").json()["searches"]}
+    assert found[chef]["total"] == 30 and found[achat]["total"] < 30 and found[chef]["collected"] and not found[achat]["collected"]
+    stored = client.get("/api/state").json()["stored"]
+    assert stored < 60  # pas toute la liste
+    # Modifier un filtre ne relance rien, mais signale qu'il reste à collecter.
+    client.put(f"/api/searches/{chef}", json={"name": "Chef", "titles": ["chef projet"], "contracts": ["CDI"]})
+    assert next(s for s in client.get("/api/state").json()["searches"] if s["id"] == chef)["collected"]
+    client.put(f"/api/searches/{chef}", json={"name": "Chef", "titles": ["comptable"]})
+    assert main.engine.queue.empty() and client.get("/api/state").json()["stored"] == stored
+    assert not next(s for s in client.get("/api/state").json()["searches"] if s["id"] == chef)["collected"]
+    # Sans ciblage, toute la liste est lue.
+    collect(client, f"site:{site}")
+    assert client.get("/api/state").json()["stored"] == 300
+
+
+def test_mise_a_jour_d_une_base_existante(tmp_path):
+    import sqlite3
+    from app.store import Store
+    path = str(tmp_path / "ancien.db")
+    db = sqlite3.connect(path)
+    db.executescript("""CREATE TABLE searches (id INTEGER PRIMARY KEY, name TEXT NOT NULL, data TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1,
+      notify INTEGER NOT NULL DEFAULT 1, created TEXT NOT NULL); INSERT INTO searches VALUES (1,'Ancien','{"titles": ["soudeur"]}',1,1,'2026-12-24');""")
+    db.close()
+    old = Store(path).searches()[0]
+    assert old["titles"] == ["soudeur"] and old["companies"] == [] and old["collected"] is None
+
+
+def test_arret(client, web):
+    add_site(client, web.url + "/petit/", "Petit")
+    client.post("/api/collect", json={"sources": None})
+    assert client.post("/api/collect/stop").status_code == 200
+    assert main.engine.queue.empty() and main.engine.cancelled.is_set()
+    main.engine.cancelled.clear()
+
+
+def test_page_collee_puis_suivante(client):
+    from tests.test_sites import COLLE
+    url = "https://www.exemple.fr/fr/nous-rejoindre"
+    client.post("/api/searches", json={"name": "Naval", "titles": ["mécanicien"]})
+    key = client.post("/api/analyses/paste", json={"url": url, "html": COLLE}).json()["id"]
+    site = client.post("/api/sites", json={"analysis": key, "name": "Exemple"}).json()["id"]
+    assert [o["title"] for o in client.get("/api/offers").json()] == ["CDI - Mécanicien naval monteur-ajusteur - F/H"]
+    again = COLLE.replace("2026-54913", "2026-60000").replace("Pilotage production", "Achats")
+    assert client.post(f"/api/sites/{site}/paste", json={"url": url, "html": again}).json() == {"read": 2, "added": 1}
+    collect(client)  # une page collée n'est jamais relue sur le site
+    state = client.get("/api/state").json()["sites"][0]
+    assert state["status"] == "ok" and state["offers"] == 3
+    assert client.post("/api/analyses/paste", json={"url": url, "html": "<p>rien</p>"}).status_code == 400
+
+
+def test_lecture_d_une_annonce_a_la_demande(client, web):
+    client.post("/api/searches", json={"name": "Tout", "exclude": ["zzz"]})
+    add_site(client, web.url + "/petit/", "Petit")
+    offer = client.get("/api/offers").json()[0]
+    assert client.get(f"/api/offers/{offer['id']}").json()["readable"]
+    assert "atelier" in client.post(f"/api/offers/{offer['id']}/read").json()["description"]
 
 
 def test_connecteurs(client, monkeypatch):
@@ -121,11 +198,13 @@ def test_connecteurs(client, monkeypatch):
     client.post("/api/searches", json={"name": "Tout", "places": [place], "sites": []})
     client.put("/api/networks/indeed", json={"enabled": True})
     drain()
+    assert calls == []  # activer un connecteur ne lance rien
+    collect(client, "net:indeed")
     assert calls == [("indeed", "développeur", "50")]
     net = next(n for n in client.get("/api/state").json()["networks"] if n["key"] == "indeed")
     assert net["status"] == "ok" and net["last_count"] == 1 and "Tout" in net["message"]
     assert [o["title"] for o in client.get("/api/offers").json()] == ["Développeur Python"]
-    main.engine.run("all")
+    main.engine.run("auto")
     assert len(calls) == 1  # délai minimum entre deux passages
     client.post("/api/searches", json={"name": "Panne", "titles": ["panne"]})
     main.engine.run("net:indeed")
@@ -146,16 +225,39 @@ def test_france_travail():
     assert offer["contract"] == "Intérim" and offer["url"].endswith("/detail/9") and offer["posted"] == "2026-12-20"
 
 
-def test_doublons():
-    def row(i, source, title="Dev (H/F)", company="Orange", location="Lannion (22)"):
-        return {"id": i, "source": source, "title": title, "company": company, "location": location, "url": "u", "posted": None, "description": None, "searches": {1: []}}
-    out = group_duplicates([row(3, "net:indeed", "Dev F/H", "Orange SA"), row(1, "site:1"), row(2, "site:1"), row(4, "net:indeed", company="Free"),
-                            row(5, "net:hellowork", location="Paris")])
-    assert sorted((o["id"], len(o["also"])) for o in out) == [(1, 1), (2, 0), (4, 0), (5, 0)]
+def row(i, source, title="Dev Java (H/F)", company="Orange", location="Lannion (22)", **more):
+    return {"id": i, "source": source, "title": title, "company": company, "location": location, "url": f"https://x.fr/{i}", "posted": None, "description": None,
+            "first_seen": "2026-12-25", "closed": 0, "contracts": [], "direct": None, "searches": {1: []}, **more}
+
+
+def places(out, i):
+    return [p["source"] for p in next(o for o in out if o["id"] == i)["places"]]
+
+
+def test_presence_d_une_meme_annonce():
+    out = group_duplicates([row(3, "net:indeed", "CDI - Dev Java - F/H", "Orange SA"), row(1, "site:1"), row(2, "site:1"), row(4, "net:indeed", company="Free"),
+                            row(5, "net:hellowork", location="Paris"), row(6, "net:hellowork", "Dev Java Lannion H/F")])
+    assert sorted(o["id"] for o in out) == [1, 2, 4, 5]
+    assert places(out, 1) == ["site:1", "net:indeed", "net:hellowork"] and places(out, 2) == ["site:1"]
+
+
+def test_presence_titres_proches_et_lien_d_origine():
+    long_title = "Ingénieur systèmes embarqués drones navals"
+    out = group_duplicates([row(1, "site:1", long_title), row(2, "net:indeed", "Ingénieur systèmes embarqués pour drones navals (H/F)"),
+                            row(3, "net:hellowork", "Ingénieur systèmes radio navals")])
+    assert places(out, 1) == ["site:1", "net:indeed"] and places(out, 3) == ["net:hellowork"]
+    # Titre différent, mais Indeed donne l'adresse de l'annonce d'origine.
+    out = group_duplicates([row(1, "site:1", "Soudeur"), row(2, "net:indeed", "Opérateur soudage", direct="https://x.fr/1?utm_source=indeed")])
+    assert places(out, 1) == ["site:1", "net:indeed"]
+    out = group_duplicates([row(2, "net:indeed", direct="https://autre.fr/poste/9")])
+    assert places(out, 2) == ["net:indeed", "origine"]
+    # Contrats différents : deux annonces.
+    out = group_duplicates([row(1, "site:1", contracts=["CDI"]), row(2, "net:indeed", contracts=["Stage"])])
+    assert len(out) == 2
 
 
 def test_valeurs_refusees(client):
     for body in ({"name": ""}, {"name": "x", "contracts": ["Autre"]}, {"name": "x", "places": [{"type": "region", "code": "999", "label": "?"}]}):
         assert client.post("/api/searches", json=body).status_code == 422
     assert client.put("/api/settings", json={"notify_mode": "ntfy", "notify_url": "file:///x"}).status_code == 422
-    assert client.post("/api/run/nimporte").status_code == 404
+    assert client.post("/api/collect", json={"sources": ["nimporte"]}).status_code == 422
