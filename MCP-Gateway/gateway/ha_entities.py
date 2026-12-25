@@ -299,7 +299,7 @@ class MqttSink:
             "device": {
                 "identifiers": [self.node],
                 "name": "MCP Gateway" if self.node == PREFIX else f"MCP Gateway {self.node}",
-                "manufacturer": "MrTh0m",
+                "manufacturer": "Nidobyte",
                 "model": "MCP Gateway",
                 "sw_version": self.version,
             },
