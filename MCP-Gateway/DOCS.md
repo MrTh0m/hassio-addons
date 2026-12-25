@@ -184,12 +184,6 @@ moved to the matching catalog entry at start, with their settings; a server
 the add-on cannot move (repository unreachable) is tried again at the next
 start.
 
-Servers installed from a catalog entry that left its repository follow the
-source that replaces it, at start, with their settings and the version they
-run: the GitHub entry of the default repository now comes from the official
-MCP Registry, and the Synology NAS entry (atom2ueki) from its own repository,
-added to the list with its declaration.
-
 | In the default repository | Kind | Notes |
 |---|---|---|
 | TP-Link Omada | bundle | Omada SDN controller through its Open API, read only unless changes are allowed. See below. |

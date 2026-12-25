@@ -1,7 +1,6 @@
 """Tests for the sources of gateway/bundles.py that are not catalogs: the
 repository of a single server (server.json, a declaration from its README),
-the official MCP Registry, and the servers of entries that left their
-repository (relink). The network is a dict of URL -> answer."""
+and the official MCP Registry. The network is a dict of URL -> answer."""
 
 import io
 import json
@@ -136,42 +135,6 @@ def test_registry_search_remotes_only(tmp_path):
         s.add_repository(bd.REGISTRY)
 
 
-def test_relink_github_and_atom2ueki(tmp_path):
-    remote = {"name": "io.github.github/github-mcp-server", "version": "1.12.2", "title": "GitHub",
-              "remotes": [{"type": "streamable-http", "url": "https://api.githubcopilot.com/mcp/",
-                           "headers": [{"name": "Authorization", "isSecret": True}]}]}
-    raw = "https://raw.githubusercontent.com/atom2ueki/mcp-server-synology/HEAD/"
-    s = store(tmp_path, {bd.REGISTRY + "/v0.1/servers?search=*": {"servers": [{"server": remote}]},
-                         raw + "README.md": "# x", "https://pypi.org/pypi/mcp-server-synology/json": {"info": {"version": "1.11.0"}}})
-    s._save_repositories(list(bd.DEFAULT_REPOS))
-    servers = {
-        "gh": {"url": "https://api.githubcopilot.com/mcp/", "type": "http", "headers": {"Authorization": "Bearer abc"},
-               "readOnly": True, "bundle": {"repo": "https://github.com/MrTh0m/mcp-bundles", "name": "io.github.mrth0m/github",
-                                            "kind": "remote", "version": "1.0.0", "config": {"token": "abc"}}},
-        "dsm": {"command": "uvx", "args": ["mcp-server-synology==1.10.0"], "deniedTools": ["*delete*"],
-                "env": {"SYNOLOGY_URL": "https://nas:5001", "SYNOLOGY_USERNAME": "mcp", "SYNOLOGY_PASSWORD": "pw",
-                        "VERIFY_SSL": "true", "AUTO_LOGIN": "true", "MCP_AUDIT_LOG": "/data/a.jsonl"},
-                "bundle": {"repo": bd.DEFAULT_REPOS[0], "name": "io.github.mrth0m/synology-atom2ueki", "kind": "pypi",
-                           "version": "1.10.0", "config": {}}},
-        "other": {"command": "x"},
-    }
-    moved = s.relink(servers)
-    assert set(moved) == {"gh", "dsm"}
-    gh = moved["gh"]
-    assert gh["headers"] == {"Authorization": "Bearer abc"} and gh["readOnly"] is True
-    assert gh["bundle"]["repo"] == bd.REGISTRY and gh["bundle"]["config"] == {"authorization": "Bearer abc"}
-    dsm = moved["dsm"]
-    assert dsm["args"] == ["mcp-server-synology==1.10.0"] and dsm["deniedTools"] == ["*delete*"]
-    assert dsm["env"]["SYNOLOGY_PASSWORD"] == "pw" and dsm["env"]["VERIFY_SSL"] == "true"
-    assert dsm["bundle"]["repo"] == "https://github.com/atom2ueki/mcp-server-synology"
-    assert dsm["bundle"]["config"]["url"] == "https://nas:5001"
-    assert "https://github.com/atom2ueki/mcp-server-synology" in s.repositories()
-    # the update is offered as usual, with the settings kept
-    entry = s.updated_entry(dsm)
-    assert entry["args"] == ["mcp-server-synology==1.11.0"] and entry["env"]["SYNOLOGY_USERNAME"] == "mcp"
-    assert s.relink(moved) == {}
-
-
 def test_update_keeps_what_was_added_by_hand(tmp_path):
     s = store(tmp_path, {RAW + "README.md": README, "https://pypi.org/pypi/demo-mcp/json": {"info": {"version": "0.5.0"}}})
     proposal = s.probe(REPO)["proposals"][0]
@@ -183,16 +146,6 @@ def test_update_keeps_what_was_added_by_hand(tmp_path):
     new = s.updated_entry(entry)
     assert new["args"] == ["demo-mcp==0.5.0", "--port", "9"] and new["env"] == {"DEMO_URL": "http://x"}
     assert new["bundle"]["version"] == "0.5.0"
-
-
-def test_relink_older_builtin_template(tmp_path):
-    raw = "https://raw.githubusercontent.com/atom2ueki/mcp-server-synology/HEAD/"
-    s = store(tmp_path, {raw + "README.md": "# x", "https://pypi.org/pypi/mcp-server-synology/json": {"info": {"version": "1.11.0"}}})
-    old = {"template": "synology", "command": "uvx", "args": ["mcp-server-synology"],
-           "env": {"SYNOLOGY_URL": "https://nas:5001", "SYNOLOGY_USERNAME": "u", "SYNOLOGY_PASSWORD": "p"}}
-    moved = s.relink({"nas": old})["nas"]
-    assert "template" not in moved and moved["bundle"]["repo"].endswith("atom2ueki/mcp-server-synology")
-    assert moved["env"]["SYNOLOGY_PASSWORD"] == "p" and moved["bundle"]["config"]["username"] == "u"
 
 
 def test_registry_bundle_checked_by_sha256(tmp_path):
@@ -212,35 +165,3 @@ def test_registry_bundle_checked_by_sha256(tmp_path):
     s._registry.clear()
     with pytest.raises(bd.BundleError, match="SHA-256"):
         s.install(bd.REGISTRY, "io.github.x/demo")
-
-
-def test_rename_former_names_and_address(tmp_path):
-    old_repo, new_repo = next(iter(bd.REPO_ALIASES.items()))
-    server = {"name": "io.github.nidobyte-fr/time", "version": "2.0.0", "packages": [
-        {"registryType": "pypi", "identifier": "mcp-server-time", "version": "2.0.0", "transport": {"type": "stdio"}}]}
-    pages = {"https://raw.githubusercontent.com/nidobyte-fr/mcp-bundles/HEAD/catalog.json": {"servers": [
-        {"server": server, "_meta": {"x": {"formerNames": [bd.FORMER_NAMESPACE + "time"]}}}]}}
-    s = store(tmp_path, pages)
-    s._save_repositories([old_repo])
-    entry = {"command": "uvx", "args": ["mcp-server-time==1.0.0"], "readOnly": True, "deniedTools": ["x"],
-             "bundle": {"repo": old_repo, "name": bd.FORMER_NAMESPACE + "time", "kind": "pypi", "version": "1.0.0",
-                        "config": {"timezone": "Europe/Paris"}}}
-    servers = {"time": entry, "plain": {"command": "x"},
-               "elsewhere": {"command": "y", "bundle": {"repo": REPO, "name": bd.FORMER_NAMESPACE + "time"}}}
-    moved = s.rename(servers)
-    assert set(moved) == {"time"}
-    assert moved["time"] == {**entry, "bundle": {**entry["bundle"], "repo": new_repo, "name": "io.github.nidobyte-fr/time"}}
-    assert json.loads(s.repos_file.read_text())["repositories"] == [new_repo]
-    # Done once: the next start reads nothing.
-    s.opener.calls.clear()
-    assert s.rename({**servers, **moved}) == {} and s.opener.calls == []
-
-
-def test_rename_waits_for_the_catalog(tmp_path):
-    s = store(tmp_path, {})
-    entry = {"command": "uvx", "bundle": {"repo": bd.DEFAULT_REPOS[0], "name": bd.FORMER_NAMESPACE + "time", "version": "1"}}
-    assert s.rename({"time": entry}) == {}
-    # Catalog not renamed yet: the name stays.
-    s = store(tmp_path, {"https://raw.githubusercontent.com/nidobyte-fr/mcp-bundles/HEAD/catalog.json": {"servers": [
-        {"server": {"name": bd.FORMER_NAMESPACE + "time", "version": "1"}}]}})
-    assert s.rename({"time": entry}) == {}
