@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.2
+
+- Onglet Suivi : chaque offre affiche sa date de publication, la date de l'étape en cours, la
+  prochaine échéance, la dernière note et le contrat. Une candidature sans rien de noté depuis
+  14 jours est signalée.
+- Flux RSS et Atom d'offres d'emploi : collez l'adresse du flux dans « Ajouter une entreprise ».
+  Les flux annoncés par un site sont aussi proposés.
+- Le champ au-dessus de la liste suit les mêmes règles que les mots-clés d'un filtre et cherche
+  dans tout le texte des annonces déjà lues. Il signale celles dont le texte manque.
+- Tri dans les onglets Offres (date, titre, entreprise, lieu) et Suivi (échéance, dernière
+  activité, etc.). Le choix est retenu par le navigateur.
+
 ## 0.3.1
 
 - Fiche d'une offre revue, surtout sur téléphone : plein écran, croix de fermeture toujours

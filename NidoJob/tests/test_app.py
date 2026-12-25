@@ -317,3 +317,68 @@ def test_suivi(client, web):
     assert client.post("/api/events", json={"offer_id": 9999, "day": "2026-12-20", "text": "x"}).status_code == 404
     assert client.post("/api/events", json={"offer_id": offer["id"], "day": "hier", "text": "x"}).status_code == 422
     assert client.post("/api/events", json={"offer_id": offer["id"], "day": "2026-12-20", "text": "  "}).status_code == 422
+
+
+def test_recherche_dans_la_liste(client, web):
+    client.post("/api/searches", json={"name": "Tout", "titles": ["soudeur", "cariste", "comptable"]})
+    add_site(client, web.url + "/petit/", "Petit")
+    ids = {o["title"].split()[0]: o["id"] for o in client.get("/api/offers").json()}
+    find = lambda text: client.post("/api/offers/find", json={"text": text}).json()  # noqa: E731
+    names = lambda text: {k for k, v in ids.items() if v in find(text)["found"]}  # noqa: E731
+    assert names("soudeurs") == {"Soudeur"} and names("CARISTE magasinier") == {"Magasinier"}
+    assert names("soud") == set() and names("soud*") == {"Soudeur"}
+    assert names("soudeur, cariste") == {"Soudeur", "Magasinier"} and names('"cariste magasinier"') == set()
+    # La description compte dès qu'elle est lue ; avant, l'offre est signalée comme non lue.
+    assert names("atelier") == set() and ids["Soudeur"] in find("atelier")["unread"]
+    client.post(f"/api/offers/{ids['Soudeur']}/read")
+    assert names("atelier") == {"Soudeur"} and ids["Soudeur"] not in find("introuvable")["unread"]
+
+
+def test_flux_rss(client, web):
+    client.post("/api/searches", json={"name": "Atelier", "titles": ["soudeur", "magasinier"]})
+    site, result = add_site(client, web.url + "/flux/offres.rss", "Boîte")
+    assert result["method"] == "Flux RSS « Offres de la boîte »" and result["total"] == 2
+    offers = {o["title"]: o for o in client.get("/api/offers").json()}
+    assert set(offers) == {"Soudeur F/H", "Magasinier"}
+    one, two = offers["Soudeur F/H"], offers["Magasinier"]
+    assert (one["location"], one["contracts"], one["posted"]) == ("Cherbourg-en-Cotentin (50)", ["CDD"], "2026-12-24")
+    assert (two["location"], two["contracts"]) == ("Caen - Normandie", ["CDI"])
+    # Le flux ne donne qu'un extrait : l'annonce est lue à l'ouverture.
+    assert client.get(f"/api/offers/{one['id']}").json()["readable"]
+    assert "atelier" in client.post(f"/api/offers/{one['id']}/read").json()["description"]
+    collect(client, f"site:{site}")
+    assert client.get("/api/state").json()["sites"][0]["status"] == "ok"
+    assert "atelier" in client.get(f"/api/offers/{one['id']}").json()["description"]
+
+
+def test_flux_rss_qui_se_vide(client, web):
+    """Une offre sortie du flux reste en base, sans être dite retirée du site."""
+    client.post("/api/searches", json={"name": "Atelier", "titles": ["soudeur"]})
+    site, _ = add_site(client, web.url + "/flux/offres.rss", "Boîte")
+    collect(client, f"site:{site}")
+    main.store.update_site(site, config={"list_url": web.url + "/flux/offres.rss?dep=99"})
+    for _ in range(3):
+        collect(client, f"site:{site}")
+    assert client.get("/api/state").json()["sites"][0]["status"] == "ok"
+    offers = client.get("/api/offers").json()
+    assert len(offers) == 1 and not offers[0]["closed"]
+
+
+def test_flux_rss_trouves_sur_une_page(client, web, monkeypatch):
+    _, result = add_site(client, web.url + "/flux/tous-les-flux-rss.aspx", "Boîte")
+    assert [f["label"] for f in result["feeds"]] == ["Tout", "Manche (50)", "Vide"] and result["total"] == 2
+    _, result = add_site(client, result["feeds"][1]["url"], "Boîte 50")
+    assert result["total"] == 1
+    from app import sites
+    from app.net import Client, FetchError
+    with Client() as http:
+        # Le flux d'offres est proposé en plus du plan du site, pas celui des actualités. Sans plan du site, il sert de secours.
+        found = sites.analyse(http, web.url + "/flux/js")
+        assert found["kind"] == "sitemap" and len(found["feeds"]) == 1
+        monkeypatch.setattr(sites.generic, "from_sitemaps", lambda *_: [])
+        found = sites.analyse(http, web.url + "/flux/js")
+        assert found["kind"] == "rss" and [f["label"] for f in found["feeds"]] == ["Offres d'emploi"]
+        atom = sites.analyse(http, web.url + "/flux/atom.xml")["offers"]
+        assert [(o["title"], o["posted"]) for o in atom] == [("Comptable", "2026-12-10")] and atom[0]["url"].endswith("/petit/offre.php?id=104")
+        with pytest.raises(FetchError, match="DTD"):
+            sites.analyse(http, web.url + "/flux/bombe.rss")

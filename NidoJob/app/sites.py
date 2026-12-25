@@ -6,7 +6,7 @@ import re
 from collections.abc import Callable
 from urllib.parse import quote_plus, urlsplit
 
-from . import ats, generic
+from . import ats, generic, rss
 from .net import Client, FetchError, Protected
 from .text import norm
 
@@ -24,8 +24,8 @@ def refuse_challenge(html: str, url: str) -> None:
 class Page:
     """Page chargée et offres qu'elle contient."""
 
-    def __init__(self, client: Client, url: str):
-        response = client.fetch(url)
+    def __init__(self, client: Client, url: str, response=None):
+        response = response or client.fetch(url)
         self.url = str(response.request.url)
         kind = response.headers.get("content-type", "")
         if "html" not in kind and "<html" not in response.text[:1000].lower():
@@ -50,7 +50,26 @@ def analyse(client: Client, url: str, say: Callable[[str], None] = lambda _: Non
     if found:
         return _from_ats(client, url, *found)
     say("Lecture de la page")
-    first = Page(client, url)
+    response = client.fetch(url)
+    if rss.is_feed(response.text):
+        return _from_feed(client, str(response.request.url), response=response)
+    first = Page(client, url, response)
+    feeds = rss.feeds_in(first.soup, first.url)
+    if len(feeds) >= 3 and re.search(r"rss|flux|feed", first.url, re.I):
+        return _from_feed(client, feeds[0]["url"], feeds)
+    try:
+        result = _analyse_page(client, url, first, say, feeds)
+    except FetchError:
+        feed = next((f for f in feeds if re.search(r"rss|atom|feed|xml", f["url"], re.I)), None)
+        if not feed:
+            raise
+        say("Lecture du flux RSS")
+        return _from_feed(client, feed["url"], feeds)
+    # La page est lisible : le flux est seulement proposé, car il est souvent limité aux offres récentes.
+    return {**result, "feeds": feeds}
+
+
+def _analyse_page(client: Client, url: str, first: Page, say: Callable[[str], None], feeds: list[dict]) -> dict:
     queue, seen, embedded, blocked = [first], {generic.canonical(url)}, None, None
     for depth in range(2):
         for page in list(queue):
@@ -79,6 +98,7 @@ def analyse(client: Client, url: str, say: Callable[[str], None] = lambda _: Non
                 continue
             if page.offers and (len(page.offers) >= 2 or page.total == 1):
                 return _from_page(client, page, say)
+            feeds += [f for f in rss.feeds_in(page.soup, page.url) if f not in feeds]
             queue.append(page)
         if not queue:
             break
@@ -119,6 +139,25 @@ def _company(page: Page) -> str | None:
         return tag["content"].strip()[:60]
     host = urlsplit(page.url).netloc.split(".")
     return (host[-2] if len(host) >= 2 else host[0]).replace("-", " ").title()
+
+
+def _from_feed(client: Client, url: str, feeds: list[dict] | None = None, response=None) -> dict:
+    title, offers = rss.parse(response.content, url) if response is not None else (None, None)
+    if offers is None:
+        try:
+            title, offers = rss.read(client, url)
+        except FetchError:
+            # Lien vers une page qui énumère les flux, et non vers un flux.
+            page = Page(client, url)
+            feeds = rss.feeds_in(page.soup, page.url)
+            if not feeds:
+                raise
+            url = feeds[0]["url"]
+            title, offers = rss.read(client, url)
+    host = urlsplit(url).netloc.split(".")
+    return {"kind": "rss", "method": "Flux RSS" + (f" « {title} »" if title else ""), "config": {"list_url": url}, "offers": offers,
+            "total": len(offers), "company": (host[-2] if len(host) >= 2 else host[0]).replace("-", " ").title(), "complete": False, "feeds": feeds or [], "feed": url,
+            "warning": "Un flux ne contient souvent que les offres récentes. Celles qui en sortent restent dans votre base."}
 
 
 def _from_ats(client: Client, url: str, key: str, token: str) -> dict:
@@ -197,6 +236,9 @@ def collect(client: Client, site: dict, terms: list[str], targeted: bool = False
     if kind.startswith("ats:"):
         _, offers, complete = ats.read(client, kind[4:], config["token"], terms)
         return offers, complete, len(offers)
+    if kind == "rss":
+        _, offers = rss.read(client, config["list_url"])
+        return offers, False, len(offers)
     if kind == "sitemap":
         offers = generic.from_sitemaps(client, config["list_url"])
         return offers, True, len(offers)

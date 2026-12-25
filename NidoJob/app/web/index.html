@@ -32,7 +32,7 @@ svg { width:17px; height:17px; flex:none; fill:none; stroke:currentColor; stroke
 .btn.icon { display:inline-flex; align-items:center; justify-content:center; padding:8px 10px; }
 .stage { margin-bottom:22px; } .stage > h2, .stage > summary { font-size:1rem; font-weight:600; margin:0 0 8px; } .stage > summary { cursor:pointer; }
 .track { margin-top:16px; border:1px solid var(--line); border-radius:12px; background:var(--bg); } .track > div { padding:12px 14px; } .track > label { padding:12px 14px; } .track > * + * { border-top:1px solid var(--line); }
-.track h3, .fields + h3 { font-size:.95rem; } .between { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.track h3, .fields + h3 { font-size:.95rem; } .between { display:flex; align-items:center; justify-content:space-between; gap:12px; } .between .btn { white-space:nowrap; flex:none; }
 .steps { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; } .steps button { border:1px solid var(--line); background:var(--card); border-radius:18px; padding:6px 13px; min-height:36px; font-size:.9rem; cursor:pointer; }
 .steps button[aria-pressed=true] { background:var(--accent); border-color:var(--accent); color:var(--on-accent); font-weight:600; }
 input[type=date], textarea { border:1px solid var(--line); border-radius:8px; background:var(--input); color:inherit; font:inherit; padding:7px 10px; min-height:40px; } textarea { width:100%; min-height:76px; resize:vertical; display:block; }
@@ -41,6 +41,7 @@ input[type=date], textarea { border:1px solid var(--line); border-radius:8px; ba
 .track li button { border:0; background:none; color:var(--muted); cursor:pointer; padding:4px 8px; }
 .close { border:0; background:none; border-radius:50%; width:40px; height:40px; flex:none; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; color:var(--muted); margin:-6px -8px 0 0; } .close svg { width:22px; height:22px; }
 .fields { display:grid; grid-template-columns:minmax(110px,auto) 1fr; gap:6px 16px; margin:0 0 18px; font-size:.94rem; } .fields dt { color:var(--muted); } .fields dd { margin:0; overflow-wrap:anywhere; }
+.fields.dates { margin:10px 0 0; grid-template-columns:78px 1fr; gap:3px 10px; font-size:.88rem; } .late, .late .muted { color:var(--warn); font-weight:600; }
 nav svg { display:none; }
 .desc p { margin:0 0 12px; } .desc p.short { margin:0 0 4px; }
 .top .state { color:var(--muted); font-size:.87rem; flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -139,7 +140,7 @@ function h(tag, props, ...kids) {
 const $ = id => document.getElementById(id);
 const dlg = $("dlg");
 let S = null, offers = [], tab = "offres", seq = 0;
-const filter = { search: "", source: "", text: "", fresh: true, seen: true, followed: true, hidden: false, closed: false, doubt: true };
+const filter = { search: "", source: "", text: "", found: null, unread: false, fresh: true, seen: true, followed: true, hidden: false, closed: false, doubt: true };
 /* Les cases « Afficher » sont retenues par le navigateur. */
 const BOXES = ["fresh", "seen", "followed", "hidden", "closed", "doubt"];
 try { const kept = JSON.parse(localStorage.getItem("nidojob.afficher")) || {}; BOXES.forEach(k => { if (typeof kept[k] === "boolean") filter[k] = kept[k]; }); } catch { /* stockage indisponible */ }
@@ -202,7 +203,7 @@ $("theme").onclick = () => theme(dark() ? "light" : "dark");
 /* --- Cadre --- */
 async function refresh(full = true) {
   S = await api("state");
-  if (full) offers = await api("offers");
+  if (full) { offers = await api("offers"); await find(); }
   $("app").hidden = false;
   frame();
 }
@@ -252,20 +253,43 @@ async function poll() {
 }
 setInterval(poll, 4000);
 
+/* --- Tri : un choix par vue, retenu par le navigateur --- */
+const text = key => (a, b) => (a[key] ? 0 : 1) - (b[key] ? 0 : 1) || (a[key] || "").localeCompare(b[key] || "", "fr", { sensitivity: "base", numeric: true });
+const published = o => o.posted || o.first_seen.slice(0, 10), recent = key => (a, b) => key(a) < key(b) ? 1 : key(a) > key(b) ? -1 : 0;
+const lastEvent = o => o.events.reduce((d, v) => v.day > d ? v.day : d, "");
+const SORTS = {
+  offres: { recentes: ["plus récentes", recent(published)], anciennes: ["plus anciennes", (a, b) => recent(published)(b, a)], trouvees: ["dernières trouvées", recent(o => o.first_seen)],
+    titre: ["titre", text("title")], entreprise: ["entreprise", text("company")], lieu: ["lieu", text("location")] },
+  suivi: { echeance: ["échéance", (a, b) => (a.due || "9") < (b.due || "9") ? -1 : (a.due || "9") > (b.due || "9") ? 1 : 0], activite: ["dernière activité", recent(lastEvent)], recentes: ["publication récente", recent(published)],
+    titre: ["titre", text("title")], entreprise: ["entreprise", text("company")], lieu: ["lieu", text("location")] } };
+const sorting = { offres: "recentes", suivi: "echeance" };
+try { const kept = JSON.parse(localStorage.getItem("nidojob.tri")) || {}; for (const k in sorting) if (Object.hasOwn(SORTS[k], kept[k])) sorting[k] = kept[k]; } catch { /* stockage indisponible */ }
+/* À égalité : publication la plus récente, puis dernière trouvée. */
+const sorted = (view, rows) => { const by = SORTS[view][sorting[view]][1]; return [...rows].sort((a, b) => by(a, b) || recent(published)(a, b) || b.id - a.id); };
+function sortSelect(view, redraw) {
+  return h("select", { "aria-label": "Trier par", onchange: e => { sorting[view] = e.target.value; try { localStorage.setItem("nidojob.tri", JSON.stringify(sorting)); } catch { /* stockage indisponible */ } redraw(); } },
+    Object.entries(SORTS[view]).map(([k, [label]]) => h("option", { value: k, selected: sorting[view] === k }, "Tri : " + label)));
+}
+
 /* --- Offres --- */
 function visible() {
-  const words = plain(filter.text).split(" ").filter(Boolean);
+  const hit = filter.text.trim() && filter.found;
   return offers.filter(o => {
     if (filter.search && !(filter.search in o.searches)) return false;
     if (filter.source && o.source !== filter.source && !o.also.some(a => a.source === filter.source)) return false;
     if (!Object.keys(o.searches).length) return false;
     if ((o.closed && !filter.closed) || !filter[tracked(o) ? "followed" : { nouvelle: "fresh", vue: "seen", ecartee: "hidden" }[o.status]]) return false;
     if (!filter.doubt && doubts(o).length) return false;
-    const text = plain([o.title, o.company, o.location, o.excerpt].join(" "));
-    return words.every(w => text.includes(w));
+    return !hit || hit.found.has(o.id) || (filter.unread && hit.unread.has(o.id));
   });
 }
-const plain = t => (t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+/* La recherche dans la liste suit les règles des mots-clés d'un filtre : c'est le serveur qui la fait, sur la base locale. */
+async function find() {
+  const asked = filter.text;
+  if (!asked.trim()) { filter.found = null; return; }
+  const r = await api("offers/find", "POST", { text: asked });
+  if (asked === filter.text) filter.found = { found: new Set(r.found), unread: new Set(r.unread) };
+}
 function doubts(o) {
   const lists = filter.search ? [o.searches[filter.search] || []] : Object.values(o.searches);
   return lists.reduce((a, b) => b.length < a.length ? b : a, lists[0] || []);
@@ -278,17 +302,22 @@ async function setStatus(o, status, quiet) {
   o.status = status; frame(); draw();
   if (!quiet) toast(STATUS[status] + (tracked(o) && !TRACKED.includes(before) ? ", à retrouver dans l'onglet Suivi" : ""), status === "ecartee" ? () => setStatus(o, before, true) : null);
 }
-let shown = 60;
+let shown = 60, typing;
 const VIEWS = {};
 VIEWS.offres = () => {
   if (!S.searches.length || (!S.sites.length && !S.networks.some(n => n.enabled))) return welcome();
   const list = h("div");
   const fill = () => {
-    const rows = visible();
+    const rows = sorted("offres", visible()), chosen = filter.unread;
+    filter.unread = true;
+    const unread = filter.text.trim() && filter.found ? visible().filter(o => filter.found.unread.has(o.id)).length : 0;
+    filter.unread = chosen;
     const fresh = rows.filter(o => o.status === "nouvelle");
     list.replaceChildren(
       h("div", { class: "head" }, h("span", { class: "muted" }, plural(rows.length, "offre")),
         fresh.length ? h("button", { class: "btn small", onclick: act(async () => { await api("offers/status", "POST", { ids: fresh.flatMap(o => [o.id, ...o.also.map(a => a.id)]), status: "vue" }); fresh.forEach(o => o.status = "vue"); frame(); draw(); }) }, "Tout marquer comme vu") : null),
+      unread ? h("div", { class: "between small muted", style: "margin-bottom:10px" }, h("span", null, `${plural(unread, "autre offre", "autres offres")} sans le texte de l'annonce : seuls le titre, l'entreprise et le lieu ont été cherchés.`),
+        h("button", { class: "btn small", onclick: () => { filter.unread = !filter.unread; fill(); } }, filter.unread ? "Les retirer" : "Les afficher")) : "",
       ...rows.slice(0, shown).map(offerCard),
       rows.length > shown ? h("button", { class: "btn", onclick: () => { shown += 60; fill(); } }, "Afficher la suite") : "",
       rows.length ? "" : h("div", { class: "empty" }, h("h2", null, "Aucune offre ici"), offers.length ? "Élargissez les filtres ci-dessus." : S.running ? "La collecte est en cours." : S.stored ? "Aucune annonce de la base locale ne correspond à vos filtres." : "Lancez une collecte pour copier les annonces sur votre installation."));
@@ -301,9 +330,10 @@ VIEWS.offres = () => {
     h("label", { class: "check", "data-box": key }, h("input", { type: "checkbox", checked: filter[key], onchange: e => { filter[key] = e.target.checked; keepBoxes(); shown = 60; fill(); } }), label));
   const sources = [...S.sites.map(s => ["site:" + s.id, s.name]), ...S.networks.filter(n => n.enabled || offers.some(o => o.source === "net:" + n.key)).map(n => ["net:" + n.key, n.name])];
   const bar = h("div", { class: "bar" },
-    h("input", { type: "search", placeholder: "Filtrer la liste", "aria-label": "Filtrer la liste", value: filter.text, oninput: e => { filter.text = e.target.value; shown = 60; fill(); } }),
+    h("input", { type: "search", maxlength: 300, placeholder: "Mots-clés dans l'annonce", "aria-label": "Mots-clés dans l'annonce", title: "Mots entiers, dans n'importe quel ordre. Virgule : l'un ou l'autre. \"chef de projet\" : expression exacte. dévelop* : début de mot.", value: filter.text,
+      oninput: e => { filter.text = e.target.value; clearTimeout(typing); typing = setTimeout(async () => { try { await find(); } catch (err) { toast(err.message); } shown = 60; fill(); }, 250); } }),
     select("search", [["", "Tous les filtres"], ...S.searches.map(s => [s.id, s.name])]),
-    select("source", [["", "Toutes les sources"], ...sources]),
+    select("source", [["", "Toutes les sources"], ...sources]), sortSelect("offres", () => { shown = 60; fill(); }),
     h("div", { class: "row small boxes", role: "group", "aria-label": "Afficher" }, h("span", { class: "muted" }, "Afficher :"), boxes));
   fill();
   return [S.notify_error ? h("div", { class: "note err" }, "Notification non envoyée : " + S.notify_error) : "", bar, list];
@@ -352,7 +382,7 @@ async function openOffer(o) {
     let r = await api("offers/" + o.id);
     if (r.readable) {
       desc.replaceChildren(h("span", { class: "spin" }), "Lecture de l'annonce sur le site");
-      r = await api("offers/" + o.id + "/read", "POST"); offers = await api("offers"); frame();
+      r = await api("offers/" + o.id + "/read", "POST"); offers = await api("offers"); await find(); frame();
       const now = offers.find(x => x.id === o.id || x.also.some(a => a.id === o.id));
       if (now) { offers[offers.indexOf(now)] = Object.assign(o, now); facts(); }
       if (r.left) { desc.before(h("div", { class: "note" }, "Après lecture, cette annonce ne remplit pas tous les critères de vos filtres : elle sort de la liste" + (tracked(o) ? ", mais reste dans l'onglet Suivi." : "."))); }
@@ -389,8 +419,10 @@ function readable(text, title) {
 /* --- Suivi --- */
 const today = () => { const d = new Date(); return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-"); };
 const journal = o => [...o.events].sort((a, b) => a.day < b.day ? 1 : a.day > b.day ? -1 : b.id - a.id);
-function dueTag(o) {
-  return o.due && !ENDED.includes(o.status) ? h("span", { class: "tag" + (o.due <= today() ? " warn" : "") }, (o.due < today() ? "Échéance passée : " : "Échéance : ") + (o.due === today() ? "aujourd'hui" : day(o.due))) : null;
+const daysTo = iso => Math.round((new Date(iso.slice(0, 10)) - new Date(today())) / 864e5);
+function near(iso) {
+  const n = daysTo(iso);
+  return n === 0 ? "aujourd'hui" : n === -1 ? "hier" : n === 1 ? "demain" : n < 0 ? `il y a ${plural(-n, "jour")}` : `dans ${plural(n, "jour")}`;
 }
 function trackBox(o, move) {
   const log = h("div");
@@ -413,21 +445,30 @@ function trackBox(o, move) {
       h("input", { type: "date", value: o.due || "", onchange: act(async e => { const due = e.target.value || null; await api("offers/due", "POST", { ids: ids(o), due }); o.due = due; frame(); draw(); }) })), log);
 }
 function trackCard(o) {
-  const last = journal(o)[0];
-  const since = last && Math.round((new Date(today()) - new Date(last.day)) / 864e5);
+  const events = journal(o), stage = events.find(v => v.status === o.status), note = events.find(v => !v.status), ended = ENDED.includes(o.status);
+  const when = iso => [day(iso), h("span", { class: "muted" }, " · " + near(iso))];
+  const DATED = { suivie: "Suivie", postulee: "Envoyée", entretien: "Étape du", proposition: "Reçue", refusee: "Refus", sans_suite: "Sans suite" };
+  const late = !ended && o.due && daysTo(o.due) <= 0;
+  // Candidature envoyée, rien de noté depuis deux semaines et aucune échéance à venir.
+  const quiet = o.status === "postulee" && events.length && !o.due ? -daysTo(events[0].day) : 0;
+  const rows = [["Publiée", o.posted ? when(o.posted) : null], ["Trouvée", o.posted ? null : when(o.first_seen)], [DATED[o.status], stage ? when(stage.day) : null],
+    ["Échéance", ended ? null : o.due ? h("span", { class: late ? "late" : "" }, when(o.due)) : h("span", { class: "muted" }, "Aucune")],
+    ["Note", note ? [note.text.length > 110 ? note.text.slice(0, 110) + "..." : note.text, h("span", { class: "muted" }, " · " + day(note.day))] : null]].filter(r => r[1]);
+  const sources = o.places.map(p => sourceName(p.source)).filter(n => n !== o.company);
   return h("article", { class: "card offer", onclick: e => { if (!e.target.closest("button,a")) openOffer(o); } },
     h("div", null, h("h3", null, h("a", { href: "#", style: "color:inherit;text-decoration:none", onclick: e => { e.preventDefault(); openOffer(o); } }, o.title)),
       h("div", { class: "meta" }, [o.company, o.location].filter(Boolean).join(" · ")),
-      last ? h("div", { class: "small", style: "margin-top:6px" }, (last.status ? STATUS[last.status] : last.text.length > 140 ? last.text.slice(0, 140) + "..." : last.text) + ", " + (since > 0 ? `il y a ${plural(since, "jour")}` : since < 0 ? "le " + day(last.day) : "aujourd'hui")) : null,
-      h("div", { class: "tags" }, dueTag(o), o.closed ? h("span", { class: "tag err" }, "Retirée du site") : null)),
+      h("div", { class: "tags" }, o.contracts.map(c => h("span", { class: "tag" }, c)), o.remote ? h("span", { class: "tag" }, "Télétravail") : null, sources.length ? h("span", { class: "tag" }, sources.join(", ")) : null,
+        quiet >= 14 ? h("span", { class: "tag warn" }, `Sans nouvelle depuis ${quiet} jours`) : null, o.closed ? h("span", { class: "tag err" }, "Retirée du site") : null),
+      h("dl", { class: "fields dates" }, rows.map(([k, v]) => [h("dt", null, k), h("dd", null, v)]))),
     o.status === "suivie" ? h("div", { class: "acts" }, h("button", { class: "btn small", onclick: act(async () => { await setStatus(o, "postulee"); }) }, "J'ai postulé")) : null);
 }
 VIEWS.suivi = () => {
-  const rows = offers.filter(tracked).sort((a, b) => (a.due || "9") < (b.due || "9") ? -1 : (a.due || "9") > (b.due || "9") ? 1 : b.id - a.id);
+  const rows = sorted("suivi", offers.filter(tracked));
   if (!rows.length) return h("div", { class: "empty" }, h("h2", null, "Aucune offre suivie"), "Dans l'onglet Offres, cliquez sur Suivre pour retrouver une offre ici, puis noter votre candidature et les réponses.");
   const NAMES = { suivie: "À postuler", postulee: "Candidatures envoyées", entretien: "Entretiens", proposition: "Propositions reçues" };
   const ended = rows.filter(o => ENDED.includes(o.status));
-  return [...Object.entries(NAMES).map(([k, name]) => { const list = rows.filter(o => o.status === k); return list.length ? h("section", { class: "stage" }, h("h2", null, `${name} (${list.length})`), list.map(trackCard)) : ""; }),
+  return [rows.length > 1 ? h("div", { class: "bar" }, sortSelect("suivi", draw)) : "", ...Object.entries(NAMES).map(([k, name]) => { const list = rows.filter(o => o.status === k); return list.length ? h("section", { class: "stage" }, h("h2", null, `${name} (${list.length})`), list.map(trackCard)) : ""; }),
     ended.length ? h("details", { class: "stage", open: rows.length === ended.length }, h("summary", null, `Terminées (${ended.length})`), ended.map(trackCard)) : ""];
 };
 function welcome() {
@@ -538,22 +579,29 @@ function addSite() {
   const out = h("div", { role: "status" }), foot = h("div", { class: "foot" }, h("button", { class: "btn", onclick: () => dlg.close() }, "Annuler"));
   const go = h("button", { class: "btn primary", onclick: act(async () => {
     const mine = ++seq; out.replaceChildren(); foot.replaceChildren(foot.firstChild);
-    const { id } = await api("analyses", "POST", { url: url.value });
+    const { id } = await api("analyses", "POST", { url: url.value.trim() });
     for (;;) {
       const r = await api("analyses/" + id); if (mine !== seq) return;
       if (r.done) { r.error ? out.replaceChildren(h("div", { class: "note err" }, r.error), h("button", { class: "btn", onclick: () => pasteDialog(null, url.value) }, "Coller la page depuis mon navigateur")) : found(id, r.result); return; }
       out.replaceChildren(h("p", { class: "muted" }, h("span", { class: "spin" }), r.step)); await new Promise(z => setTimeout(z, 700));
     } }) }, "Analyser");
+  const read = address => { url.value = address; go.click(); };
+  const feedPick = r => {
+    if (!r.feeds.length || (r.feed && r.feeds.length < 2)) return "";
+    const pick = h("select", { "aria-label": "Flux RSS" }, r.feeds.map(f => h("option", { value: f.url, selected: f.url === r.feed }, f.label)));
+    return h("div", { class: "feeds" }, h("p", { class: "help" }, r.feed ? "Ce site propose plusieurs flux. Vous pouvez en choisir un plus précis :" : "Ce site publie aussi ses offres en flux RSS : une seule lecture par collecte, mais souvent les offres récentes seulement."),
+      h("div", { class: "row", style: "flex-wrap:nowrap" }, pick, h("button", { class: "btn", style: "white-space:nowrap", onclick: () => read(pick.value) }, r.feed ? "Lire ce flux" : "Utiliser le flux")));
+  };
   const found = (id, r) => {
     const name = h("input", { type: "text", id: "s-name", value: r.company || "", maxLength: 80 });
     out.replaceChildren(h("div", { class: "preview" }, h("strong", null, `${plural(r.total, "offre trouvée", "offres trouvées")}`), h("div", { class: "small" }, "Méthode : " + r.method)), r.warning ? h("div", { class: "note" }, r.warning) : "",
-      r.sample.length ? h("table", null, h("tbody", null, r.sample.map(o => h("tr", null, h("td", null, o.title), h("td", null, o.location || "Lieu à lire dans l'offre"), h("td", null, day(o.posted)))))) : h("p", { class: "muted" }, "Le compte existe mais ne publie aucune offre aujourd'hui."),
+      r.sample.length ? h("table", null, h("tbody", null, r.sample.map(o => h("tr", null, h("td", null, o.title), h("td", null, o.location || "Lieu à lire dans l'offre"), h("td", null, day(o.posted)))))) : h("p", { class: "muted" }, r.feed ? "Ce flux est valide, mais ne contient aucune offre aujourd'hui." : "Le compte existe mais ne publie aucune offre aujourd'hui."), feedPick(r),
       h("p", { class: "help" }, "Vérifiez que ce sont bien des offres avant d'ajouter."), h("label", { class: "f", for: "s-name" }, "Nom de l'entreprise"), name);
     foot.append(h("button", { class: "btn primary", onclick: act(async () => { await api("sites", "POST", { analysis: id, name: name.value }); dlg.close(); await refresh(); draw(); toast("Entreprise ajoutée. Lancez une collecte pour copier toutes ses annonces."); }) }, "Ajouter"));
   };
   dlg.dataset.keep = "1";
-  show(h("div", { class: "dlg" }, h("div", { class: "head" }, h("h2", null, "Ajouter une entreprise"), closeBtn()), h("label", { class: "f", for: "s-url" }, "Adresse de sa page emploi"), h("div", { class: "row", style: "flex-wrap:nowrap" }, url, go),
-    h("p", { class: "help" }, "La page qui liste les offres donne le meilleur résultat. Une page d'accueil « Carrières » marche souvent aussi."), out), foot);
+  show(h("div", { class: "dlg" }, h("div", { class: "head" }, h("h2", null, "Ajouter une entreprise"), closeBtn()), h("label", { class: "f", for: "s-url" }, "Adresse de sa page emploi ou d'un flux RSS"), h("div", { class: "row", style: "flex-wrap:nowrap" }, url, go),
+    h("p", { class: "help" }, "La page qui liste les offres donne le meilleur résultat. Une page d'accueil « Carrières » ou un flux RSS d'offres marchent aussi."), out), foot);
   url.focus();
 }
 

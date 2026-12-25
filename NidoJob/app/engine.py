@@ -151,7 +151,8 @@ class Engine:
             with Client(stopped=self.cancelled.is_set) as client:
                 offers, complete, total = sites.collect(client, site, self._terms(source, searches), targeted)
                 before = site["last_count"] or 0
-                if not offers and before:
+                # Un flux RSS vide est normal : aucune offre récente.
+                if not offers and before and site["kind"] != "rss":
                     raise FetchError(f"0 offre lue, contre {before} à la collecte précédente : la page a peut-être changé. "
                                      "Les offres connues sont conservées.")
                 ids = self.store.save_offers(source, label, offers)

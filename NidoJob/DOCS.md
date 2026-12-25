@@ -64,6 +64,11 @@ grisée et marquée **Déjà vue**.
 un filtre. Elle reste masquée aux collectes suivantes, y compris si elle paraît sur un autre
 site. Le bouton **Réafficher** la remet dans la liste.
 
+Le champ **Mots-clés dans l'annonce**, au-dessus de la liste, suit les mêmes règles que les
+mots-clés d'un filtre : mots entiers dans n'importe quel ordre, `"expression exacte"`,
+`début*`. Une virgule sépare des mots au choix. Il cherche aussi dans l'entreprise et le lieu,
+sans rien demander aux sites.
+
 Les cases au-dessus de la liste choisissent ce qui est affiché : nouvelles, déjà vues, suivies,
 masquées, retirées du site. Ce choix est retenu par le navigateur.
 
@@ -88,6 +93,12 @@ L'adresse est essayée dans cet ordre :
    règle propre au site. Les données structurées (JSON-LD, Next.js) sont aussi lues.
 3. **Liens vers la liste d'offres**, si l'adresse est une page d'accueil.
 4. **Plan du site** (sitemap).
+
+Vous pouvez aussi donner l'adresse d'un **flux RSS** ou Atom d'offres, ou celle d'une page qui
+énumère des flux (par métier, par département). NidoJob propose les flux qu'il trouve sur un
+site. Un flux se lit en une seule requête, mais ne contient souvent que les offres récentes :
+une offre qui en sort reste dans votre base et n'est pas marquée « Retirée du site ». Quand le
+flux ne donne qu'un extrait, l'annonce est lue à l'ouverture.
 
 Une liste de plus de 200 pages n'est pas lue en entier : les titres de vos filtres
 sont envoyés à la recherche du site, si elle fonctionne.

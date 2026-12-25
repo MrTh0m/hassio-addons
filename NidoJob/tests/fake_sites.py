@@ -73,6 +73,15 @@ def application() -> str:
     return page("<div id='__next'></div>", f'<script id="__NEXT_DATA__" type="application/json">{json.dumps(data)}</script>')
 
 
+def feed(origin: str, dep: str | None) -> str:
+    """Les deux formes courantes : libellés dans la description, ou tout dans le titre."""
+    items = [("2026-101 - Soudeur F/H", 100, "&lt;b&gt;Type de contrat :&lt;/b&gt; Contrat à durée déterminée&lt;br/&gt;&lt;b&gt;Lieu :&lt;/b&gt; Cherbourg-en-Cotentin (50)&lt;br/&gt;Un extrait.", "Production", "50"),
+             ("Offre d'emploi IT en contrat CDI : Magasinier (Caen - Normandie) Ref:AB-12", 101, "", "IT en contrat CDI", "14")]
+    rows = "".join(f"<item><title>{t}</title><link>{origin}/petit/offre.php?id={i}</link><guid>{origin}/o/{i}</guid><description>{d}</description><category>{c}</category><pubDate>Thu, 24 Dec 2026 11:23:51 Z</pubDate></item>"
+                   for t, i, d, c, where in items if dep in (None, where))
+    return f'<?xml version="1.0" encoding="utf-8"?><rss version="2.0"><channel><title>Offres de la boîte</title><link>{origin}</link>{rows}</channel></rss>'
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *_):
         pass
@@ -113,6 +122,16 @@ class Handler(BaseHTTPRequestHandler):
                         ("P2027-000140-1", "CDI - Mécanicien naval - F/H"))) + '<a href="?page=1">Page 2</a><a href="?page=1">Page suivante</a>')
         elif path == "/blog/":
             body = page("".join(f'<article><h3><a href="/blog/{i}-notre-bel-article-numero-{i}">{html.escape(t)}</a></h3></article>' for i, t in ((101, "La vie au bureau"), (102, "Notre bilan carbone"), (103, "Un nouveau siège"))))
+        elif path == "/flux/offres.rss":
+            kind, body = "application/rss+xml; charset=utf-8", feed(origin, query.get("dep", [None])[0])
+        elif path == "/flux/tous-les-flux-rss.aspx":
+            body = page("<h1>Flux RSS</h1>" + "".join(f'<li><a href="/flux/offres.rss{q}">Afficher les offres en flux RSS pour : {t} {t}</a></li>' for q, t in (("", "Tout"), ("?dep=50", "Manche (50)"), ("?dep=99", "Vide"))))
+        elif path == "/flux/bombe.rss":
+            kind, body = "application/rss+xml", '<?xml version="1.0"?><!DOCTYPE r [<!ENTITY a "aaaa">]><rss><channel><title>&a;</title></channel></rss>'
+        elif path == "/flux/atom.xml":
+            kind, body = "application/atom+xml", '<feed xmlns="http://www.w3.org/2005/Atom"><title>Offres</title><entry><id>a1</id><title>Comptable</title><link rel="self" href="/x"/><link href="/petit/offre.php?id=104"/><updated>2026-12-10T08:00:00Z</updated></entry><entry><title>Piège</title><link href="javascript:alert(1)"/></entry></feed>'
+        elif path == "/flux/js":
+            body = '<html><head><link rel="alternate" type="application/rss+xml" title="Offres d\'emploi" href="/flux/offres.rss"><link rel="alternate" type="application/rss+xml" title="Actualités" href="/news.rss"><script src="/app.js"></script></head><body></body></html>'
         elif path == "/redirige":
             self.send_response(302)
             self.send_header("Location", "/petit/")

@@ -20,10 +20,10 @@ from pydantic import BaseModel, Field
 
 from . import VERSION, geo, networks
 from .engine import Engine
-from .matching import evaluate
+from .matching import evaluate, has
 from .net import FetchError
 from .store import SEARCH_DEFAULT, STATUSES, Store
-from .text import CONTRACTS
+from .text import CONTRACTS, norm
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "info").upper(), format="%(asctime)s %(levelname)s %(message)s", datefmt="%H:%M:%S")
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -197,6 +197,10 @@ class Status(BaseModel):
     status: Literal[STATUSES]
 
 
+class Find(BaseModel):
+    text: str = Field(max_length=300)
+
+
 class DueIn(BaseModel):
     ids: list[int] = Field(min_length=1, max_length=50)
     due: date | None = None
@@ -239,10 +243,23 @@ def state():
 def offers():
     out = [dict(o) for o in store.matched()]
     for offer in out:
-        text = offer.pop("description") or ""
-        offer["excerpt"] = re.sub(r"\s+", " ", text)[:220]
+        offer.pop("description")
     out.sort(key=lambda o: (o["posted"] or o["first_seen"][:10], o["id"]), reverse=True)
     return out
+
+
+@app.post("/api/offers/find")
+def offers_find(body: Find):
+    """Recherche dans la liste, avec les règles des mots-clés d'un filtre. La virgule sépare des mots au choix."""
+    terms = [t.strip() for t in re.findall(r'(?:"[^"]*"|[^,])+', body.text) if t.strip()]
+    found, unread = [], []
+    for offer in store.matched():
+        words = norm(" ".join(filter(None, (offer["title"], offer["company"], offer["location"])))).split() + norm(offer["description"]).split()
+        if any(has(t, words) for t in terms):
+            found.append(offer["id"])
+        elif not offer["description"]:
+            unread.append(offer["id"])
+    return {"found": found, "unread": unread}
 
 
 @app.get("/api/offers/{offer_id}")
@@ -255,7 +272,7 @@ def offer_detail(offer_id: int):
 
 def _detail(offer: dict) -> dict:
     kind = next((s["kind"] for s in store.sites() if offer["source"] == f"site:{s['id']}"), "")
-    readable = not offer["description"] and (kind in ("page", "sitemap") or offer["source"] == "net:hellowork" or bool(offer["raw"].get("detail")))
+    readable = not offer["description"] and (kind in ("page", "sitemap", "rss") or offer["source"] == "net:hellowork" or bool(offer["raw"].get("detail")))
     return {"description": offer["description"], "last_seen": offer["last_seen"], "readable": readable}
 
 
@@ -351,6 +368,7 @@ def analysis_get(key: str):
     if job.get("result"):
         result = job["result"]
         out["result"] = {k: result[k] for k in ("method", "total", "company", "warning", "complete")}
+        out["result"] |= {"feeds": result.get("feeds") or [], "feed": result.get("feed")}
         out["result"]["read"] = len(result["offers"])
         out["result"]["sample"] = [{k: o.get(k) for k in ("title", "location", "contract", "posted", "url")} for o in result["offers"][:8]]
     return out
