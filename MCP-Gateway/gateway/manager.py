@@ -772,12 +772,14 @@ def make_handler(servers_file: ServersFile, gateway: Gateway):
 
 def migrate_templates(servers_file: ServersFile, store: bundles_mod.Store) -> None:
     """Move the servers made from the built-in templates of older versions to
-    the catalog entries that replace them. Tried at every start until done."""
+    the catalog entries that replace them, and give the renamed ones their
+    current name. Tried at every start until done."""
     try:
         servers = servers_file.load()
         moved = store.migrate(servers)
         servers = {**servers, **moved}
         moved.update(store.relink(servers))
+        moved.update(store.rename({**servers, **moved}))
     except (gc.ConfigError, bundles_mod.BundleError, OSError) as err:
         log(f"servers of older templates not moved yet: {err}")
         return

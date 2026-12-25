@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.16.5
+
+- Servers installed under the former name of a catalog entry, or from the
+  former address of the default repository, take the current ones at start.
+  Their version, settings and tool choices do not change. When the catalog
+  cannot be read, it is tried again at the next start.
+- The gateway device in Home Assistant shows Nidobyte as its manufacturer.
+
 ## 0.16.4
 
 - The servers list can be sorted: configuration order, name, status (issues

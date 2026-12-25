@@ -83,6 +83,11 @@ REGISTRY_TTL = 300
 REPO_ALIASES = {"https://github.com/MrTh0m/mcp-bundles": "https://github.com/nidobyte-fr/mcp-bundles"}
 
 
+# Namespace the entries of the default repository had before; the servers
+# installed under it take the current name at start (Store.rename).
+FORMER_NAMESPACE = "io.github.mrth0m/"
+
+
 def canonical_repo(url: str) -> str:
     url = str(url or "").strip().rstrip("/")
     for old, new in REPO_ALIASES.items():
@@ -688,6 +693,37 @@ class Store:
             moved[name] = {**new, **keep}
             self.log(f"[{name}] its catalog entry left {bundle.get('repo')}: now follows {item['title']} "
                      f"of {new_repo}")
+        return moved
+
+    def rename(self, servers: dict[str, Any]) -> dict[str, dict[str, Any]]:
+        """Servers that still name the former address of a repository, or the
+        former name of a catalog entry, given the current ones: name -> new
+        entry. Only these two references change: the version, the settings
+        and the choices made on the page stay, nothing is downloaded. An
+        entry whose catalog cannot be read now keeps its name until the next
+        start."""
+        saved = None
+        if self.repos_file.exists():
+            try:
+                saved = json.loads(self.repos_file.read_text(encoding="utf-8")).get("repositories")
+            except (OSError, ValueError, AttributeError):
+                saved = None
+        if isinstance(saved, list) and saved != self.repositories():
+            self._save_repositories(self.repositories())
+        moved = {}
+        for name, entry in servers.items():
+            bundle = entry.get("bundle") if isinstance(entry, dict) else None
+            if not isinstance(bundle, dict) or not bundle.get("repo") or not bundle.get("name"):
+                continue
+            repo, current = canonical_repo(bundle["repo"]), str(bundle["name"])
+            if repo in DEFAULT_REPOS and current.startswith(FORMER_NAMESPACE):
+                try:
+                    current = self.find(repo, current)["name"]
+                except BundleError as err:
+                    self.log(f"[{name}] its catalog name is not updated yet: {err}")
+            if (repo, current) != (bundle["repo"], bundle["name"]):
+                moved[name] = {**entry, "bundle": {**bundle, "repo": repo, "name": current}}
+                self.log(f"[{name}] now follows {current} of {repo}")
         return moved
 
     def cleanup(self, servers: dict[str, Any], grace: float = 3600) -> None:
