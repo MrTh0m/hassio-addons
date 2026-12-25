@@ -53,13 +53,15 @@ class Store:
         self.local = threading.local()
         self.write_lock = threading.RLock()
         self.version = 0
-        self._matched: tuple[int, list[dict]] | None = None
+        self._matched: tuple[int, list[dict], list[dict]] | None = None
         with self.write() as db:
             db.executescript(SCHEMA)
             if "collected" not in {r[1] for r in db.execute("PRAGMA table_info(searches)")}:
                 db.execute("ALTER TABLE searches ADD COLUMN collected TEXT")
             if "due" not in {r[1] for r in db.execute("PRAGMA table_info(offers)")}:
                 db.execute("ALTER TABLE offers ADD COLUMN due TEXT")
+            # Connecteur retiré en 0.3.3 : sa clé ne doit pas rester sur l'installation.
+            db.execute("DELETE FROM settings WHERE key='secret:francetravail'")
 
     @property
     def db(self) -> sqlite3.Connection:
@@ -88,7 +90,8 @@ class Store:
 
     # --- Sites --------------------------------------------------------------
     def sites(self) -> list[dict]:
-        rows = self.db.execute("SELECT s.*, (SELECT COUNT(*) FROM offers o WHERE o.source='site:'||s.id AND o.closed=0) AS offers "
+        rows = self.db.execute("SELECT s.*, (SELECT COUNT(*) FROM offers o WHERE o.source='site:'||s.id AND o.closed=0) AS offers, "
+                               "(SELECT COUNT(DISTINCT o.id) FROM offers o JOIN matches m ON m.offer_id=o.id WHERE o.source='site:'||s.id AND o.closed=0) AS kept "
                                "FROM sites s ORDER BY s.name COLLATE NOCASE").fetchall()
         return [{**dict(r), "config": json.loads(r["config"])} for r in rows]
 
@@ -282,15 +285,15 @@ class Store:
                 db.executemany("DELETE FROM matches WHERE search_id=?", [(i,) for i in off])
         return added
 
-    def matched(self) -> list[dict]:
-        """Offres retenues ou suivies, une ligne par annonce, avec tous les endroits où elle est publiée.
+    def matched(self, everything: bool = False) -> list[dict]:
+        """Offres retenues ou suivies (ou toute la base), une ligne par annonce, avec tous les endroits où elle est publiée.
 
         Le regroupement porte sur toute la base locale : une annonce retenue grâce à un site
         indique aussi les autres sites, même si leur version est moins complète.
         """
         with self.write_lock:
             if self._matched and self._matched[0] == self.version:
-                return self._matched[1]
+                return self._matched[1 + everything]
             version = self.version
         doubts: dict[int, dict] = {}
         for row in self.db.execute("SELECT search_id, offer_id, doubts FROM matches"):
@@ -307,9 +310,9 @@ class Store:
             for key in ("raw", "terms"):
                 offer.pop(key)
             offers.append(offer)
-        result = [o for o in group_duplicates(offers) if o["searches"] or o["status"] in TRACKED]
-        self._matched = (version, result)
-        return result
+        groups = group_duplicates(offers)
+        self._matched = (version, [o for o in groups if o["searches"] or o["status"] in TRACKED], groups)
+        return self._matched[1 + everything]
 
     def pending_notifications(self) -> dict[int, list[dict]]:
         known = {i for o in self.matched() if o["status"] != "nouvelle" for i in (o["id"], *(a["id"] for a in o["also"]))}

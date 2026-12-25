@@ -207,25 +207,24 @@ class Engine:
             self.update_network(key, status="attente", message="Aucun filtre avec un titre, un mot-clé ou une entreprise à lui envoyer")
             return
         count, errors, ids = 0, [], []
-        with Client() as client:
-            for index, (term, place) in enumerate(asked.values()):
-                if self.cancelled.is_set():
-                    errors.append("Collecte arrêtée avant la fin")
+        for index, (term, place) in enumerate(asked.values()):
+            if self.cancelled.is_set():
+                errors.append("Collecte arrêtée avant la fin")
+                break
+            self.state["step"] = f"{info['name']} : {term} ({index + 1}/{len(asked)})"
+            if index and info["engine"] == "jobspy":
+                time.sleep(random.uniform(4, 9) * (3 if key == "linkedin" else 1))
+            try:
+                offers = networks.run(key, term, place)
+                count += len(offers)
+                ids += self.store.save_offers(f"net:{key}", None, offers, term)
+            except FetchError as err:
+                errors.append(str(err))
+                if "refusé" in str(err) or "trop de requêtes" in str(err) or "identifiant" in str(err):
                     break
-                self.state["step"] = f"{info['name']} : {term} ({index + 1}/{len(asked)})"
-                if index and info["engine"] == "jobspy":
-                    time.sleep(random.uniform(4, 9) * (3 if key == "linkedin" else 1))
-                try:
-                    offers = networks.run(client, key, term, place, self.store.get(f"secret:{key}", {}))
-                    count += len(offers)
-                    ids += self.store.save_offers(f"net:{key}", None, offers, term)
-                except FetchError as err:
-                    errors.append(str(err))
-                    if "refusé" in str(err) or "trop de requêtes" in str(err) or "identifiant" in str(err):
-                        break
-                except Exception as err:  # noqa: BLE001
-                    log.exception("%s", info["name"])
-                    errors.append(f"Réponse inattendue ({type(err).__name__})")
+            except Exception as err:  # noqa: BLE001
+                log.exception("%s", info["name"])
+                errors.append(f"Réponse inattendue ({type(err).__name__})")
         self.store.rematch(list(set(ids)), quiet=not config["last_run"])
         message = errors[0] if errors else (f"Filtre sans titre, mot-clé ni entreprise ignoré : {', '.join(skipped)}" if skipped else None)
         self.update_network(key, status="erreur" if errors and not count else "partiel" if errors else "ok", message=message,

@@ -161,3 +161,12 @@ def test_arret_demande(web):
     seen = []
     with Client(stopped=lambda: len(seen) >= 3 or bool(seen.append(1))) as client, pytest.raises(net.Stopped):
         sites.collect(client, {"kind": "page", "config": {"list_url": web.url + "/grand/SearchJobs"}}, [])
+
+
+@pytest.mark.parametrize("panne, lues, complete", [("", 58, True), ("&panne=1", 40, False)])
+def test_offres_suivantes(web, panne, lues, complete):
+    with Client() as client:
+        found = sites.analyse(client, web.url + "/public/offres?lieux=50D" + panne)
+        assert found["total"] == 58 and not found["complete"]
+        offers, done, total = sites.collect(client, found, [])
+    assert (len(offers), done, total) == (lues, complete, 58)

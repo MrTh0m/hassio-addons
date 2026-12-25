@@ -1,11 +1,11 @@
 name: "NidoJob"
-version: "0.3.2"
+version: "0.3.3"
 slug: "nidojob"
 image: "ghcr.io/nidobyte-fr/nidojob"
 stage: experimental
 description: >-
   Surveille les offres d'emploi des pages d'entreprises et des sites d'emploi
-  (Indeed, HelloWork, LinkedIn, France Travail) selon vos filtres.
+  (Indeed, HelloWork, LinkedIn) selon vos filtres.
 url: "https://github.com/nidobyte-fr/hassio-addons/tree/main/NidoJob"
 arch:
   - aarch64

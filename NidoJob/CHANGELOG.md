@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.3
+
+- Mots-clés : on en ajoute plusieurs, aussi sur téléphone (Entrée, virgule ou bouton Ajouter).
+  Le champ au-dessus de la liste fonctionne maintenant comme celui des filtres.
+- Pages suivantes reconnues sur les sites qui affichent « Afficher les 20 offres suivantes ».
+- Chaque entreprise indique combien de ses offres correspondent à vos filtres.
+- « Toutes les annonces, même hors filtres » montre toute la base locale.
+- Connecteur France Travail retiré : les règles de son API excluent la recherche personnelle.
+  Une clé enregistrée est effacée. Une recherche précise de leur site peut être ajoutée dans
+  « Entreprises ».
+- Si une page de la suite ne répond pas, les offres déjà lues sont gardées.
+
 ## 0.3.2
 
 - Onglet Suivi : chaque offre affiche sa date de publication, la date de l'étape en cours, la

@@ -7,7 +7,7 @@ tout, sur une copie locale des annonces, collectée quand vous le demandez.
 *Self-hosted job offer monitor for company career pages and French job boards.*
 
 - **Entreprises** : collez l'adresse d'une page emploi, l'outil trouve comment la lire
-- **Connecteurs** : Indeed, HelloWork, LinkedIn, France Travail
+- **Connecteurs** : Indeed, HelloWork, LinkedIn
 - **Filtres** : titre, mots-clés, exclusions, lieu et rayon, contrat, télétravail
 - Chacun l'héberge chez soi : aucun compte, aucun serveur central
 

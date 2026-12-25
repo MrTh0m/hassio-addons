@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from collections.abc import Callable
 from urllib.parse import quote_plus, urlsplit
 
 from . import ats, generic, rss
-from .net import Client, FetchError, Protected
+from .net import Client, FetchError, Protected, Stopped
 from .text import norm
 
+log = logging.getLogger("nidojob")
 MAX_PAGES = 200      # pages lues par collecte pour une liste complète
 LONG_LIST = 20       # au-delà, la collecte peut être ciblée par les filtres
 SEARCH_PAGES = 20    # pages lues par mot cherché
@@ -191,6 +193,8 @@ def _from_page(client: Client, page: Page, say) -> dict:
             warning += " Vous pourrez aussi la cibler avec vos filtres."
     elif not total and not has_next and len(page.offers) >= 10:
         warning = "Aucune page suivante trouvée : si le site charge la suite en défilant, seules ces offres seront lues."
+    if urlsplit(page.url).hostname == "candidat.francetravail.fr":
+        warning = " ".join(filter(None, (warning, "Réduisez d'abord la recherche sur le site (lieu, domaine, date de création), puis copiez son adresse : la collecte sera plus courte." if (page.total or 0) > 200 else None)))
     return {"kind": "page", "method": "Données de la page" if page.from_data else "Lecture de la page", "config": config,
             "offers": page.offers, "total": total or len(page.offers), "company": _company(page),
             "complete": not has_next, "warning": warning}
@@ -217,7 +221,16 @@ def _walk_pages(client: Client, url: str, limit: int, out: dict[str, dict]) -> t
     visited, total = set(), None
     for _ in range(limit):
         visited.add(generic.canonical(url))
-        page = Page(client, url)
+        try:
+            page = Page(client, url)
+        except Stopped:
+            raise
+        except FetchError as err:
+            if not out:
+                raise
+            # Une page de la suite manque : les offres déjà lues restent utiles.
+            log.warning("Lecture arrêtée à la page %d : %s", len(visited), err)
+            return False, total
         total = total or page.total
         fresh = [o for o in page.offers if o["id"] not in out]
         for offer in page.offers:

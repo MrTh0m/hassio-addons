@@ -132,6 +132,13 @@ class Handler(BaseHTTPRequestHandler):
             kind, body = "application/atom+xml", '<feed xmlns="http://www.w3.org/2005/Atom"><title>Offres</title><entry><id>a1</id><title>Comptable</title><link rel="self" href="/x"/><link href="/petit/offre.php?id=104"/><updated>2026-12-10T08:00:00Z</updated></entry><entry><title>Piège</title><link href="javascript:alert(1)"/></entry></feed>'
         elif path == "/flux/js":
             body = '<html><head><link rel="alternate" type="application/rss+xml" title="Offres d\'emploi" href="/flux/offres.rss"><link rel="alternate" type="application/rss+xml" title="Actualités" href="/news.rss"><script src="/app.js"></script></head><body></body></html>'
+        elif path.startswith("/public/offres"):
+            start = int(path.rsplit("/", 1)[1].split("-")[0]) if "suite" in path else 0
+            if start == 40 and query.get("panne"):
+                status, body = 503, "panne"
+            else:
+                more = f'<a href="/public/offres.suite/{start + 20}-{start + 39}?lieux=50D{"&panne=1" if query.get("panne") else ""}">Afficher les 20 offres suivantes</a>' if start < 40 else ""
+                body = page("<h1>58 offres - Manche (50)</h1>" + "".join(f'<li><h2><a href="/public/detail/21{i:02d}WX">Poste numéro {i} (H/F)</a></h2><p>50 - Cherbourg</p></li>' for i in range(start, min(58, start + 20))) + more)
         elif path == "/redirige":
             self.send_response(302)
             self.send_header("Location", "/petit/")

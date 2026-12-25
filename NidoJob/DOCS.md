@@ -64,10 +64,12 @@ grisée et marquée **Déjà vue**.
 un filtre. Elle reste masquée aux collectes suivantes, y compris si elle paraît sur un autre
 site. Le bouton **Réafficher** la remet dans la liste.
 
-Le champ **Mots-clés dans l'annonce**, au-dessus de la liste, suit les mêmes règles que les
-mots-clés d'un filtre : mots entiers dans n'importe quel ordre, `"expression exacte"`,
-`début*`. Une virgule sépare des mots au choix. Il cherche aussi dans l'entreprise et le lieu,
-sans rien demander aux sites.
+Le champ **Mots-clés**, au-dessus de la liste, suit les mêmes règles que les mots-clés d'un
+filtre : un seul suffit, `"expression exacte"`, `début*`. Il cherche aussi dans l'entreprise et
+le lieu, sans rien demander aux sites.
+
+La liste ne montre que les offres retenues par vos filtres. Pour voir toute la base locale,
+choisissez **Toutes les annonces, même hors filtres** dans la liste des filtres.
 
 Les cases au-dessus de la liste choisissent ce qui est affiché : nouvelles, déjà vues, suivies,
 masquées, retirées du site. Ce choix est retenu par le navigateur.
@@ -127,7 +129,10 @@ filtre. Un filtre sans titre, mot-clé ni entreprise n'est pas envoyé.
 |---|---|
 | Indeed, HelloWork | Lecture non officielle par [JobSpy](https://github.com/speedyapply/JobSpy). Peut s'interrompre si le site change. |
 | LinkedIn | Comme ci-dessus, sans compte. LinkedIn interdit la lecture automatique dans ses conditions d'utilisation et peut bloquer votre adresse IP. |
-| France Travail | API officielle. Identifiant et clé à demander sur [francetravail.io](https://francetravail.io), API « Offres d'emploi ». France Travail décide de l'accès. |
+
+**France Travail** n'a pas de connecteur : les règles de son API excluent la recherche d'emploi
+personnelle. Vous pouvez faire une recherche précise sur candidat.francetravail.fr (lieu,
+domaine, date de création, sans mot-clé) et ajouter son adresse dans **Entreprises**.
 
 Vous êtes responsable du respect des conditions d'utilisation des sites que vous
 activez. L'outil est prévu pour un usage personnel, à faible volume.
@@ -150,8 +155,7 @@ derrière un reverse proxy en HTTPS.
 
 ## Données
 
-Tout est dans `/data/nidojob.db` (SQLite), inclus dans les sauvegardes de l'add-on, y compris
-la clé France Travail. Les offres retirées des sites et non suivies sont oubliées
-après 60 jours.
+Tout est dans `/data/nidojob.db` (SQLite), inclus dans les sauvegardes de l'add-on.
+Les offres retirées des sites et non suivies sont oubliées après 60 jours.
 
 Communes : INSEE / Etalab. Coordonnées : [GeoNames](https://www.geonames.org), CC BY 4.0.

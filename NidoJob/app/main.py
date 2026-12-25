@@ -198,7 +198,8 @@ class Status(BaseModel):
 
 
 class Find(BaseModel):
-    text: str = Field(max_length=300)
+    terms: list[str] = Field(max_length=20)
+    everything: bool = False
 
 
 class DueIn(BaseModel):
@@ -214,8 +215,6 @@ class EventIn(BaseModel):
 
 class Network(BaseModel):
     enabled: bool | None = None
-    client_id: str | None = Field(None, max_length=300)
-    client_secret: str | None = Field(None, max_length=300)
 
 
 class Settings(BaseModel):
@@ -233,15 +232,14 @@ def state():
             "last_run": engine.state["last_run"], "next_run": engine.state["next_run"], "searches": store.searches(),
             "sites": [{**{k: v for k, v in s.items() if k != "config"}, "pages": s["config"].get("pages"), "can_target": bool(s["config"].get("search"))}
                       for s in store.sites()],
-            "networks": [{"key": k, **{x: networks.NETWORKS[k][x] for x in ("name", "note")}, **v,
-                          "ready": k != "francetravail" or bool(store.get("secret:francetravail", {}).get("client_secret"))}
+            "networks": [{"key": k, **{x: networks.NETWORKS[k][x] for x in ("name", "note")}, **v}
                          for k, v in engine.network_config().items()],
             "settings": settings, "contracts": CONTRACTS, "stored": store.db.execute("SELECT COUNT(*) FROM offers WHERE closed=0").fetchone()[0], "notify_error": store.get("notify_error")}
 
 
 @app.get("/api/offers")
-def offers():
-    out = [dict(o) for o in store.matched()]
+def offers(everything: bool = False):
+    out = [dict(o) for o in store.matched(everything)]
     for offer in out:
         offer.pop("description")
     out.sort(key=lambda o: (o["posted"] or o["first_seen"][:10], o["id"]), reverse=True)
@@ -250,10 +248,10 @@ def offers():
 
 @app.post("/api/offers/find")
 def offers_find(body: Find):
-    """Recherche dans la liste, avec les règles des mots-clés d'un filtre. La virgule sépare des mots au choix."""
-    terms = [t.strip() for t in re.findall(r'(?:"[^"]*"|[^,])+', body.text) if t.strip()]
+    """Recherche dans la liste, avec les règles des mots-clés d'un filtre : un des termes suffit."""
+    terms = [t[:100] for t in body.terms]
     found, unread = [], []
-    for offer in store.matched():
+    for offer in store.matched(body.everything):
         words = norm(" ".join(filter(None, (offer["title"], offer["company"], offer["location"])))).split() + norm(offer["description"]).split()
         if any(has(t, words) for t in terms):
             found.append(offer["id"])
@@ -427,12 +425,7 @@ def site_delete(site_id: int):
 def network_update(key: str, body: Network):
     if key not in networks.NETWORKS:
         raise HTTPException(404, "Connecteur inconnu")
-    if body.client_id is not None or body.client_secret is not None:
-        saved = store.get(f"secret:{key}", {})
-        store.set(f"secret:{key}", {k: (getattr(body, k) or saved.get(k) or "").strip() for k in ("client_id", "client_secret")})
     if body.enabled is not None:
-        if body.enabled and key == "francetravail" and not store.get(f"secret:{key}", {}).get("client_secret"):
-            raise HTTPException(400, "Renseignez d'abord l'identifiant et la clé")
         engine.update_network(key, enabled=body.enabled)
     return {"ok": True}
 

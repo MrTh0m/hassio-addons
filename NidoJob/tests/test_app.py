@@ -200,12 +200,10 @@ def test_lecture_d_une_annonce_a_la_demande(client, web):
 
 def test_connecteurs(client, monkeypatch):
     assert not any(n["enabled"] for n in client.get("/api/state").json()["networks"])  # tout est désactivé au départ
-    assert client.put("/api/networks/francetravail", json={"enabled": True}).status_code == 400
-    client.put("/api/networks/francetravail", json={"client_id": "moi", "client_secret": "tres-secret"})
-    assert "tres-secret" not in client.get("/api/state").text
+    assert client.put("/api/networks/francetravail", json={"enabled": True}).status_code == 404
     calls = []
 
-    def fake(_client, key, term, place, _credentials):
+    def fake(key, term, place):
         calls.append((key, term, place and place["code"]))
         if term == "panne":
             raise FetchError("Indeed : accès refusé par le site")
@@ -228,20 +226,6 @@ def test_connecteurs(client, monkeypatch):
     client.post("/api/searches", json={"name": "Panne", "titles": ["panne"]})
     main.engine.run("net:indeed")
     assert next(n for n in client.get("/api/state").json()["networks"] if n["key"] == "indeed")["status"] == "partiel"
-
-
-def test_france_travail():
-    class Api:
-        def json(self, url, method="GET", **kw):
-            if "access_token" in url:
-                return {"access_token": "t", "expires_in": 1499}
-            assert kw["params"]["commune"] == "50129" and kw["params"]["distance"] == "30" and kw["headers"]["Authorization"] == "Bearer t"
-            return {"resultats": [{"id": "9", "intitule": "Soudeur", "lieuTravail": {"libelle": "50 - CHERBOURG EN COTENTIN"}, "typeContrat": "MIS",
-                                   "dateCreation": "2026-12-20T10:00:00.000Z", "description": "Atelier"}]}
-    from app import geo
-    place = next(p for p in geo.suggest("cherbourg") if p["type"] == "commune")
-    offer = networks.run(Api(), "francetravail", "soudeur", place, {"client_id": "a", "client_secret": "b"})[0]
-    assert offer["contract"] == "Intérim" and offer["url"].endswith("/detail/9") and offer["posted"] == "2026-12-20"
 
 
 def row(i, source, title="Dev Java (H/F)", company="Orange", location="Lannion (22)", **more):
@@ -323,7 +307,7 @@ def test_recherche_dans_la_liste(client, web):
     client.post("/api/searches", json={"name": "Tout", "titles": ["soudeur", "cariste", "comptable"]})
     add_site(client, web.url + "/petit/", "Petit")
     ids = {o["title"].split()[0]: o["id"] for o in client.get("/api/offers").json()}
-    find = lambda text: client.post("/api/offers/find", json={"text": text}).json()  # noqa: E731
+    find = lambda text: client.post("/api/offers/find", json={"terms": text.split(", ")}).json()  # noqa: E731
     names = lambda text: {k for k, v in ids.items() if v in find(text)["found"]}  # noqa: E731
     assert names("soudeurs") == {"Soudeur"} and names("CARISTE magasinier") == {"Magasinier"}
     assert names("soud") == set() and names("soud*") == {"Soudeur"}
@@ -382,3 +366,22 @@ def test_flux_rss_trouves_sur_une_page(client, web, monkeypatch):
         assert [(o["title"], o["posted"]) for o in atom] == [("Comptable", "2026-12-10")] and atom[0]["url"].endswith("/petit/offre.php?id=104")
         with pytest.raises(FetchError, match="DTD"):
             sites.analyse(http, web.url + "/flux/bombe.rss")
+
+
+def test_toute_la_base(client, web):
+    client.post("/api/searches", json={"name": "Un seul", "titles": ["soudeur"]})
+    add_site(client, web.url + "/petit/", "Petit")
+    assert len(client.get("/api/offers").json()) == 1
+    everything = client.get("/api/offers?everything=1").json()
+    assert len(everything) == 5 and sum(bool(o["searches"]) for o in everything) == 1
+    site = client.get("/api/state").json()["sites"][0]
+    assert (site["offers"], site["kept"]) == (5, 1)
+    find = lambda **more: client.post("/api/offers/find", json={"terms": ["cariste"], **more}).json()["found"]  # noqa: E731
+    assert find() == [] and len(find(everything=True)) == 1
+
+
+def test_cle_du_connecteur_retire_effacee(tmp_path):
+    from app.store import Store
+    path = str(tmp_path / "ancienne.db")
+    Store(path).set("secret:francetravail", {"client_id": "moi", "client_secret": "tres-secret"})
+    assert Store(path).get("secret:francetravail") is None

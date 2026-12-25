@@ -27,7 +27,7 @@ GENERIC_TEXT = re.compile(r"^(postuler|apply( now)?|voir( l offre| plus| le post
 LIST_LINK = re.compile(r"(nos offres|offres d emploi|toutes (nos |les )?offres|offres (a pourvoir|disponibles)|voir les offres|postes ouverts|"
                        r"open positions|all jobs|search jobs|see (all )?(jobs|positions)|view (all )?jobs|job openings|current openings|"
                        r"nos (postes|recrutements)|rejoignez nous|nous rejoindre|carrieres?|careers?|recrutement|jobs)")
-NEXT_TEXT = re.compile(r"^(suiv\w*|next( page)?|page suivante|plus d offres|load more)$")
+NEXT_TEXT = re.compile(r"^(suiv\w*|next( page)?|page suivante|plus d offres|load more|(show|load|see) more( jobs| results)?|(afficher|voir|charger) (les )?(\d+ )?(offres|resultats|annonces) suivant\w*|(afficher|voir|charger) (plus|la suite)( (d |de )?(offres|resultats|annonces))?)$")
 TRACKING = re.compile(r"^(utm_\w+|source|src|ref|gclid|fbclid|origin|tracking|lang|locale|sessionid|jsessionid)$", re.I)
 SEARCH_NAMES = ["search", "q", "query", "keyword", "keywords", "k", "s", "motcle", "motscles", "mots_cles", "text", "recherche", "searchtext", "what"]
 FH = re.compile(r"(?i)\b(h\s*/\s*f|f\s*/\s*h|m\s*/\s*[wf]\s*/\s*d|m\s*/\s*f)\b")
