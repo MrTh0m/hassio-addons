@@ -90,7 +90,8 @@ def test_parcours_complet(client, web):
     assert next(o for o in client.get("/api/offers").json() if o["id"] == offers[0]["id"])["status"] == "suivie"
     # Modifier la recherche reclasse tout de suite.
     assert client.put(f"/api/searches/{search}", json={**body, "places": [{"type": "departement", "code": "13", "label": "Bouches-du-Rhône (13)"}]}).status_code == 200
-    assert client.get("/api/offers").json() == []
+    # Seule l'offre suivie reste, hors filtre.
+    assert [(o["id"], o["searches"]) for o in client.get("/api/offers").json()] == [(offers[0]["id"], {})]
     preview = client.post("/api/searches/preview", json=body).json()
     assert preview["count"] == len(offers) and preview["total"] > preview["count"]
     assert client.delete(f"/api/sites/{site}").status_code == 200 and client.get("/api/state").json()["sites"] == []
@@ -294,3 +295,25 @@ def test_offre_masquee_le_reste_apres_une_collecte(client, web):
     client.post("/api/offers/status", json={"ids": [offer["id"]], "status": "ecartee"})
     collect(client, f"site:{site}")
     assert next(o for o in client.get("/api/offers").json() if o["id"] == offer["id"])["status"] == "ecartee"
+
+
+def test_suivi(client, web):
+    search = client.post("/api/searches", json={"name": "Soudeur", "titles": ["soudeur"]}).json()["id"]
+    add_site(client, web.url + "/petit/", "Petit")
+    offer = client.get("/api/offers").json()[0]
+    assert offer["events"] == [] and offer["due"] is None
+    status = lambda value: client.post("/api/offers/status", json={"ids": [offer["id"]], "status": value}).json()["event"]  # noqa: E731
+    assert status("vue") is None and status("postulee")["status"] == "postulee"
+    assert status("postulee") is None  # Pas de doublon au journal.
+    note = client.post("/api/events", json={"offer_id": offer["id"], "day": "2026-12-20", "text": "Réponse reçue"}).json()
+    client.post("/api/offers/due", json={"ids": [offer["id"]], "due": "2027-01-04"})
+    # Suivie : conservée avec son journal, même sans filtre correspondant.
+    client.delete(f"/api/searches/{search}")
+    kept = client.get("/api/offers").json()
+    assert len(kept) == 1 and kept[0]["searches"] == {} and kept[0]["due"] == "2027-01-04"
+    assert [e["text"] or e["status"] for e in kept[0]["events"]] == ["postulee", "Réponse reçue"]
+    client.delete(f"/api/events/{note['id']}")
+    assert len(client.get("/api/offers").json()[0]["events"]) == 1
+    assert client.post("/api/events", json={"offer_id": 9999, "day": "2026-12-20", "text": "x"}).status_code == 404
+    assert client.post("/api/events", json={"offer_id": offer["id"], "day": "hier", "text": "x"}).status_code == 422
+    assert client.post("/api/events", json={"offer_id": offer["id"], "day": "2026-12-20", "text": "  "}).status_code == 422

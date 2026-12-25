@@ -9,10 +9,15 @@
   --bg:#f3f5f4; --card:#fff; --text:#17211d; --muted:#5d6b65; --line:#dde4e0; --accent:#0c6b52; --on-accent:#fff; --soft:#e4f1ec;
   --chip:#edf1ef; --warn:#8a5a00; --warn-bg:#fdf1d8; --err:#b3261e; --err-bg:#fbe5e3; --input:#fff; font-size:15px; color-scheme:light dark;
 }
-@media (prefers-color-scheme:dark) { :root {
+@media (prefers-color-scheme:dark) { :root:not([data-theme=light]) {
   --bg:#101513; --card:#18201d; --text:#e4ebe8; --muted:#98a8a1; --line:#2a3530; --accent:#5cc9a5; --on-accent:#06281e; --soft:#17322a;
   --chip:#232d29; --warn:#e6b450; --warn-bg:#33290f; --err:#ff8a80; --err-bg:#3a1b19; --input:#121916;
 } }
+:root[data-theme=dark] {
+  --bg:#101513; --card:#18201d; --text:#e4ebe8; --muted:#98a8a1; --line:#2a3530; --accent:#5cc9a5; --on-accent:#06281e; --soft:#17322a;
+  --chip:#232d29; --warn:#e6b450; --warn-bg:#33290f; --err:#ff8a80; --err-bg:#3a1b19; --input:#121916;
+}
+:root[data-theme=light] { color-scheme:light; } :root[data-theme=dark] { color-scheme:dark; }
 * { box-sizing:border-box; }
 body { margin:0; background:var(--bg); color:var(--text); font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; line-height:1.45; }
 button,input,select { font:inherit; color:inherit; }
@@ -21,6 +26,18 @@ h1 { font-size:1.2rem; margin:0; } h2 { font-size:1.15rem; margin:0; } h3 { font
 [hidden] { display:none !important; }
 .app { max-width:1180px; margin:0 auto; padding:16px 16px 60px; }
 .top { display:flex; align-items:center; gap:12px; margin-bottom:14px; }
+.version { color:var(--muted); font-size:.8rem; font-weight:500; margin-left:2px; white-space:nowrap; }
+#run { white-space:nowrap; display:inline-flex; align-items:center; gap:8px; }
+svg { width:17px; height:17px; flex:none; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+.btn.icon { display:inline-flex; align-items:center; justify-content:center; padding:8px 10px; }
+.stage { margin-bottom:22px; } .stage > h2, .stage > summary { font-size:1rem; font-weight:600; margin:0 0 8px; } .stage > summary { cursor:pointer; }
+.track { margin-top:16px; border:1px solid var(--line); border-radius:10px; padding:12px 14px; background:var(--bg); } .track h3 { margin-bottom:8px; }
+.track .add { display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; } .track .add input[type=text] { flex:1 1 200px; } .track input { width:auto; }
+.track input[type=date] { border:1px solid var(--line); border-radius:8px; background:var(--input); padding:7px 9px; }
+.track ol { list-style:none; margin:10px 0 0; padding:0; } .track li { display:flex; gap:10px; align-items:baseline; padding:6px 0; border-top:1px solid var(--line); }
+.track li .grow { flex:1; min-width:0; overflow-wrap:anywhere; white-space:pre-wrap; } .track li .when { color:var(--muted); font-size:.86rem; white-space:nowrap; min-width:64px; }
+.track li button { border:0; background:none; color:var(--muted); cursor:pointer; padding:2px 6px; }
+.desc p { margin:0 0 12px; white-space:pre-wrap; } .desc p.short { margin:0 0 3px; }
 .top .state { color:var(--muted); font-size:.87rem; flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 nav { display:flex; gap:2px; border-bottom:1px solid var(--line); margin-bottom:18px; overflow-x:auto; }
 nav button { border:0; background:none; padding:10px 14px; color:var(--muted); font-weight:600; cursor:pointer; border-bottom:2px solid transparent; white-space:nowrap; }
@@ -81,13 +98,14 @@ table { width:100%; border-collapse:collapse; font-size:.92rem; margin-top:8px; 
   .app { padding:12px 10px 84px; } .offer { grid-template-columns:1fr; } .offer .when { text-align:left; } .offer .acts { margin-top:6px; }
   nav { position:fixed; left:0; right:0; bottom:0; z-index:10; margin:0; background:var(--card); border-top:1px solid var(--line); border-bottom:0; padding-bottom:env(safe-area-inset-bottom); }
   nav button { flex:1; padding:12px 2px; font-size:.78rem; border-bottom:0; } nav .n { display:none; } nav button[aria-selected=true] { background:var(--soft); }
-  .top .state { display:none; } .top h1 { flex:1; } .bar { gap:6px; } .bar input[type=search] { flex-basis:100%; } .bar select { flex:1 1 40%; min-width:0; width:40%; } #toast { bottom:76px; } .line.wrap { flex-wrap:wrap; } .line.wrap .grow { flex-basis:70%; }
+  .top .state { display:none; } .version { display:block; margin:0; line-height:1.1; } .top { gap:8px; } .top h1 { flex:1; } .bar { gap:6px; } .bar input[type=search] { flex-basis:100%; } .bar select { flex:1 1 40%; min-width:0; width:40%; } #toast { bottom:76px; } .line.wrap { flex-wrap:wrap; } .line.wrap .grow { flex-basis:70%; }
+  nav button { padding-left:4px; padding-right:4px; font-size:.74rem; }
 }
 </style>
 </head>
 <body>
 <div class="app" id="app" hidden>
-  <header class="top"><h1>NidoJob</h1><span class="state" id="state" role="status"></span><button class="btn primary" id="run">Collecter</button></header>
+  <header class="top"><h1>NidoJob <span class="version" id="version"></span></h1><span class="state" id="state" role="status"></span><button class="btn icon" id="theme" type="button"></button><button class="btn primary" id="run"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11a8 8 0 0 1 14-4.6L20.5 9M20.5 4v5h-5M20 13a8 8 0 0 1-14 4.6L3.5 15M3.5 20v-5h5"/></svg><span>Collecter les annonces</span></button></header>
   <nav role="tablist" id="tabs"></nav>
   <main id="view"></main>
 </div>
@@ -112,14 +130,16 @@ function h(tag, props, ...kids) {
 const $ = id => document.getElementById(id);
 const dlg = $("dlg");
 let S = null, offers = [], tab = "offres", seq = 0;
-const filter = { search: "", status: "actives", source: "", text: "", doubt: true, seen: true, hidden: false };
+const filter = { search: "", source: "", text: "", fresh: true, seen: true, followed: true, hidden: false, closed: false, doubt: true };
 /* Les cases « Afficher » sont retenues par le navigateur. */
-const BOXES = ["doubt", "seen", "hidden"];
+const BOXES = ["fresh", "seen", "followed", "hidden", "closed", "doubt"];
 try { const kept = JSON.parse(localStorage.getItem("nidojob.afficher")) || {}; BOXES.forEach(k => { if (typeof kept[k] === "boolean") filter[k] = kept[k]; }); } catch { /* stockage indisponible */ }
 const keepBoxes = () => { try { localStorage.setItem("nidojob.afficher", JSON.stringify(Object.fromEntries(BOXES.map(k => [k, filter[k]])))); } catch { /* stockage indisponible */ } };
-const TABS = [["offres", "Offres"], ["recherches", "Filtres"], ["sites", "Entreprises"], ["connecteurs", "Connecteurs"], ["reglages", "Réglages"]];
+const TABS = [["offres", "Offres"], ["suivi", "Suivi"], ["recherches", "Filtres"], ["sites", "Entreprises"], ["connecteurs", "Connecteurs"], ["reglages", "Réglages"]];
 const MISSING = { lieu: "Lieu imprécis", contrat: "Contrat non indiqué", "mots-clés": "Mots-clés non lus", entreprise: "Entreprise non indiquée" };
-const STATUS = { nouvelle: "Pas encore vue", vue: "Déjà vue", suivie: "Suivie", postulee: "Candidature envoyée", ecartee: "Masquée" };
+const STATUS = { nouvelle: "Pas encore vue", vue: "Déjà vue", suivie: "Suivie", postulee: "Candidature envoyée", entretien: "Entretien", proposition: "Proposition reçue", refusee: "Refus", sans_suite: "Sans suite", ecartee: "Masquée" };
+const TRACKED = ["suivie", "postulee", "entretien", "proposition", "refusee", "sans_suite"], ENDED = ["refusee", "sans_suite"];
+const tracked = o => TRACKED.includes(o.status);
 
 async function api(path, method = "GET", body) {
   let r;
@@ -148,6 +168,23 @@ function sourceName(key) {
   return k === "site" ? (S.sites.find(s => s.id == v) || { name: "Site supprimé" }).name : (S.networks.find(n => n.key === v) || { name: v }).name;
 }
 
+/* --- Jour et nuit : le réglage du système, sauf choix contraire --- */
+const system = matchMedia("(prefers-color-scheme:dark)");
+const dark = () => (document.documentElement.dataset.theme || (system.matches ? "dark" : "light")) === "dark";
+function theme(choice) {
+  if (choice) { document.documentElement.dataset.theme = choice; try { localStorage.setItem("nidojob.theme", choice); } catch { /* stockage indisponible */ } }
+  const label = dark() ? "Passer en mode jour" : "Passer en mode nuit";
+  $("theme").title = label; $("theme").setAttribute("aria-label", label);
+  const draw = (tag, attrs) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); Object.entries(attrs).forEach(([k, v]) => e.setAttribute(k, v)); return e; };
+  const icon = draw("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" });
+  icon.append(...(dark() ? [draw("circle", { cx: 12, cy: 12, r: 4.5 }), draw("path", { d: "M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8" })]
+    : [draw("path", { d: "M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z" })]));
+  $("theme").replaceChildren(icon);
+}
+try { const kept = localStorage.getItem("nidojob.theme"); if (kept === "dark" || kept === "light") document.documentElement.dataset.theme = kept; } catch { /* stockage indisponible */ }
+theme(); system.addEventListener("change", () => theme());
+$("theme").onclick = () => theme(dark() ? "light" : "dark");
+
 /* --- Cadre --- */
 async function refresh(full = true) {
   S = await api("state");
@@ -159,12 +196,13 @@ function frame() {
   const fresh = offers.filter(o => o.status === "nouvelle" && !o.closed).length;
   const bad = S.sites.filter(s => s.enabled && s.status === "erreur").length;
   const badNet = S.networks.filter(n => n.enabled && n.status === "erreur").length;
-  const counts = { offres: fresh, sites: bad, connecteurs: badNet };
+  const late = offers.filter(o => tracked(o) && !ENDED.includes(o.status) && o.due && o.due <= today()).length;
+  const counts = { offres: fresh, suivi: late, sites: bad, connecteurs: badNet };
   $("tabs").replaceChildren(...TABS.map(([k, label]) => h("button", { role: "tab", "aria-selected": String(tab === k), onclick: () => { tab = k; frame(); draw(); } },
-    label, counts[k] ? h("span", { class: "n" + (k === "offres" ? "" : " err"), title: k === "offres" ? "nouvelles offres" : "en erreur" }, String(counts[k])) : null)));
+    label, counts[k] ? h("span", { class: "n" + (k === "offres" ? "" : " err"), title: k === "offres" ? "nouvelles offres" : k === "suivi" ? "échéances atteintes" : "en erreur" }, String(counts[k])) : null)));
   $("state").replaceChildren(...(S.running ? [h("span", { class: "spin" }), `Collecte en cours : ${S.step || "démarrage"}`]
     : [S.stored ? `Base locale : ${plural(S.stored, "annonce")}` + (S.last_run ? `, collectées ${ago(S.last_run)}` : "") + (S.next_run ? `. Prochaine collecte ${ago(S.next_run)}` : "") : "Aucune annonce collectée"]));
-  $("run").textContent = S.running ? "Arrêter" : "Collecter"; $("run").className = "btn" + (S.running ? "" : " primary");
+  $("run").lastElementChild.textContent = S.running ? "Arrêter la collecte" : "Collecter les annonces"; $("run").firstElementChild.style.display = S.running ? "none" : ""; $("version").textContent = "v" + S.version; $("run").className = "btn" + (S.running ? "" : " primary");
 }
 function draw() { $("view").replaceChildren(...[VIEWS[tab]()].flat()); }
 $("run").onclick = act(async () => { if (!S.running) { collect(); return; } await api("collect/stop", "POST"); toast("Arrêt demandé"); });
@@ -206,7 +244,8 @@ function visible() {
   return offers.filter(o => {
     if (filter.search && !(filter.search in o.searches)) return false;
     if (filter.source && o.source !== filter.source && !o.also.some(a => a.source === filter.source)) return false;
-    if (filter.status === "actives" ? (o.closed || (o.status === "ecartee" && !filter.hidden) || (o.status === "vue" && !filter.seen)) : filter.status === "fermees" ? !o.closed : o.status !== filter.status || (o.closed && !["suivie", "postulee"].includes(o.status))) return false;
+    if (!Object.keys(o.searches).length) return false;
+    if ((o.closed && !filter.closed) || !filter[tracked(o) ? "followed" : { nouvelle: "fresh", vue: "seen", ecartee: "hidden" }[o.status]]) return false;
     if (!filter.doubt && doubts(o).length) return false;
     const text = plain([o.title, o.company, o.location, o.excerpt].join(" "));
     return words.every(w => text.includes(w));
@@ -217,11 +256,13 @@ function doubts(o) {
   const lists = filter.search ? [o.searches[filter.search] || []] : Object.values(o.searches);
   return lists.reduce((a, b) => b.length < a.length ? b : a, lists[0] || []);
 }
+const ids = o => [o.id, ...o.also.map(a => a.id)];
 async function setStatus(o, status, quiet) {
   const before = o.status;
-  await api("offers/status", "POST", { ids: [o.id, ...o.also.map(a => a.id)], status });
+  const { event } = await api("offers/status", "POST", { ids: ids(o), status });
+  if (event) o.events.push(event);
   o.status = status; frame(); draw();
-  if (!quiet) toast(STATUS[status], status === "ecartee" ? () => setStatus(o, before, true) : null);
+  if (!quiet) toast(STATUS[status] + (tracked(o) && !TRACKED.includes(before) ? ", à retrouver dans l'onglet Suivi" : ""), status === "ecartee" ? () => setStatus(o, before, true) : null);
 }
 let shown = 60;
 const VIEWS = {};
@@ -229,8 +270,6 @@ VIEWS.offres = () => {
   if (!S.searches.length || (!S.sites.length && !S.networks.some(n => n.enabled))) return welcome();
   const list = h("div");
   const fill = () => {
-    // Les statuts choisis dans le menu rendent ces deux cases sans effet.
-    boxes.forEach(b => { b.hidden = b.dataset.box !== "doubt" && filter.status !== "actives"; });
     const rows = visible();
     const fresh = rows.filter(o => o.status === "nouvelle");
     list.replaceChildren(
@@ -241,16 +280,17 @@ VIEWS.offres = () => {
       rows.length ? "" : h("div", { class: "empty" }, h("h2", null, "Aucune offre ici"), offers.length ? "Élargissez les filtres ci-dessus." : S.running ? "La collecte est en cours." : S.stored ? "Aucune annonce de la base locale ne correspond à vos filtres." : "Lancez une collecte pour copier les annonces sur votre installation."));
   };
   const select = (key, options) => h("select", { "aria-label": options[0][1], onchange: e => { filter[key] = e.target.value; shown = 60; fill(); } }, options.map(([v, t]) => h("option", { value: v, selected: filter[key] === String(v) }, t)));
-  const count = status => offers.filter(o => o.status === status && !o.closed).length;
-  const boxes = [["seen", `Déjà vues (${count("vue")})`], ["hidden", `Masquées (${count("ecartee")})`], ["doubt", "Infos manquantes"]].map(([key, label]) =>
+  const count = test => { const n = offers.filter(o => Object.keys(o.searches).length && test(o)).length; return n ? ` (${n})` : ""; };
+  const open = status => count(o => o.status === status && !o.closed);
+  const boxes = [["fresh", "Nouvelles" + open("nouvelle")], ["seen", "Déjà vues" + open("vue")], ["followed", "Suivies" + count(o => tracked(o) && !o.closed)], ["hidden", "Masquées" + open("ecartee")],
+    ["closed", "Retirées du site" + count(o => o.closed)], ["doubt", "Infos manquantes"]].map(([key, label]) =>
     h("label", { class: "check", "data-box": key }, h("input", { type: "checkbox", checked: filter[key], onchange: e => { filter[key] = e.target.checked; keepBoxes(); shown = 60; fill(); } }), label));
   const sources = [...S.sites.map(s => ["site:" + s.id, s.name]), ...S.networks.filter(n => n.enabled || offers.some(o => o.source === "net:" + n.key)).map(n => ["net:" + n.key, n.name])];
   const bar = h("div", { class: "bar" },
     h("input", { type: "search", placeholder: "Filtrer la liste", "aria-label": "Filtrer la liste", value: filter.text, oninput: e => { filter.text = e.target.value; shown = 60; fill(); } }),
     select("search", [["", "Tous les filtres"], ...S.searches.map(s => [s.id, s.name])]),
-    select("status", [["actives", "En cours"], ["suivie", "Suivies"], ["postulee", "Candidatures envoyées"], ["ecartee", "Masquées seulement"], ["fermees", "Retirées du site"]]),
     select("source", [["", "Toutes les sources"], ...sources]),
-    h("div", { class: "row small boxes", role: "group", "aria-label": "Afficher aussi" }, h("span", { class: "muted" }, "Afficher aussi :"), boxes));
+    h("div", { class: "row small boxes", role: "group", "aria-label": "Afficher" }, h("span", { class: "muted" }, "Afficher :"), boxes));
   fill();
   return [S.notify_error ? h("div", { class: "note err" }, "Notification non envoyée : " + S.notify_error) : "", bar, list];
 };
@@ -258,7 +298,7 @@ function offerTags(o) {
   return [o.status === "vue" ? h("span", { class: "tag" }, "Déjà vue") : null, ...(o.contracts.length ? o.contracts.map(c => h("span", { class: "tag" }, c)) : []), o.remote ? h("span", { class: "tag" }, "Télétravail") : null,
     ...doubts(o).map(d => h("span", { class: "tag warn", title: "Information manquante : impossible de dire si ce critère de votre filtre est rempli" }, MISSING[d] || d)),
     o.places.length > 1 ? h("span", { class: "tag ok" }, "Publiée sur " + o.places.length + " sites : " + o.places.map(p => sourceName(p.source)).join(", ")) : sourceName(o.source) !== o.company ? h("span", { class: "tag" }, sourceName(o.source)) : null,
-    ["suivie", "postulee", "ecartee"].includes(o.status) ? h("span", { class: o.status === "ecartee" ? "tag" : "tag ok" }, STATUS[o.status]) : null, o.closed ? h("span", { class: "tag err" }, "Retirée du site") : null];
+    tracked(o) || o.status === "ecartee" ? h("span", { class: o.status === "ecartee" ? "tag" : "tag ok" }, STATUS[o.status]) : null, o.closed ? h("span", { class: "tag err" }, "Retirée du site") : null];
 }
 function offerCard(o) {
   const stop = fn => act(async e => { e.stopPropagation(); await fn(); });
@@ -267,8 +307,8 @@ function offerCard(o) {
       h("div", { class: "meta" }, [o.company, o.location].filter(Boolean).join(" · ") || "Lieu non précisé"), h("div", { class: "tags" }, offerTags(o))),
     h("div", null, h("div", { class: "when" }, o.posted ? "Publiée le " + day(o.posted) : "Trouvée le " + day(o.first_seen)),
       h("div", { class: "acts", style: "margin-top:8px" },
-        h("button", { class: "btn small" + (o.status === "suivie" ? " on" : ""), onclick: stop(() => setStatus(o, o.status === "suivie" ? "vue" : "suivie")) }, o.status === "suivie" ? "Suivie" : "Suivre"),
-        h("button", { class: "btn small", onclick: stop(() => setStatus(o, o.status === "ecartee" ? "vue" : "ecartee")) }, o.status === "ecartee" ? "Réafficher" : "Masquer"))));
+        tracked(o) && o.status !== "suivie" ? h("button", { class: "btn small", onclick: () => openOffer(o) }, "Voir le suivi") : [h("button", { class: "btn small" + (o.status === "suivie" ? " on" : ""), onclick: stop(() => setStatus(o, o.status === "suivie" ? "vue" : "suivie")) }, o.status === "suivie" ? "Suivie" : "Suivre"),
+        h("button", { class: "btn small", onclick: stop(() => setStatus(o, o.status === "ecartee" ? "vue" : "ecartee")) }, o.status === "ecartee" ? "Réafficher" : "Masquer")])));
 }
 async function openOffer(o) {
   if (o.status === "nouvelle") setStatus(o, "vue", true).catch(() => {});
@@ -276,12 +316,14 @@ async function openOffer(o) {
   const where = h("div", { class: "muted" }), tags = h("div", { class: "row", style: "margin-top:8px" });
   const facts = x => { where.textContent = [x.company, x.location].filter(Boolean).join(" · "); tags.replaceChildren(...offerTags(x).filter(Boolean)); };
   facts(o);
+  const track = h("div"), follow = () => track.replaceChildren(...(tracked(o) ? [trackBox(o)] : []));
+  follow();
   show(h("div", { class: "dlg" }, h("div", { class: "head" }, h("h2", null, o.title), closeBtn()),
-    where, tags,
+    where, tags, track,
     h("h3", { style: "margin-top:16px" }, "Où elle est publiée"), h("table", null, h("tbody", null, o.places.map(p => h("tr", null, h("td", null, h("a", { href: p.url, target: "_blank", rel: "noopener noreferrer" }, sourceName(p.source))),
       h("td", null, p.source === "origine" ? "Lien donné par le site d'emploi" : [p.posted ? "publiée le " + day(p.posted) : "", p.first_seen ? "vue la première fois le " + day(p.first_seen) : "", p.closed ? "retirée" : ""].filter(Boolean).join(", ")))))),
     h("p", { class: "small muted" }, `${o.posted ? "Publiée le " + day(o.posted) + ", trouvée" : "Trouvée"} le ${day(o.first_seen)} pour : ${Object.keys(o.searches).map(id => (S.searches.find(s => s.id == id) || {}).name).filter(Boolean).join(", ")}.`), desc),
-    h("div", { class: "foot" }, h("select", { class: "left", style: "width:auto", "aria-label": "Statut", onchange: act(async e => { await setStatus(o, e.target.value); }) },
+    h("div", { class: "foot" }, h("select", { class: "left", style: "width:auto", "aria-label": "Statut", onchange: act(async e => { await setStatus(o, e.target.value); facts(o); follow(); }) },
       Object.entries(STATUS).map(([k, v]) => h("option", { value: k, selected: (o.status === "nouvelle" ? "vue" : o.status) === k }, v))),
       o.status === "ecartee" ? null : h("button", { class: "btn", onclick: act(async () => { await setStatus(o, "ecartee"); dlg.close(); }) }, "Masquer"),
       h("a", { class: "btn primary", href: o.url, target: "_blank", rel: "noopener noreferrer" }, "Voir sur " + sourceName(o.source))));
@@ -293,12 +335,56 @@ async function openOffer(o) {
       r = await api("offers/" + o.id + "/read", "POST"); offers = await api("offers"); frame();
       const now = offers.find(x => x.id === o.id || x.also.some(a => a.id === o.id));
       if (now) { offers[offers.indexOf(now)] = Object.assign(o, now); facts(o); }
-      if (r.left) { desc.before(h("div", { class: "note" }, "Après lecture, cette annonce ne remplit pas tous les critères de vos filtres : elle sort de la liste.")); }
+      if (r.left) { desc.before(h("div", { class: "note" }, "Après lecture, cette annonce ne remplit pas tous les critères de vos filtres : elle sort de la liste" + (tracked(o) ? ", mais reste dans l'onglet Suivi." : "."))); }
       if (mine === seq) dlg.addEventListener("close", () => draw(), { once: true }); else draw();
     }
-    desc.textContent = r.description || "Cette source ne fournit pas la description. Ouvrez l'annonce sur le site pour la lire.";
+    if (r.description) desc.replaceChildren(...r.description.split(/\n\s*\n/).map(t => h("p", { class: t.length < 90 ? "short" : "" }, t)));
+    else desc.textContent = "Cette source ne fournit pas la description. Ouvrez l'annonce sur le site pour la lire.";
   } catch (e) { desc.replaceChildren(h("div", { class: "note err" }, "Description non lue : " + e.message), "Vous pouvez ouvrir l'annonce sur le site."); }
 }
+/* --- Suivi --- */
+const today = () => { const d = new Date(); return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-"); };
+const journal = o => [...o.events].sort((a, b) => a.day < b.day ? 1 : a.day > b.day ? -1 : b.id - a.id);
+function dueTag(o) {
+  return o.due && !ENDED.includes(o.status) ? h("span", { class: "tag" + (o.due <= today() ? " warn" : "") }, (o.due < today() ? "Échéance passée : " : "Échéance : ") + (o.due === today() ? "aujourd'hui" : day(o.due))) : null;
+}
+function trackBox(o) {
+  const box = h("section", { class: "track", "aria-label": "Suivi" });
+  const paint = () => {
+    const when = h("input", { type: "date", value: today(), "aria-label": "Date" }), text = h("input", { type: "text", maxlength: 2000, placeholder: "Exemple : réponse reçue, appel avec le recruteur", "aria-label": "Note" });
+    const add = act(async () => {
+      if (!text.value.trim() || !when.value) { toast("Indiquez une date et une note"); return; }
+      o.events.push(await api("events", "POST", { offer_id: o.id, day: when.value, text: text.value })); draw(); paint();
+    });
+    text.addEventListener("keydown", e => { if (e.key === "Enter") add(); });
+    box.replaceChildren(h("h3", null, "Suivi : " + STATUS[o.status]),
+      h("label", { class: "row small" }, "Prochaine échéance (relance, entretien)", h("input", { type: "date", value: o.due || "", onchange: act(async e => { const due = e.target.value || null; await api("offers/due", "POST", { ids: ids(o), due }); o.due = due; draw(); }) })),
+      h("div", { class: "add" }, when, text, h("button", { class: "btn small", onclick: add }, "Ajouter")),
+      h("ol", null, journal(o).map(v => h("li", null, h("span", { class: "when" }, day(v.day)), h("span", { class: "grow" }, v.status ? h("strong", null, STATUS[v.status]) : v.text),
+        h("button", { title: "Supprimer cette ligne", "aria-label": "Supprimer cette ligne", onclick: act(async () => { await api("events/" + v.id, "DELETE"); o.events.splice(o.events.indexOf(v), 1); draw(); paint(); }) }, "×")))));
+  };
+  paint();
+  return box;
+}
+function trackCard(o) {
+  const last = journal(o)[0];
+  const since = last && Math.round((new Date(today()) - new Date(last.day)) / 864e5);
+  return h("article", { class: "card offer", onclick: e => { if (!e.target.closest("button,a,select")) openOffer(o); } },
+    h("div", null, h("h3", null, h("a", { href: "#", style: "color:inherit;text-decoration:none", onclick: e => { e.preventDefault(); openOffer(o); } }, o.title)),
+      h("div", { class: "meta" }, [o.company, o.location].filter(Boolean).join(" · ")),
+      last ? h("div", { class: "small", style: "margin-top:6px" }, (last.status ? STATUS[last.status] : last.text.length > 140 ? last.text.slice(0, 140) + "..." : last.text) + ", " + (since > 0 ? `il y a ${plural(since, "jour")}` : since < 0 ? "le " + day(last.day) : "aujourd'hui")) : null,
+      h("div", { class: "tags" }, dueTag(o), o.closed ? h("span", { class: "tag err" }, "Retirée du site") : null)),
+    h("div", null, h("select", { "aria-label": "Étape de " + o.title, onchange: act(async e => { await setStatus(o, e.target.value, true); }) },
+      TRACKED.map(k => h("option", { value: k, selected: o.status === k }, STATUS[k])), h("option", { value: "vue" }, "Ne plus suivre"))));
+}
+VIEWS.suivi = () => {
+  const rows = offers.filter(tracked).sort((a, b) => (a.due || "9") < (b.due || "9") ? -1 : (a.due || "9") > (b.due || "9") ? 1 : b.id - a.id);
+  if (!rows.length) return h("div", { class: "empty" }, h("h2", null, "Aucune offre suivie"), "Dans l'onglet Offres, cliquez sur Suivre pour retrouver une offre ici, puis noter votre candidature et les réponses.");
+  const NAMES = { suivie: "À étudier ou à postuler", postulee: "Candidatures envoyées", entretien: "Entretiens", proposition: "Propositions reçues" };
+  const ended = rows.filter(o => ENDED.includes(o.status));
+  return [...Object.entries(NAMES).map(([k, name]) => { const list = rows.filter(o => o.status === k); return list.length ? h("section", { class: "stage" }, h("h2", null, `${name} (${list.length})`), list.map(trackCard)) : ""; }),
+    ended.length ? h("details", { class: "stage", open: rows.length === ended.length }, h("summary", null, `Terminées (${ended.length})`), ended.map(trackCard)) : ""];
+};
 function welcome() {
   const steps = [[S.searches.length, "Enregistrez un filtre", "Titres, lieux, contrats et mots à exclure.", "recherches", () => editSearch()],
     [S.sites.length || S.networks.some(n => n.enabled), "Ajoutez une source", "La page emploi d'une entreprise, ou un site d'emploi dans Connecteurs.", "sites", () => addSite()]];
@@ -320,7 +406,7 @@ function ask(title, text, label, fn) {
 VIEWS.recherches = () => [h("div", { class: "head" }, h("h2", null, "Filtres"), h("button", { class: "btn primary", onclick: () => editSearch() }, "Nouveau filtre")),
   S.searches.length ? "" : h("div", { class: "empty" }, h("h2", null, "Aucun filtre"), "Un filtre réunit vos critères : titre, entreprise, mots-clés, exclusions, lieu, contrat. Il cible la collecte, puis trie la base locale."),
   ...S.searches.map(s => h("div", { class: "card line wrap" }, h("div", { class: "grow" }, h("h3", null, s.name), h("div", { class: "muted small" }, summary(s)),
-    h("div", { class: "small", style: "margin-top:4px" }, s.enabled ? h("a", { href: "#", onclick: e => { e.preventDefault(); filter.search = String(s.id); filter.status = "actives"; tab = "offres"; frame(); draw(); } }, `${plural(s.total, "offre")}` + (s.fresh ? `, dont ${plural(s.fresh, "nouvelle")}` : "")) : "En pause", s.enabled && !s.collected ? h("span", { class: "tag warn", style: "margin-left:8px", title: "Les critères ont changé depuis la dernière collecte : les sources ciblées peuvent être incomplètes" }, "À collecter") : null)),
+    h("div", { class: "small", style: "margin-top:4px" }, s.enabled ? h("a", { href: "#", onclick: e => { e.preventDefault(); filter.search = String(s.id); tab = "offres"; frame(); draw(); } }, `${plural(s.total, "offre")}` + (s.fresh ? `, dont ${plural(s.fresh, "nouvelle")}` : "")) : "En pause", s.enabled && !s.collected ? h("span", { class: "tag warn", style: "margin-left:8px", title: "Les critères ont changé depuis la dernière collecte : les sources ciblées peuvent être incomplètes" }, "À collecter") : null)),
     h("button", { class: "btn small", onclick: () => editSearch(s) }, "Modifier"),
     toggle(s.enabled, "Activer " + s.name, v => saveSearch({ ...s, enabled: v }, s.id))))];
 function summary(s) {
@@ -465,7 +551,7 @@ VIEWS.reglages = () => {
   const save = async () => { await api("settings", "PUT", s); S.settings = s; };
   return [h("div", { class: "head" }, h("h2", null, "Réglages")), h("div", { class: "card" },
     h("label", { class: "f", style: "margin-top:0", for: "r-auto" }, "Collecte"), h("select", { id: "r-auto", onchange: e => s.auto = +e.target.value }, [[0, "Manuelle uniquement"], [24, "Automatique, une fois par jour"], [72, "Automatique, tous les 3 jours"], [168, "Automatique, une fois par semaine"]].map(([v, t]) => h("option", { value: String(v), selected: s.auto === v }, t))),
-    h("p", { class: "help" }, "Manuelle : rien n'est lu sur les sites sans que vous cliquiez sur Collecter. Les notifications ne concernent que la collecte automatique."),
+    h("p", { class: "help" }, "Manuelle : rien n'est lu sur les sites sans que vous cliquiez sur « Collecter les annonces ». Les notifications ne concernent que la collecte automatique."),
     h("label", { class: "f", for: "r-mode" }, "Notifications"), h("select", { id: "r-mode", onchange: e => { s.notify_mode = e.target.value; drawTarget(); } }, modes.map(([k, t]) => h("option", { value: k, selected: s.notify_mode === k }, t))), target,
     h("div", { class: "row", style: "margin-top:18px" }, h("button", { class: "btn primary", onclick: act(async () => { await save(); toast("Réglages enregistrés"); }) }, "Enregistrer"), h("button", { class: "btn", onclick: act(async () => { await save(); await api("notify-test", "POST"); toast("Notification envoyée"); }) }, "Enregistrer et tester"))),
     h("p", { class: "muted small" }, `NidoJob ${S.version}. Vos filtres et vos offres restent sur votre installation. Coordonnées des communes : GeoNames (CC BY 4.0), découpage administratif : INSEE / Etalab.`)];

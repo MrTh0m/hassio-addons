@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.0
+
+- Nouvel onglet **Suivi** : offres suivies et candidatures par étape (entretien, proposition,
+  refus, sans suite), avec un journal daté et une prochaine échéance.
+- Une offre suivie est conservée même si elle ne correspond plus à aucun filtre.
+- La liste des statuts est remplacée par des cases : nouvelles, déjà vues, suivies, masquées,
+  retirées du site.
+- Bouton jour ou nuit. Sans choix, l'affichage suit le réglage de l'appareil.
+- Le texte des annonces est moins espacé.
+- La version est affichée à côté du nom.
+- Le bouton « Collecter » devient « Collecter les annonces », avec une icône.
+
 ## 0.2.1
 
 - La collecte ne lit plus les annonces une par une, seulement les listes. La

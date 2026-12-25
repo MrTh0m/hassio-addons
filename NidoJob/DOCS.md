@@ -8,7 +8,7 @@
 3. **Entreprises > Ajouter une entreprise** : collez l'adresse d'une page emploi,
    vérifiez l'aperçu, ajoutez. Ou activez un site dans **Connecteurs**.
 
-4. Cliquez sur **Collecter** et choisissez les sources.
+4. Cliquez sur **Collecter les annonces** et choisissez les sources.
 
 ## Collecte et base locale
 
@@ -64,8 +64,19 @@ grisée et marquée **Déjà vue**.
 un filtre. Elle reste masquée aux collectes suivantes, y compris si elle paraît sur un autre
 site. Le bouton **Réafficher** la remet dans la liste.
 
-Les cases **Déjà vues** et **Masquées**, au-dessus de la liste, choisissent si ces offres sont
-affichées. Ce choix est retenu par le navigateur.
+Les cases au-dessus de la liste choisissent ce qui est affiché : nouvelles, déjà vues, suivies,
+masquées, retirées du site. Ce choix est retenu par le navigateur.
+
+## Suivi
+
+**Suivre** range une offre dans l'onglet **Suivi**. Elle y reste même si vous changez vos
+filtres ou si elle est retirée du site. Pour chaque offre :
+
+- une **étape** : suivie, candidature envoyée, entretien, proposition reçue, refus, sans suite ;
+- un **journal** daté : les changements d'étape s'y inscrivent, vous y ajoutez vos notes ;
+- une **prochaine échéance** : l'onglet affiche le nombre d'échéances atteintes.
+
+Supprimer une entreprise supprime aussi ses offres suivies et leur journal.
 
 ## Entreprises
 

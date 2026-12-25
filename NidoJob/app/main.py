@@ -10,6 +10,7 @@ import re
 import secrets
 import time
 from contextlib import asynccontextmanager
+from datetime import date
 from pathlib import Path
 from typing import Literal
 
@@ -21,7 +22,7 @@ from . import VERSION, geo, networks
 from .engine import Engine
 from .matching import evaluate
 from .net import FetchError
-from .store import SEARCH_DEFAULT, Store
+from .store import SEARCH_DEFAULT, STATUSES, Store
 from .text import CONTRACTS
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "info").upper(), format="%(asctime)s %(levelname)s %(message)s", datefmt="%H:%M:%S")
@@ -193,7 +194,18 @@ class Url(BaseModel):
 
 class Status(BaseModel):
     ids: list[int] = Field(max_length=2000)
-    status: Literal["nouvelle", "vue", "suivie", "postulee", "ecartee"]
+    status: Literal[STATUSES]
+
+
+class DueIn(BaseModel):
+    ids: list[int] = Field(min_length=1, max_length=50)
+    due: date | None = None
+
+
+class EventIn(BaseModel):
+    offer_id: int
+    day: date
+    text: str = Field(min_length=1, max_length=2000, pattern=r"\S")
 
 
 class Network(BaseModel):
@@ -252,7 +264,7 @@ def offer_read(offer_id: int):
     found = store.offers("id=?", (offer_id,))
     if not found:
         raise HTTPException(404, "Offre introuvable")
-    kept = lambda: any(offer_id in (o["id"], *(a["id"] for a in o["also"])) for o in store.matched())  # noqa: E731
+    kept = lambda: any(offer_id in (o["id"], *(a["id"] for a in o["also"])) for o in store.matched() if o["searches"])  # noqa: E731
     before = kept()
     if _detail(found[0])["readable"]:
         engine.read_offer(found[0])
@@ -262,7 +274,25 @@ def offer_read(offer_id: int):
 
 @app.post("/api/offers/status")
 def offers_status(body: Status):
-    store.set_status(body.ids, body.status)
+    return {"event": store.set_status(body.ids, body.status)}
+
+
+@app.post("/api/offers/due")
+def set_due(body: DueIn):
+    store.set_due(body.ids, body.due.isoformat() if body.due else None)
+    return {"ok": True}
+
+
+@app.post("/api/events")
+def add_event(body: EventIn):
+    if not store.offers("id=?", (body.offer_id,)):
+        raise HTTPException(404, "Offre introuvable")
+    return store.add_event(body.offer_id, body.day.isoformat(), body.text.strip())
+
+
+@app.delete("/api/events/{event_id}")
+def delete_event(event_id: int):
+    store.delete_event(event_id)
     return {"ok": True}
 
 

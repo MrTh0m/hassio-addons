@@ -6,7 +6,7 @@ import json
 import sqlite3
 import threading
 from contextlib import contextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from . import generic, geo
 from .matching import evaluate
@@ -30,10 +30,15 @@ CREATE TABLE IF NOT EXISTS matches (
   search_id INTEGER NOT NULL REFERENCES searches(id) ON DELETE CASCADE, offer_id INTEGER NOT NULL REFERENCES offers(id) ON DELETE CASCADE,
   doubts TEXT NOT NULL DEFAULT '[]', notified INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (search_id, offer_id));
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS events (
+  id INTEGER PRIMARY KEY, offer_id INTEGER NOT NULL REFERENCES offers(id) ON DELETE CASCADE, day TEXT NOT NULL,
+  status TEXT, text TEXT NOT NULL DEFAULT '');
 CREATE INDEX IF NOT EXISTS offers_source ON offers(source);
 CREATE INDEX IF NOT EXISTS matches_offer ON matches(offer_id);
 """
-STATUSES = ("nouvelle", "vue", "suivie", "postulee", "ecartee")
+# Étapes d'une offre suivie : elle est conservée même retirée du site ou hors de tout filtre.
+TRACKED = ("suivie", "postulee", "entretien", "proposition", "refusee", "sans_suite")
+STATUSES = ("nouvelle", "vue", "ecartee", *TRACKED)
 SEARCH_DEFAULT = {"titles": [], "companies": [], "keywords": [], "exclude": [], "places": [], "contracts": [], "remote": False, "max_age": 0,
                   "sites": None, "networks": None}
 
@@ -53,6 +58,8 @@ class Store:
             db.executescript(SCHEMA)
             if "collected" not in {r[1] for r in db.execute("PRAGMA table_info(searches)")}:
                 db.execute("ALTER TABLE searches ADD COLUMN collected TEXT")
+            if "due" not in {r[1] for r in db.execute("PRAGMA table_info(offers)")}:
+                db.execute("ALTER TABLE offers ADD COLUMN due TEXT")
 
     @property
     def db(self) -> sqlite3.Connection:
@@ -210,10 +217,33 @@ class Store:
                 db.execute("UPDATE offers SET closed=1 WHERE source=? AND last_seen<?", (source, ago(stamp, 21)))
             db.execute("DELETE FROM offers WHERE closed=1 AND last_seen<? AND status IN ('nouvelle','vue')", (ago(now(), 60),))
 
-    def set_status(self, ids: list[int], status: str) -> None:
+    def set_status(self, ids: list[int], status: str) -> dict | None:
+        """Change le statut. Une nouvelle étape de suivi est notée au journal, et renvoyée."""
         assert status in STATUSES
+        marks = ",".join("?" * len(ids))
         with self.write() as db:
             db.executemany("UPDATE offers SET status=? WHERE id=?", [(status, i) for i in ids])
+            if status not in TRACKED:
+                return None
+            last = db.execute(f"SELECT status FROM events WHERE offer_id IN ({marks}) AND status IS NOT NULL ORDER BY id DESC LIMIT 1", ids).fetchone()
+            if last and last["status"] == status:
+                return None
+            known = db.execute(f"SELECT id FROM offers WHERE id IN ({marks}) ORDER BY id", ids).fetchone()
+        return self.add_event(known["id"], date.today().isoformat(), "", status) if known else None
+
+    # --- Suivi --------------------------------------------------------------
+    def add_event(self, offer_id: int, day: str, text: str, status: str | None = None) -> dict:
+        with self.write() as db:
+            new = db.execute("INSERT INTO events (offer_id, day, status, text) VALUES (?,?,?,?)", (offer_id, day, status, text)).lastrowid
+        return {"id": new, "day": day, "status": status, "text": text}
+
+    def delete_event(self, event_id: int) -> None:
+        with self.write() as db:
+            db.execute("DELETE FROM events WHERE id=?", (event_id,))
+
+    def set_due(self, ids: list[int], day: str | None) -> None:
+        with self.write() as db:
+            db.executemany("UPDATE offers SET due=? WHERE id=?", [(day, i) for i in ids])
 
     # --- Correspondances ----------------------------------------------------
     @staticmethod
@@ -253,7 +283,7 @@ class Store:
         return added
 
     def matched(self) -> list[dict]:
-        """Offres retenues, une ligne par annonce, avec tous les endroits où elle est publiée.
+        """Offres retenues ou suivies, une ligne par annonce, avec tous les endroits où elle est publiée.
 
         Le regroupement porte sur toute la base locale : une annonce retenue grâce à un site
         indique aussi les autres sites, même si leur version est moins complète.
@@ -265,15 +295,19 @@ class Store:
         doubts: dict[int, dict] = {}
         for row in self.db.execute("SELECT search_id, offer_id, doubts FROM matches"):
             doubts.setdefault(row["offer_id"], {})[row["search_id"]] = json.loads(row["doubts"])
+        events: dict[int, list[dict]] = {}
+        for row in self.db.execute("SELECT * FROM events"):
+            events.setdefault(row["offer_id"], []).append({k: row[k] for k in ("id", "day", "status", "text")})
         offers = []
         for row in self.db.execute("SELECT * FROM offers"):
             offer = self.offer(row)
             offer["direct"] = offer["raw"].get("direct")
             offer["searches"] = doubts.get(offer["id"], {})
+            offer["events"] = events.get(offer["id"], [])
             for key in ("raw", "terms"):
                 offer.pop(key)
             offers.append(offer)
-        result = [o for o in group_duplicates(offers) if o["searches"]]
+        result = [o for o in group_duplicates(offers) if o["searches"] or o["status"] in TRACKED]
         self._matched = (version, result)
         return result
 
@@ -351,6 +385,9 @@ def group_duplicates(offers: list[dict]) -> list[dict]:
         # Déjà vue, suivie ou masquée ailleurs : une nouvelle parution ne la fait pas réapparaître.
         if twin["status"] == "nouvelle":
             twin["status"] = offer["status"]
+        if offer.get("events"):
+            twin["events"] = twin["events"] + offer["events"]
+        twin["due"] = twin.get("due") or offer.get("due")
         for key in ("posted", "description"):
             twin[key] = twin[key] or offer[key]
         # Retirée d'un site mais encore visible sur un autre : l'offre reste ouverte.
