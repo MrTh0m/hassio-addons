@@ -31,13 +31,18 @@ h1 { font-size:1.2rem; margin:0; } h2 { font-size:1.15rem; margin:0; } h3 { font
 svg { width:17px; height:17px; flex:none; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
 .btn.icon { display:inline-flex; align-items:center; justify-content:center; padding:8px 10px; }
 .stage { margin-bottom:22px; } .stage > h2, .stage > summary { font-size:1rem; font-weight:600; margin:0 0 8px; } .stage > summary { cursor:pointer; }
-.track { margin-top:16px; border:1px solid var(--line); border-radius:10px; padding:12px 14px; background:var(--bg); } .track h3 { margin-bottom:8px; }
-.track .add { display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; } .track .add input[type=text] { flex:1 1 200px; } .track input { width:auto; }
-.track input[type=date] { border:1px solid var(--line); border-radius:8px; background:var(--input); padding:7px 9px; }
-.track ol { list-style:none; margin:10px 0 0; padding:0; } .track li { display:flex; gap:10px; align-items:baseline; padding:6px 0; border-top:1px solid var(--line); }
-.track li .grow { flex:1; min-width:0; overflow-wrap:anywhere; white-space:pre-wrap; } .track li .when { color:var(--muted); font-size:.86rem; white-space:nowrap; min-width:64px; }
-.track li button { border:0; background:none; color:var(--muted); cursor:pointer; padding:2px 6px; }
-.desc p { margin:0 0 12px; white-space:pre-wrap; } .desc p.short { margin:0 0 3px; }
+.track { margin-top:16px; border:1px solid var(--line); border-radius:12px; background:var(--bg); } .track > div { padding:12px 14px; } .track > label { padding:12px 14px; } .track > * + * { border-top:1px solid var(--line); }
+.track h3, .fields + h3 { font-size:.95rem; } .between { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.steps { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; } .steps button { border:1px solid var(--line); background:var(--card); border-radius:18px; padding:6px 13px; min-height:36px; font-size:.9rem; cursor:pointer; }
+.steps button[aria-pressed=true] { background:var(--accent); border-color:var(--accent); color:var(--on-accent); font-weight:600; }
+input[type=date], textarea { border:1px solid var(--line); border-radius:8px; background:var(--input); color:inherit; font:inherit; padding:7px 10px; min-height:40px; } textarea { width:100%; min-height:76px; resize:vertical; display:block; }
+.track form { margin-top:10px; display:grid; gap:8px; } .track form .between { flex-wrap:wrap; } .track form .row { flex-wrap:nowrap; margin-left:auto; } .track ol { list-style:none; margin:8px 0 0; padding:0; } .track li { display:flex; gap:12px; align-items:baseline; padding:5px 0; }
+.track li .grow { flex:1; min-width:0; overflow-wrap:anywhere; white-space:pre-wrap; } .track li .when { color:var(--muted); font-size:.86rem; white-space:nowrap; min-width:52px; }
+.track li button { border:0; background:none; color:var(--muted); cursor:pointer; padding:4px 8px; }
+.close { border:0; background:none; border-radius:50%; width:40px; height:40px; flex:none; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; color:var(--muted); margin:-6px -8px 0 0; } .close svg { width:22px; height:22px; }
+.fields { display:grid; grid-template-columns:minmax(110px,auto) 1fr; gap:6px 16px; margin:0 0 18px; font-size:.94rem; } .fields dt { color:var(--muted); } .fields dd { margin:0; overflow-wrap:anywhere; }
+nav svg { display:none; }
+.desc p { margin:0 0 12px; } .desc p.short { margin:0 0 4px; }
 .top .state { color:var(--muted); font-size:.87rem; flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 nav { display:flex; gap:2px; border-bottom:1px solid var(--line); margin-bottom:18px; overflow-x:auto; }
 nav button { border:0; background:none; padding:10px 14px; color:var(--muted); font-weight:600; cursor:pointer; border-bottom:2px solid transparent; white-space:nowrap; }
@@ -65,7 +70,7 @@ label.f { display:block; font-weight:600; margin:16px 0 5px; } .help { color:var
 .bar { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px; } .bar input[type=search] { flex:1 1 200px; width:auto; } .bar select { width:auto; max-width:100%; flex:0 1 auto; }
 .offer { display:grid; grid-template-columns:1fr auto; gap:4px 14px; cursor:pointer; }
 .boxes { flex-basis:100%; gap:6px 16px; flex-wrap:wrap; }
-.offer:hover { border-color:var(--accent); }
+@media (hover:hover) { .offer:hover { border-color:var(--accent); } }
 .offer.new h3::before { content:""; display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--accent); margin-right:8px; vertical-align:middle; }
 .offer.seen { background:transparent; } .offer.seen h3 { font-weight:500; color:var(--muted); }
 #toast button { border:0; background:none; color:inherit; font-weight:700; text-decoration:underline; margin-left:12px; cursor:pointer; }
@@ -85,10 +90,10 @@ input[type=checkbox] { width:18px; height:18px; accent-color:var(--accent); flex
 .switch input:checked + span { background:var(--accent); opacity:1; } .switch input:checked + span::after { left:21px; } .switch input:focus-visible + span { outline:2px solid var(--accent); outline-offset:2px; }
 .line { display:flex; align-items:center; gap:14px; } .line .grow { flex:1; min-width:0; }
 dialog { border:1px solid var(--line); border-radius:12px; background:var(--card); color:var(--text); width:min(720px,calc(100vw - 24px)); max-height:calc(100dvh - 40px); padding:0; overflow:auto; }
-dialog::backdrop { background:#0008; } .dlg { padding:18px 20px; } .dlg > .head { margin-bottom:4px; }
+dialog::backdrop { background:#0008; } .dlg { padding:18px 20px; } .dlg > .head { position:sticky; top:0; z-index:2; background:var(--card); flex-wrap:nowrap; align-items:flex-start; margin:-18px 0 4px; padding:18px 0 8px; } .dlg > .head h2 { overflow-wrap:anywhere; min-width:0; }
 .foot { position:sticky; bottom:0; background:var(--card); border-top:1px solid var(--line); padding:12px 20px; display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap; }
 .foot .left { margin-right:auto; }
-.desc { white-space:pre-wrap; overflow-wrap:anywhere; margin-top:14px; border-top:1px solid var(--line); padding-top:14px; }
+.desc { overflow-wrap:anywhere; margin-top:16px; border-top:1px solid var(--line); padding-top:14px; }
 table { width:100%; border-collapse:collapse; font-size:.92rem; margin-top:8px; } td { padding:6px 10px 6px 0; border-top:1px solid var(--line); vertical-align:top; } td + td { color:var(--muted); }
 .preview { background:var(--soft); border-radius:8px; padding:10px 12px; margin-top:18px; } .preview ul { margin:6px 0 0; padding-left:18px; }
 #toast { position:fixed; left:50%; bottom:26px; transform:translateX(-50%); background:var(--text); color:var(--bg); padding:10px 16px; border-radius:8px; z-index:30; max-width:calc(100vw - 32px); }
@@ -98,8 +103,12 @@ table { width:100%; border-collapse:collapse; font-size:.92rem; margin-top:8px; 
   .app { padding:12px 10px 84px; } .offer { grid-template-columns:1fr; } .offer .when { text-align:left; } .offer .acts { margin-top:6px; }
   nav { position:fixed; left:0; right:0; bottom:0; z-index:10; margin:0; background:var(--card); border-top:1px solid var(--line); border-bottom:0; padding-bottom:env(safe-area-inset-bottom); }
   nav button { flex:1; padding:12px 2px; font-size:.78rem; border-bottom:0; } nav .n { display:none; } nav button[aria-selected=true] { background:var(--soft); }
-  .top .state { display:none; } .version { display:block; margin:0; line-height:1.1; } .top { gap:8px; } .top h1 { flex:1; } .bar { gap:6px; } .bar input[type=search] { flex-basis:100%; } .bar select { flex:1 1 40%; min-width:0; width:40%; } #toast { bottom:76px; } .line.wrap { flex-wrap:wrap; } .line.wrap .grow { flex-basis:70%; }
-  nav button { padding-left:4px; padding-right:4px; font-size:.74rem; }
+  .top .state { display:none; } .version { display:block; margin:0; line-height:1.1; } .top { gap:8px; } .top h1 { flex:1; font-size:1.1rem; } #run { padding:7px 10px; gap:6px; font-size:.92rem; }
+  .boxes { display:grid; grid-template-columns:1fr 1fr; gap:0 12px; } .boxes > .muted { display:none; }
+  .bar { gap:6px; } .bar input[type=search] { flex-basis:100%; } .bar select { flex:1 1 40%; min-width:0; width:40%; } #toast { bottom:76px; } .line.wrap { flex-wrap:wrap; } .line.wrap .grow { flex-basis:70%; }
+  nav button { display:flex; flex-direction:column; align-items:center; gap:3px; padding:8px 3px 7px; font-size:.68rem; font-weight:500; flex:1 1 auto; } nav svg { display:block; width:21px; height:21px; }
+  dialog.sheet { width:100vw; max-width:100vw; height:100dvh; max-height:100dvh; margin:0; border:0; border-radius:0; } dialog.sheet[open] { display:flex; flex-direction:column; } .sheet .dlg { flex:1; padding:14px 16px; } .sheet .dlg > .head { margin-top:-14px; padding-top:14px; }
+  .sheet .foot { padding:10px 16px calc(10px + env(safe-area-inset-bottom)); } .foot.even { flex-wrap:nowrap; } .foot.even .btn { flex:1 1 auto; margin:0; text-align:center; padding-left:8px; padding-right:8px; }
 }
 </style>
 </head>
@@ -139,6 +148,7 @@ const TABS = [["offres", "Offres"], ["suivi", "Suivi"], ["recherches", "Filtres"
 const MISSING = { lieu: "Lieu imprécis", contrat: "Contrat non indiqué", "mots-clés": "Mots-clés non lus", entreprise: "Entreprise non indiquée" };
 const STATUS = { nouvelle: "Pas encore vue", vue: "Déjà vue", suivie: "Suivie", postulee: "Candidature envoyée", entretien: "Entretien", proposition: "Proposition reçue", refusee: "Refus", sans_suite: "Sans suite", ecartee: "Masquée" };
 const TRACKED = ["suivie", "postulee", "entretien", "proposition", "refusee", "sans_suite"], ENDED = ["refusee", "sans_suite"];
+const STEPS = { suivie: "À postuler", postulee: "Envoyée", entretien: "Entretien", proposition: "Proposition", refusee: "Refus", sans_suite: "Sans suite" };
 const tracked = o => TRACKED.includes(o.status);
 
 async function api(path, method = "GET", body) {
@@ -168,6 +178,13 @@ function sourceName(key) {
   return k === "site" ? (S.sites.find(s => s.id == v) || { name: "Site supprimé" }).name : (S.networks.find(n => n.key === v) || { name: v }).name;
 }
 
+function svg(d) {
+  const make = (tag, attrs) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); Object.entries(attrs).forEach(([k, v]) => e.setAttribute(k, v)); return e; };
+  const e = make("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" }); e.append(make("path", { d })); return e;
+}
+const ICONS = { offres: "M3 8h18v12H3zM9 8V4h6v4M3 13h18", suivi: "M6 3h12v18l-6-4.5L6 21z", recherches: "M3 5h18l-7 8.5V20l-4-2v-4.5z", sites: "M5 21V4h10v17M15 10h4v11M3 21h18M8.5 8h3M8.5 12h3M8.5 16h3",
+  connecteurs: "M10 14a4 4 0 0 0 6 .5l3-3a4 4 0 0 0-5.7-5.7L12 7M14 10a4 4 0 0 0-6-.5l-3 3a4 4 0 0 0 5.7 5.7L12 17", reglages: "M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5" };
+
 /* --- Jour et nuit : le réglage du système, sauf choix contraire --- */
 const system = matchMedia("(prefers-color-scheme:dark)");
 const dark = () => (document.documentElement.dataset.theme || (system.matches ? "dark" : "light")) === "dark";
@@ -175,10 +192,7 @@ function theme(choice) {
   if (choice) { document.documentElement.dataset.theme = choice; try { localStorage.setItem("nidojob.theme", choice); } catch { /* stockage indisponible */ } }
   const label = dark() ? "Passer en mode jour" : "Passer en mode nuit";
   $("theme").title = label; $("theme").setAttribute("aria-label", label);
-  const draw = (tag, attrs) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); Object.entries(attrs).forEach(([k, v]) => e.setAttribute(k, v)); return e; };
-  const icon = draw("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" });
-  icon.append(...(dark() ? [draw("circle", { cx: 12, cy: 12, r: 4.5 }), draw("path", { d: "M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8" })]
-    : [draw("path", { d: "M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z" })]));
+  const icon = dark() ? svg("M12 7.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9zM12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8") : svg("M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z");
   $("theme").replaceChildren(icon);
 }
 try { const kept = localStorage.getItem("nidojob.theme"); if (kept === "dark" || kept === "light") document.documentElement.dataset.theme = kept; } catch { /* stockage indisponible */ }
@@ -198,8 +212,8 @@ function frame() {
   const badNet = S.networks.filter(n => n.enabled && n.status === "erreur").length;
   const late = offers.filter(o => tracked(o) && !ENDED.includes(o.status) && o.due && o.due <= today()).length;
   const counts = { offres: fresh, suivi: late, sites: bad, connecteurs: badNet };
-  $("tabs").replaceChildren(...TABS.map(([k, label]) => h("button", { role: "tab", "aria-selected": String(tab === k), onclick: () => { tab = k; frame(); draw(); } },
-    label, counts[k] ? h("span", { class: "n" + (k === "offres" ? "" : " err"), title: k === "offres" ? "nouvelles offres" : k === "suivi" ? "échéances atteintes" : "en erreur" }, String(counts[k])) : null)));
+  $("tabs").replaceChildren(...TABS.map(([k, label]) => h("button", { role: "tab", "aria-selected": String(tab === k), onclick: () => { tab = k; frame(); draw(); scrollTo(0, 0); } },
+    svg(ICONS[k]), label, counts[k] ? h("span", { class: "n" + (k === "offres" ? "" : " err"), title: k === "offres" ? "nouvelles offres" : k === "suivi" ? "échéances atteintes" : "en erreur" }, String(counts[k])) : null)));
   $("state").replaceChildren(...(S.running ? [h("span", { class: "spin" }), `Collecte en cours : ${S.step || "démarrage"}`]
     : [S.stored ? `Base locale : ${plural(S.stored, "annonce")}` + (S.last_run ? `, collectées ${ago(S.last_run)}` : "") + (S.next_run ? `. Prochaine collecte ${ago(S.next_run)}` : "") : "Aucune annonce collectée"]));
   $("run").lastElementChild.textContent = S.running ? "Arrêter la collecte" : "Collecter les annonces"; $("run").firstElementChild.style.display = S.running ? "none" : ""; $("version").textContent = "v" + S.version; $("run").className = "btn" + (S.running ? "" : " primary");
@@ -294,11 +308,11 @@ VIEWS.offres = () => {
   fill();
   return [S.notify_error ? h("div", { class: "note err" }, "Notification non envoyée : " + S.notify_error) : "", bar, list];
 };
-function offerTags(o) {
-  return [o.status === "vue" ? h("span", { class: "tag" }, "Déjà vue") : null, ...(o.contracts.length ? o.contracts.map(c => h("span", { class: "tag" }, c)) : []), o.remote ? h("span", { class: "tag" }, "Télétravail") : null,
+function offerTags(o, sheet) {
+  return [o.status === "vue" && !sheet ? h("span", { class: "tag" }, "Déjà vue") : null, ...(o.contracts.length ? o.contracts.map(c => h("span", { class: "tag" }, c)) : []), o.remote ? h("span", { class: "tag" }, "Télétravail") : null,
     ...doubts(o).map(d => h("span", { class: "tag warn", title: "Information manquante : impossible de dire si ce critère de votre filtre est rempli" }, MISSING[d] || d)),
-    o.places.length > 1 ? h("span", { class: "tag ok" }, "Publiée sur " + o.places.length + " sites : " + o.places.map(p => sourceName(p.source)).join(", ")) : sourceName(o.source) !== o.company ? h("span", { class: "tag" }, sourceName(o.source)) : null,
-    tracked(o) || o.status === "ecartee" ? h("span", { class: o.status === "ecartee" ? "tag" : "tag ok" }, STATUS[o.status]) : null, o.closed ? h("span", { class: "tag err" }, "Retirée du site") : null];
+    sheet ? null : o.places.length > 1 ? h("span", { class: "tag ok" }, "Publiée sur " + o.places.length + " sites : " + o.places.map(p => sourceName(p.source)).join(", ")) : sourceName(o.source) !== o.company ? h("span", { class: "tag" }, sourceName(o.source)) : null,
+    !sheet && (tracked(o) || o.status === "ecartee") ? h("span", { class: o.status === "ecartee" ? "tag" : "tag ok" }, STATUS[o.status]) : null, o.closed ? h("span", { class: "tag err" }, "Retirée du site") : null];
 }
 function offerCard(o) {
   const stop = fn => act(async e => { e.stopPropagation(); await fn(); });
@@ -313,20 +327,26 @@ function offerCard(o) {
 async function openOffer(o) {
   if (o.status === "nouvelle") setStatus(o, "vue", true).catch(() => {});
   const desc = h("div", { class: "desc" }, "Chargement...");
-  const where = h("div", { class: "muted" }), tags = h("div", { class: "row", style: "margin-top:8px" });
-  const facts = x => { where.textContent = [x.company, x.location].filter(Boolean).join(" · "); tags.replaceChildren(...offerTags(x).filter(Boolean)); };
-  facts(o);
-  const track = h("div"), follow = () => track.replaceChildren(...(tracked(o) ? [trackBox(o)] : []));
-  follow();
+  const where = h("div", { class: "muted" }), tags = h("div", { class: "row", style: "margin-top:8px" }), foot = h("div", { class: "foot even" }), track = h("div");
+  const facts = () => { where.textContent = [o.company, o.location].filter(Boolean).join(" · "); tags.replaceChildren(...offerTags(o, true).filter(Boolean)); };
+  const move = (status, leave) => act(async () => { await setStatus(o, status); if (leave) dlg.close(); else actions(); });
+  const actions = () => {
+    track.replaceChildren(...(tracked(o) ? [trackBox(o, move)] : []));
+    foot.replaceChildren(...(tracked(o) ? [h("button", { class: "btn left", onclick: move("vue") }, "Ne plus suivre")]
+      : [o.status === "ecartee" ? h("button", { class: "btn left", onclick: move("vue") }, "Réafficher") : h("button", { class: "btn left", onclick: move("ecartee", true) }, "Masquer"), h("button", { class: "btn", onclick: move("suivie") }, "Suivre")]),
+      h("a", { class: "btn primary", href: o.url, target: "_blank", rel: "noopener noreferrer" }, "Voir l'annonce"));
+  };
+  facts(); actions();
+  const link = p => h("a", { href: p.url, target: "_blank", rel: "noopener noreferrer" }, sourceName(p.source));
+  const by = Object.keys(o.searches).map(id => (S.searches.find(s => s.id == id) || {}).name).filter(Boolean).join(", ");
+  const found = `trouvée le ${day(o.first_seen)}` + (by ? ` avec le filtre ${by}` : "");
   show(h("div", { class: "dlg" }, h("div", { class: "head" }, h("h2", null, o.title), closeBtn()),
-    where, tags, track,
-    h("h3", { style: "margin-top:16px" }, "Où elle est publiée"), h("table", null, h("tbody", null, o.places.map(p => h("tr", null, h("td", null, h("a", { href: p.url, target: "_blank", rel: "noopener noreferrer" }, sourceName(p.source))),
-      h("td", null, p.source === "origine" ? "Lien donné par le site d'emploi" : [p.posted ? "publiée le " + day(p.posted) : "", p.first_seen ? "vue la première fois le " + day(p.first_seen) : "", p.closed ? "retirée" : ""].filter(Boolean).join(", ")))))),
-    h("p", { class: "small muted" }, `${o.posted ? "Publiée le " + day(o.posted) + ", trouvée" : "Trouvée"} le ${day(o.first_seen)} pour : ${Object.keys(o.searches).map(id => (S.searches.find(s => s.id == id) || {}).name).filter(Boolean).join(", ")}.`), desc),
-    h("div", { class: "foot" }, h("select", { class: "left", style: "width:auto", "aria-label": "Statut", onchange: act(async e => { await setStatus(o, e.target.value); facts(o); follow(); }) },
-      Object.entries(STATUS).map(([k, v]) => h("option", { value: k, selected: (o.status === "nouvelle" ? "vue" : o.status) === k }, v))),
-      o.status === "ecartee" ? null : h("button", { class: "btn", onclick: act(async () => { await setStatus(o, "ecartee"); dlg.close(); }) }, "Masquer"),
-      h("a", { class: "btn primary", href: o.url, target: "_blank", rel: "noopener noreferrer" }, "Voir sur " + sourceName(o.source))));
+    where, tags,
+    o.places.length === 1 ? h("p", { class: "small muted", style: "margin:10px 0 0" }, "Publiée ", o.posted ? `le ${day(o.posted)} ` : "", "sur ", link(o.places[0]), ", " + found) : null,
+    track,
+    o.places.length > 1 ? [h("h3", { style: "margin-top:18px" }, `Publiée sur ${o.places.length} sites`), h("table", null, h("tbody", null, o.places.map(p => h("tr", null, h("td", null, link(p)),
+      h("td", null, p.source === "origine" ? "Lien donné par le site d'emploi" : [p.posted ? "le " + day(p.posted) : "", p.first_seen ? "trouvée le " + day(p.first_seen) : "", p.closed ? "retirée" : ""].filter(Boolean).join(", ")))))),
+      by ? h("p", { class: "small muted" }, "Filtre : " + by) : null] : null, desc), foot);
   const mine = seq;
   try {
     let r = await api("offers/" + o.id);
@@ -334,53 +354,78 @@ async function openOffer(o) {
       desc.replaceChildren(h("span", { class: "spin" }), "Lecture de l'annonce sur le site");
       r = await api("offers/" + o.id + "/read", "POST"); offers = await api("offers"); frame();
       const now = offers.find(x => x.id === o.id || x.also.some(a => a.id === o.id));
-      if (now) { offers[offers.indexOf(now)] = Object.assign(o, now); facts(o); }
+      if (now) { offers[offers.indexOf(now)] = Object.assign(o, now); facts(); }
       if (r.left) { desc.before(h("div", { class: "note" }, "Après lecture, cette annonce ne remplit pas tous les critères de vos filtres : elle sort de la liste" + (tracked(o) ? ", mais reste dans l'onglet Suivi." : "."))); }
       if (mine === seq) dlg.addEventListener("close", () => draw(), { once: true }); else draw();
     }
-    if (r.description) desc.replaceChildren(...r.description.split(/\n\s*\n/).map(t => h("p", { class: t.length < 90 ? "short" : "" }, t)));
+    if (r.description) desc.replaceChildren(...readable(r.description, o.title));
     else desc.textContent = "Cette source ne fournit pas la description. Ouvrez l'annonce sur le site pour la lire.";
   } catch (e) { desc.replaceChildren(h("div", { class: "note err" }, "Description non lue : " + e.message), "Vous pouvez ouvrir l'annonce sur le site."); }
 }
+/* Beaucoup de sites affichent une suite « libellé, valeur » : elle est remise en deux colonnes. */
+const LABEL = /^(nom|titre|intitulé.*|réf.*|ref\b.*|date (de|d').*|pays|r[ée]gion|d[ée]partement|ville|lieu.*|localisation.*|business unit.*|entité|soci[ée]té|type (de |d')?(contrat|emploi|poste).*|contrat|durée.*|horaires?.*|temps de travail|domaine.*|métier.*|famille.*|filière.*|niveau.*|expérience.*|salaire.*|rémunération|statut|télétravail|catégorie.*)\s*:?$/i;
+const HEADING = /^(description|missions?|profil|informations?|votre|vos|nous)\b/i;
+function readable(text, title) {
+  const lines = text.split("\n").map(t => t.trim()).filter(Boolean), known = i => i < lines.length && lines[i].length < 50 && LABEL.test(lines[i]);
+  const line = t => h("p", { class: t.length < 90 ? "short" : "" }, t);
+  const out = [], pairs = [];
+  let i = lines.findIndex((_, k) => known(k));
+  if (i >= 0 && i < 4) {
+    const start = i;
+    while (i < lines.length - 1) {
+      if (!known(i) && !(lines[i].length < 50 && (known(i + 2) || known(i + 3)))) break;
+      if (known(i + 1) || (known(i) && HEADING.test(lines[i + 1]))) { i += 1; continue; }
+      if (HEADING.test(lines[i])) break;
+      if (lines[i + 1].length > 120) break;
+      if (lines[i + 1] !== title) pairs.push([lines[i].replace(/\s*:$/, ""), lines[i + 1]]);
+      i += 2;
+    }
+    if (pairs.length > 2) out.push(h("dl", { class: "fields" }, pairs.map(([k, v]) => [h("dt", null, k), h("dd", null, v)])));
+    else i = start;
+  } else i = 0;
+  return [...out, ...lines.slice(pairs.length > 2 ? i : 0).filter((t, k) => k || t !== title).map(line)];
+}
+
 /* --- Suivi --- */
 const today = () => { const d = new Date(); return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-"); };
 const journal = o => [...o.events].sort((a, b) => a.day < b.day ? 1 : a.day > b.day ? -1 : b.id - a.id);
 function dueTag(o) {
   return o.due && !ENDED.includes(o.status) ? h("span", { class: "tag" + (o.due <= today() ? " warn" : "") }, (o.due < today() ? "Échéance passée : " : "Échéance : ") + (o.due === today() ? "aujourd'hui" : day(o.due))) : null;
 }
-function trackBox(o) {
-  const box = h("section", { class: "track", "aria-label": "Suivi" });
-  const paint = () => {
-    const when = h("input", { type: "date", value: today(), "aria-label": "Date" }), text = h("input", { type: "text", maxlength: 2000, placeholder: "Exemple : réponse reçue, appel avec le recruteur", "aria-label": "Note" });
-    const add = act(async () => {
-      if (!text.value.trim() || !when.value) { toast("Indiquez une date et une note"); return; }
+function trackBox(o, move) {
+  const log = h("div");
+  const paint = adding => {
+    const text = h("textarea", { maxlength: 2000, placeholder: "Réponse reçue, appel avec le recruteur...", "aria-label": "Note" }), when = h("input", { type: "date", value: today(), "aria-label": "Date de la note" });
+    const save = act(async () => {
+      if (!text.value.trim() || !when.value) { toast("Écrivez une note et indiquez sa date"); return; }
       o.events.push(await api("events", "POST", { offer_id: o.id, day: when.value, text: text.value })); draw(); paint();
     });
-    text.addEventListener("keydown", e => { if (e.key === "Enter") add(); });
-    box.replaceChildren(h("h3", null, "Suivi : " + STATUS[o.status]),
-      h("label", { class: "row small" }, "Prochaine échéance (relance, entretien)", h("input", { type: "date", value: o.due || "", onchange: act(async e => { const due = e.target.value || null; await api("offers/due", "POST", { ids: ids(o), due }); o.due = due; draw(); }) })),
-      h("div", { class: "add" }, when, text, h("button", { class: "btn small", onclick: add }, "Ajouter")),
-      h("ol", null, journal(o).map(v => h("li", null, h("span", { class: "when" }, day(v.day)), h("span", { class: "grow" }, v.status ? h("strong", null, STATUS[v.status]) : v.text),
-        h("button", { title: "Supprimer cette ligne", "aria-label": "Supprimer cette ligne", onclick: act(async () => { await api("events/" + v.id, "DELETE"); o.events.splice(o.events.indexOf(v), 1); draw(); paint(); }) }, "×")))));
+    log.replaceChildren(h("div", { class: "between" }, h("h3", null, "Journal"), adding ? null : h("button", { class: "btn small", onclick: () => paint(true) }, "Ajouter une note")),
+      adding ? h("form", { onsubmit: e => e.preventDefault() }, text, h("div", { class: "between" }, when, h("div", { class: "row" }, h("button", { type: "button", class: "btn small", onclick: () => paint() }, "Annuler"), h("button", { type: "button", class: "btn small primary", onclick: save }, "Enregistrer")))) : "",
+      o.events.length ? h("ol", null, journal(o).map(v => h("li", null, h("span", { class: "when" }, day(v.day)), h("span", { class: "grow" }, v.status ? h("strong", null, STATUS[v.status]) : v.text),
+        h("button", { title: "Supprimer cette ligne", "aria-label": "Supprimer cette ligne", onclick: act(async () => { await api("events/" + v.id, "DELETE"); o.events.splice(o.events.indexOf(v), 1); draw(); paint(adding); }) }, "×")))) : adding ? "" : h("p", { class: "small muted", style: "margin:6px 0 0" }, "Rien de noté pour l'instant."));
+    if (adding) text.focus();
   };
   paint();
-  return box;
+  return h("section", { class: "track", "aria-label": "Suivi" },
+    h("div", null, h("h3", null, "Où en êtes-vous ?"), h("div", { class: "steps" }, TRACKED.map(k => h("button", { "aria-pressed": String(o.status === k), onclick: o.status === k ? null : move(k) }, STEPS[k])))),
+    ENDED.includes(o.status) ? null : h("label", { class: "between" }, h("span", null, h("strong", { style: "font-size:.95rem" }, "Prochaine échéance"), h("br"), h("span", { class: "small muted" }, "Relance, entretien")),
+      h("input", { type: "date", value: o.due || "", onchange: act(async e => { const due = e.target.value || null; await api("offers/due", "POST", { ids: ids(o), due }); o.due = due; frame(); draw(); }) })), log);
 }
 function trackCard(o) {
   const last = journal(o)[0];
   const since = last && Math.round((new Date(today()) - new Date(last.day)) / 864e5);
-  return h("article", { class: "card offer", onclick: e => { if (!e.target.closest("button,a,select")) openOffer(o); } },
+  return h("article", { class: "card offer", onclick: e => { if (!e.target.closest("button,a")) openOffer(o); } },
     h("div", null, h("h3", null, h("a", { href: "#", style: "color:inherit;text-decoration:none", onclick: e => { e.preventDefault(); openOffer(o); } }, o.title)),
       h("div", { class: "meta" }, [o.company, o.location].filter(Boolean).join(" · ")),
       last ? h("div", { class: "small", style: "margin-top:6px" }, (last.status ? STATUS[last.status] : last.text.length > 140 ? last.text.slice(0, 140) + "..." : last.text) + ", " + (since > 0 ? `il y a ${plural(since, "jour")}` : since < 0 ? "le " + day(last.day) : "aujourd'hui")) : null,
       h("div", { class: "tags" }, dueTag(o), o.closed ? h("span", { class: "tag err" }, "Retirée du site") : null)),
-    h("div", null, h("select", { "aria-label": "Étape de " + o.title, onchange: act(async e => { await setStatus(o, e.target.value, true); }) },
-      TRACKED.map(k => h("option", { value: k, selected: o.status === k }, STATUS[k])), h("option", { value: "vue" }, "Ne plus suivre"))));
+    o.status === "suivie" ? h("div", { class: "acts" }, h("button", { class: "btn small", onclick: act(async () => { await setStatus(o, "postulee"); }) }, "J'ai postulé")) : null);
 }
 VIEWS.suivi = () => {
   const rows = offers.filter(tracked).sort((a, b) => (a.due || "9") < (b.due || "9") ? -1 : (a.due || "9") > (b.due || "9") ? 1 : b.id - a.id);
   if (!rows.length) return h("div", { class: "empty" }, h("h2", null, "Aucune offre suivie"), "Dans l'onglet Offres, cliquez sur Suivre pour retrouver une offre ici, puis noter votre candidature et les réponses.");
-  const NAMES = { suivie: "À étudier ou à postuler", postulee: "Candidatures envoyées", entretien: "Entretiens", proposition: "Propositions reçues" };
+  const NAMES = { suivie: "À postuler", postulee: "Candidatures envoyées", entretien: "Entretiens", proposition: "Propositions reçues" };
   const ended = rows.filter(o => ENDED.includes(o.status));
   return [...Object.entries(NAMES).map(([k, name]) => { const list = rows.filter(o => o.status === k); return list.length ? h("section", { class: "stage" }, h("h2", null, `${name} (${list.length})`), list.map(trackCard)) : ""; }),
     ended.length ? h("details", { class: "stage", open: rows.length === ended.length }, h("summary", null, `Terminées (${ended.length})`), ended.map(trackCard)) : ""];
@@ -393,8 +438,8 @@ function welcome() {
 }
 
 /* --- Boîte de dialogue --- */
-function show(...kids) { dlg.replaceChildren(...kids); if (!dlg.open) dlg.showModal(); dlg.scrollTop = 0; }
-const closeBtn = () => h("button", { class: "btn small", onclick: () => dlg.close() }, "Fermer");
+function show(...kids) { dlg.replaceChildren(...kids); dlg.classList.toggle("sheet", !!dlg.querySelector(".dlg > .head")); if (!dlg.open) dlg.showModal(); dlg.scrollTop = 0; }
+const closeBtn = () => h("button", { class: "close", title: "Fermer", "aria-label": "Fermer", onclick: () => dlg.close() }, svg("M6 6l12 12M18 6L6 18"));
 dlg.addEventListener("click", e => { if (e.target === dlg && !dlg.dataset.keep) dlg.close(); });
 dlg.addEventListener("close", () => { delete dlg.dataset.keep; seq++; });
 function ask(title, text, label, fn) {

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.1
+
+- Fiche d'une offre revue, surtout sur téléphone : plein écran, croix de fermeture toujours
+  visible, étapes de suivi en un geste, journal et échéance mieux séparés.
+- Les informations de l'annonce (référence, pays, ville, contrat) s'affichent en deux colonnes.
+- Onglet Suivi allégé, avec un bouton « J'ai postulé ». Icônes dans la barre du bas.
+
 ## 0.3.0
 
 - Nouvel onglet **Suivi** : offres suivies et candidatures par étape (entretien, proposition,
