@@ -80,12 +80,7 @@ PACKAGE_RE = re.compile(r"^(@[a-z0-9][\w.-]*/)?[A-Za-z0-9][\w.-]*$")
 REGISTRY_TTL = 300
 # Former addresses of repositories that moved: a list of repositories, an
 # installed server or a request that still names one is read as the new one.
-REPO_ALIASES = {"https://github.com/MrTh0m/mcp-bundles": "https://github.com/nidobyte-fr/mcp-bundles"}
-
-
-# Namespace the entries of the default repository had before; the servers
-# installed under it take the current name at start (Store.rename).
-FORMER_NAMESPACE = "io.github.mrth0m/"
+REPO_ALIASES: dict[str, str] = {}
 
 
 def canonical_repo(url: str) -> str:
@@ -653,79 +648,6 @@ class Store:
                      f"{item['title']} {item['version']} of {item['repo']}")
         return moved
 
-    def relink(self, servers: dict[str, Any]) -> dict[str, dict[str, Any]]:
-        """Servers installed from a catalog entry that left its repository
-        (MOVED), linked to the source that replaces it: name -> new entry.
-        The repository of the new source is added (with its declaration),
-        the version a package runs is kept (its update is offered as usual),
-        and the settings are read back from the entry. Entries whose new
-        source cannot be read now are left as they are."""
-        moved = {}
-        for name, entry in servers.items():
-            if not isinstance(entry, dict):
-                continue
-            bundle = entry.get("bundle")
-            if isinstance(bundle, dict):
-                target = MOVED.get((canonical_repo(str(bundle.get("repo") or "")), str(bundle.get("name") or "")))
-            elif isinstance(entry.get("template"), str):  # a built-in template of an older add-on
-                target, bundle = MOVED_TEMPLATES.get(entry["template"]), {"repo": "template " + entry["template"]}
-            else:
-                target = None
-            if target is None:
-                continue
-            new_repo, new_name, declaration = target
-            try:
-                if declaration is not None and new_repo not in self._declarations():
-                    self._save_declaration(new_repo, clean_declaration(declaration, new_repo))
-                if new_repo != REGISTRY and new_repo not in self.repositories():
-                    self._save_repositories(self.repositories() + [new_repo])
-                item = dict(self.find(new_repo, new_name))
-            except (BundleError, ValueError) as err:
-                self.log(f"[{name}] its catalog entry moved to {new_repo}, not linked yet: {err}")
-                continue
-            if item["kind"] in ("pypi", "npm") and bundle.get("version"):
-                source = json.loads(json.dumps(item["source"]))
-                source["version"] = str(bundle["version"])
-                item.update(source=source, version=str(bundle["version"]))
-            template = registry_template(item, self.data_dir)
-            new = fill(template["entry"], read_values(template, entry))
-            keep = {k: v for k, v in entry.items() if k not in ENTRY_KEYS + ("template",)}
-            moved[name] = {**new, **keep}
-            self.log(f"[{name}] its catalog entry left {bundle.get('repo')}: now follows {item['title']} "
-                     f"of {new_repo}")
-        return moved
-
-    def rename(self, servers: dict[str, Any]) -> dict[str, dict[str, Any]]:
-        """Servers that still name the former address of a repository, or the
-        former name of a catalog entry, given the current ones: name -> new
-        entry. Only these two references change: the version, the settings
-        and the choices made on the page stay, nothing is downloaded. An
-        entry whose catalog cannot be read now keeps its name until the next
-        start."""
-        saved = None
-        if self.repos_file.exists():
-            try:
-                saved = json.loads(self.repos_file.read_text(encoding="utf-8")).get("repositories")
-            except (OSError, ValueError, AttributeError):
-                saved = None
-        if isinstance(saved, list) and saved != self.repositories():
-            self._save_repositories(self.repositories())
-        moved = {}
-        for name, entry in servers.items():
-            bundle = entry.get("bundle") if isinstance(entry, dict) else None
-            if not isinstance(bundle, dict) or not bundle.get("repo") or not bundle.get("name"):
-                continue
-            repo, current = canonical_repo(bundle["repo"]), str(bundle["name"])
-            if repo in DEFAULT_REPOS and current.startswith(FORMER_NAMESPACE):
-                try:
-                    current = self.find(repo, current)["name"]
-                except BundleError as err:
-                    self.log(f"[{name}] its catalog name is not updated yet: {err}")
-            if (repo, current) != (bundle["repo"], bundle["name"]):
-                moved[name] = {**entry, "bundle": {**bundle, "repo": repo, "name": current}}
-                self.log(f"[{name}] now follows {current} of {repo}")
-        return moved
-
     def cleanup(self, servers: dict[str, Any], grace: float = 3600) -> None:
         """Delete the unpacked bundles no server uses any more. A bundle
         unpacked less than `grace` seconds ago is kept: its server may still
@@ -892,48 +814,6 @@ def _declare(spec: dict[str, Any], title: str) -> dict[str, Any] | None:
             variables.append(item)
         package["environmentVariables"] = variables
     return {"packages": [package]}
-
-
-# Catalog entries that left their repository: (repository, name) ->
-# (new repository, new name, declaration of the new repository or None).
-# The servers installed from them follow the new source (Store.relink).
-_BUNDLES = "https://github.com/nidobyte-fr/mcp-bundles"
-_ATOM2UEKI = "https://github.com/atom2ueki/mcp-server-synology"
-
-
-def _env(name: str, var: str, en: str, **spec: Any) -> dict[str, Any]:
-    return {"name": name, "value": "{" + var + "}", "description": en,
-            "variables": {var: {"description": en, **spec}}}
-
-
-MOVED: dict[tuple[str, str], tuple[str, str, dict[str, Any] | None]] = {
-    (_BUNDLES, "io.github.mrth0m/github"): (REGISTRY, "io.github.github/github-mcp-server", None),
-    (_BUNDLES, "io.github.mrth0m/synology-atom2ueki"): (_ATOM2UEKI, "io.github.atom2ueki/mcp-server-synology", {
-        "title": "Synology NAS (atom2ueki)",
-        "description": "Synology DSM 7: files, Download Station, health, Container Manager",
-        "packages": [{"registryType": "pypi", "identifier": "mcp-server-synology", "environmentVariables": [
-            _env("SYNOLOGY_URL", "url", "DSM address", isRequired=True, placeholder="https://192.168.1.10:5001"),
-            _env("SYNOLOGY_USERNAME", "username", "DSM user", isRequired=True),
-            _env("SYNOLOGY_PASSWORD", "password", "Password", isRequired=True, isSecret=True),
-            _env("VERIFY_SSL", "verify_ssl", "Check the NAS certificate", format="boolean", default="false"),
-            {"name": "AUTO_LOGIN", "value": "true", "description": "Log in at start"},
-            _env("MCP_AUDIT_LOG", "audit_log", "Audit log file of the changes",
-                 default="/data/synology-audit.jsonl"),
-        ]}],
-        "_meta": {"io.github.nidobyte-fr.mcp-gateway": {"fields": {
-            "url": {"label": {"en": "DSM address", "fr": "Adresse de DSM"}, "type": "url"},
-            "username": {"label": {"en": "DSM user", "fr": "Utilisateur DSM"}},
-            "password": {"label": {"en": "Password", "fr": "Mot de passe"}},
-            "verify_ssl": {"label": {"en": "Check the NAS certificate", "fr": "Vérifier le certificat du NAS"}},
-            "audit_log": {"label": {"en": "Audit log file", "fr": "Fichier du journal d'audit"}},
-        }}},
-    }),
-}
-
-
-# Built-in templates of older add-on versions whose catalog entry left too.
-MOVED_TEMPLATES = {"github": MOVED[(_BUNDLES, "io.github.mrth0m/github")],
-                   "synology": MOVED[(_BUNDLES, "io.github.mrth0m/synology-atom2ueki")]}
 
 
 # ------------------------------------------------------------------ templates

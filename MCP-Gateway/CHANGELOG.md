@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.16.6
+
+- The former address of the default repository and the former names of its
+  entries are no longer known: 0.16.5 gives the installed servers the current
+  ones. Coming from an older version, install 0.16.5 and start it once first.
+- The move of the GitHub and Synology NAS (atom2ueki) entries to their new
+  source, done at start since they left the default repository, is removed too.
+
 ## 0.16.5
 
 - Servers installed under the former name of a catalog entry, or from the

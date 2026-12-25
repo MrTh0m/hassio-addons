@@ -1,5 +1,5 @@
 name: "MCP Gateway"
-version: "0.16.5"
+version: "0.16.6"
 slug: "mcp_gateway"
 image: "ghcr.io/nidobyte-fr/mcp-gateway"
 description: >-
