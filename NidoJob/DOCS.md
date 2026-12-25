@@ -24,8 +24,10 @@ Au moment de collecter, vous choisissez les sources et les filtres qui ciblent l
 
 - Une liste longue prend du temps : environ une seconde et demie par page. Le bouton
   **Arrêter** interrompt la collecte.
-- Chaque collecte ouvre au plus 60 annonces retenues par vos filtres, pour en lire
-  la description. Pour les autres, un bouton dans l'annonce la lit à la demande.
+- La collecte ne lit que les listes d'offres, jamais les annonces une par une. La
+  description est lue quand vous ouvrez une annonce, puis gardée dans la base locale.
+  Un critère qui dépend de la description (mots-clés, parfois la ville) reste donc
+  signalé comme inconnu jusque-là (voir [Filtres](#filtres)).
 - Une collecte ciblée ne rapporte que ce que demandent les filtres choisis. Si vous changez
   ensuite un titre, une entreprise, un mot-clé ou un lieu, le filtre est signalé
   **À collecter** : rien ne se relance tout seul.
@@ -49,9 +51,21 @@ sites collectés sont connus.
 | Lieu | Commune avec rayon, département, région ou France entière. Plusieurs lieux possibles. |
 | Contrat | CDI, CDD, intérim, alternance, stage, freelance. |
 
-Quand l'annonce ne permet pas de vérifier un critère (« Normandie » pour une
-recherche autour de Caen, contrat non précisé), l'offre est gardée avec la mention
-**à vérifier** plutôt que perdue. Une case de la liste permet de masquer ces offres.
+Quand il manque une information pour juger un critère (« Normandie » pour une
+recherche autour de Caen, contrat absent), l'offre est gardée plutôt que perdue, avec une
+étiquette : **Lieu imprécis**, **Contrat non indiqué**, **Mots-clés non lus** ou
+**Entreprise non indiquée**. La case
+**Infos manquantes** permet de ne pas les afficher.
+
+Une offre pas encore ouverte a un point vert et un titre en gras. Une fois ouverte, elle est
+grisée et marquée **Déjà vue**.
+
+**Masquer** retire de la liste une offre qui ne vous intéresse pas, même si elle correspond à
+un filtre. Elle reste masquée aux collectes suivantes, y compris si elle paraît sur un autre
+site. Le bouton **Réafficher** la remet dans la liste.
+
+Les cases **Déjà vues** et **Masquées**, au-dessus de la liste, choisissent si ces offres sont
+affichées. Ce choix est retenu par le navigateur.
 
 ## Entreprises
 

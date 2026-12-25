@@ -90,7 +90,7 @@ def analyse(client: Client, url: str, say: Callable[[str], None] = lambda _: Non
     if offers:
         return {"kind": "sitemap", "method": "Plan du site (sitemap)", "config": {"list_url": first.url}, "offers": offers,
                 "total": len(offers), "company": _company(first), "complete": True,
-                "warning": "Les titres sont déduits des adresses, puis corrigés à la lecture de chaque offre retenue."}
+                "warning": "Les titres sont déduits des adresses, puis corrigés quand vous ouvrez l'offre."}
     scripts = len(first.soup.find_all("script", src=True))
     words = len(first.soup.get_text(" ").split())
     if words < 150 and scripts:

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.1
+
+- La collecte ne lit plus les annonces une par une, seulement les listes. La
+  description est lue quand on ouvre une annonce, puis gardée en base.
+- Les étiquettes « à vérifier » disent maintenant ce qui manque : lieu imprécis, contrat
+  non indiqué, mots-clés non lus, entreprise non indiquée.
+- Les offres déjà ouvertes sont grisées et marquées « Déjà vue ».
+- Des cases au-dessus de la liste choisissent d'afficher ou non les offres déjà vues, les
+  offres masquées et celles aux informations manquantes. Le choix est retenu.
+- « Écarter » devient « Masquer », aussi disponible dans l'annonce, avec un bouton Annuler.
+- Une offre vue, suivie ou masquée le reste quand elle est ensuite trouvée sur un autre site.
+
 ## 0.2.0
 
 - La collecte est manuelle : rien n'est lu sur les sites sans un clic sur

@@ -278,10 +278,12 @@ class Store:
         return result
 
     def pending_notifications(self) -> dict[int, list[dict]]:
+        known = {i for o in self.matched() if o["status"] != "nouvelle" for i in (o["id"], *(a["id"] for a in o["also"]))}
         out: dict[int, list[dict]] = {}
         for row in self.db.execute("""SELECT m.search_id, o.* FROM matches m JOIN offers o ON o.id=m.offer_id JOIN searches s ON s.id=m.search_id
                 WHERE m.notified=0 AND s.notify=1 AND o.closed=0 AND o.status='nouvelle' ORDER BY o.posted DESC"""):
-            out.setdefault(row["search_id"], []).append(dict(row))
+            if row["id"] not in known:
+                out.setdefault(row["search_id"], []).append(dict(row))
         return out
 
     def mark_notified(self) -> None:
@@ -346,6 +348,9 @@ def group_duplicates(offers: list[dict]) -> list[dict]:
         for search, doubts in offer["searches"].items():
             if search not in twin["searches"] or len(doubts) < len(twin["searches"][search]):
                 twin["searches"][search] = doubts
+        # Déjà vue, suivie ou masquée ailleurs : une nouvelle parution ne la fait pas réapparaître.
+        if twin["status"] == "nouvelle":
+            twin["status"] = offer["status"]
         for key in ("posted", "description"):
             twin[key] = twin[key] or offer[key]
         # Retirée d'un site mais encore visible sur un autre : l'offre reste ouverte.

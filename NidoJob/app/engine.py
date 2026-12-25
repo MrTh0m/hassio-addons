@@ -14,14 +14,12 @@ from datetime import datetime, timedelta, timezone
 
 import httpx
 
-from . import geo, networks, sites
-from .matching import has
+from . import networks, sites
 from .net import Client, FetchError, Protected, Stopped
 from .store import Store, now
 from .text import norm
 
 log = logging.getLogger("nidojob")
-DETAILS_PER_RUN = 60
 # auto = 0 : aucune collecte sans action de l'utilisateur.
 SETTINGS = {"auto": 0, "notify_mode": "ha", "notify_service": "", "notify_url": ""}
 
@@ -127,7 +125,7 @@ class Engine:
         return len(ids)
 
     def read_offer(self, offer: dict) -> None:
-        """Lit la page d'une seule annonce, à la demande."""
+        """Lit la page d'une annonce que l'utilisateur ouvre, puis la garde en base."""
         with Client() as client:
             self.store.save_detail(offer["id"], sites.enrich(client, {**offer, **offer["raw"]}))
         self.store.rematch([offer["id"]], quiet=True)
@@ -159,7 +157,6 @@ class Engine:
                 ids = self.store.save_offers(source, label, offers)
                 if complete and len(offers) >= before * 0.3:
                     self.store.close_missing(source, ids)
-                self._details(client, source, label, searches)
                 ids = [o["id"] for o in self.store.offers("source=?", (source,))]
                 self.store.rematch(ids, quiet=not site["last_run"])
             note = None if offers else "Aucune offre publiée pour le moment"
@@ -174,44 +171,6 @@ class Engine:
         except Exception as err:  # noqa: BLE001 : une page inattendue ne bloque pas les autres sites
             log.exception("%s", label)
             self.store.update_site(site["id"], status="erreur", message=f"Lecture impossible ({type(err).__name__})", last_run=now())
-
-    def _details(self, client: Client, source: str, label: str, searches: list[dict]) -> None:
-        """Lit la page des offres qui intéressent une recherche et dont il manque des informations."""
-        searches = [s for s in searches if self.store.wants(s, source)]
-        done = 0
-        for offer in self.store.offers("source=? AND closed=0 AND detailed=0 AND status!='ecartee' ORDER BY id DESC", (source,)):
-            if done >= DETAILS_PER_RUN:
-                break
-            if not any(self._worth(s, offer) for s in searches):
-                continue
-            if offer["description"] and not offer["raw"].get("detail"):
-                continue
-            done += 1
-            self.state["step"] = f"{label} : lecture des offres retenues ({done})"
-            raw = offer["raw"]
-            try:
-                self.store.save_detail(offer["id"], sites.enrich(client, {**offer, **raw}))
-            except Stopped:
-                break
-            except FetchError as err:
-                log.info("%s : %s", offer["url"], err)
-                if "introuvable" in str(err):
-                    self.store.save_detail(offer["id"], None)
-
-    @staticmethod
-    def _worth(search: dict, offer: dict) -> bool:
-        words = norm(offer["title"]).split()
-        if search["titles"] and not any(has(t, words) for t in search["titles"]):
-            return False
-        if any(has(t, words) for t in search["exclude"]):
-            return False
-        company = norm(offer.get("company")).split()
-        if search["companies"] and company and not any(has(c, company) for c in search["companies"]):
-            return False
-        if search["places"] and offer["location"]:
-            spots = geo.parse(offer["location"])
-            return any(geo.place_match(p, spots) != geo.NO for p in search["places"])
-        return True
 
     # --- Sites d'emploi -----------------------------------------------------
     def network_config(self) -> dict:

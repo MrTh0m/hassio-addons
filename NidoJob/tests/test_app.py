@@ -71,9 +71,19 @@ def test_parcours_complet(client, web):
     assert state["sites"][0]["status"] == "ok" and state["sites"][0]["total"] == 300 and "config" not in state["sites"][0]
     offers = client.get("/api/offers").json()
     # Un chef de projet sur dix offres, dans la Manche une fois sur quatre, en CDI.
-    assert offers and all(o["title"].startswith("Chef de projet") and o["contracts"] == ["CDI"] and "La Hague" in o["location"] for o in offers)
-    assert all(o["searches"] == {str(search): []} for o in offers)
-    assert "planning" in client.get(f"/api/offers/{offers[0]['id']}").json()["description"]
+    assert offers and all(o["title"].startswith("Chef de projet") and o["contracts"] == ["CDI"] and o["location"] == "Manche, France" for o in offers)
+    # Aucune fiche n'a été ouverte : le critère sur la description reste à vérifier.
+    assert all(o["searches"] == {str(search): ["mots-clés"]} for o in offers)
+    detail = client.get(f"/api/offers/{offers[0]['id']}").json()
+    assert detail["description"] is None and detail["readable"]
+    # Ouvrir l'annonce la lit une fois, et la garde.
+    read = client.post(f"/api/offers/{offers[0]['id']}/read").json()
+    assert "planning" in read["description"] and not read["left"]
+    collect(client, f"site:{site}")
+    kept = client.get(f"/api/offers/{offers[0]['id']}").json()
+    assert "planning" in kept["description"] and not kept["readable"]
+    first = next(o for o in client.get("/api/offers").json() if o["id"] == offers[0]["id"])
+    assert first["searches"] == {str(search): []} and "La Hague" in first["location"]
     # Le statut choisi survit au passage suivant.
     client.post("/api/offers/status", json={"ids": [offers[0]["id"]], "status": "suivie"})
     collect(client)
@@ -146,6 +156,14 @@ def test_mise_a_jour_d_une_base_existante(tmp_path):
     db.close()
     old = Store(path).searches()[0]
     assert old["titles"] == ["soudeur"] and old["companies"] == [] and old["collected"] is None
+
+
+def test_annonce_ouverte_qui_ne_remplit_pas_les_criteres(client, web):
+    client.post("/api/searches", json={"name": "Mots", "titles": ["soudeur"], "keywords": ["introuvable"]})
+    add_site(client, web.url + "/petit/", "Petit")
+    offer = client.get("/api/offers").json()[0]
+    read = client.post(f"/api/offers/{offer['id']}/read").json()
+    assert read["left"] and "atelier" in read["description"] and client.get("/api/offers").json() == []
 
 
 def test_arret(client, web):
@@ -227,7 +245,7 @@ def test_france_travail():
 
 def row(i, source, title="Dev Java (H/F)", company="Orange", location="Lannion (22)", **more):
     return {"id": i, "source": source, "title": title, "company": company, "location": location, "url": f"https://x.fr/{i}", "posted": None, "description": None,
-            "first_seen": "2026-12-25", "closed": 0, "contracts": [], "direct": None, "searches": {1: []}, **more}
+            "first_seen": "2026-12-25", "closed": 0, "status": "nouvelle", "contracts": [], "direct": None, "searches": {1: []}, **more}
 
 
 def places(out, i):
@@ -261,3 +279,18 @@ def test_valeurs_refusees(client):
         assert client.post("/api/searches", json=body).status_code == 422
     assert client.put("/api/settings", json={"notify_mode": "ntfy", "notify_url": "file:///x"}).status_code == 422
     assert client.post("/api/collect", json={"sources": ["nimporte"]}).status_code == 422
+
+
+def test_offre_masquee_retrouvee_ailleurs():
+    # Masquée sur un site d'emploi, puis collectée sur le site de l'entreprise : elle reste masquée.
+    out = group_duplicates([row(1, "net:indeed", status="ecartee"), row(2, "site:1")])
+    assert len(out) == 1 and out[0]["source"] == "site:1" and out[0]["status"] == "ecartee"
+
+
+def test_offre_masquee_le_reste_apres_une_collecte(client, web):
+    client.post("/api/searches", json={"name": "Soudeur", "titles": ["soudeur"]})
+    site, _ = add_site(client, web.url + "/petit/", "Petit")
+    offer = client.get("/api/offers").json()[0]
+    client.post("/api/offers/status", json={"ids": [offer["id"]], "status": "ecartee"})
+    collect(client, f"site:{site}")
+    assert next(o for o in client.get("/api/offers").json() if o["id"] == offer["id"])["status"] == "ecartee"

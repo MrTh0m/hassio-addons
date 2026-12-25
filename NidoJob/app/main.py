@@ -243,7 +243,7 @@ def offer_detail(offer_id: int):
 
 def _detail(offer: dict) -> dict:
     kind = next((s["kind"] for s in store.sites() if offer["source"] == f"site:{s['id']}"), "")
-    readable = not offer["description"] and (kind in ("page", "sitemap") or bool(offer["raw"].get("detail")))
+    readable = not offer["description"] and (kind in ("page", "sitemap") or offer["source"] == "net:hellowork" or bool(offer["raw"].get("detail")))
     return {"description": offer["description"], "last_seen": offer["last_seen"], "readable": readable}
 
 
@@ -252,9 +252,12 @@ def offer_read(offer_id: int):
     found = store.offers("id=?", (offer_id,))
     if not found:
         raise HTTPException(404, "Offre introuvable")
+    kept = lambda: any(offer_id in (o["id"], *(a["id"] for a in o["also"])) for o in store.matched())  # noqa: E731
+    before = kept()
     if _detail(found[0])["readable"]:
         engine.read_offer(found[0])
-    return _detail(store.offers("id=?", (offer_id,))[0])
+    # La description peut montrer qu'un critère (mots-clés, ville, contrat) n'est finalement pas rempli.
+    return {**_detail(store.offers("id=?", (offer_id,))[0]), "left": before and not kept()}
 
 
 @app.post("/api/offers/status")
