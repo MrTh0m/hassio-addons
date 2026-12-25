@@ -170,3 +170,26 @@ def test_offres_suivantes(web, panne, lues, complete):
         assert found["total"] == 58 and not found["complete"]
         offers, done, total = sites.collect(client, found, [])
     assert (len(offers), done, total) == (lues, complete, 58)
+
+
+FICHE = """<html><body><a href="/aide">Aide</a><h1>Tech Lead Automatisme H/F</h1>
+<div {scope}><p itemprop="title">Tech Lead Automatisme H/F</p><p>50 - Cherbourg-en-Cotentin</p><a href="/postuler">Postuler à l'offre Tech Lead Automatisme H/F</a>
+<ul><li>Ajouter cette offre à ma sélection Offre ajoutée à ma sélection</li><li>Envoyer à un ami</li><li>Imprimer</li><li></li></ul><button>Signaler cette offre</button>
+<div {desc}><p>Vous encadrez une équipe de quatre automaticiens et vous imprimez votre style aux projets.</p><p>Postuler suppose une habilitation.</p></div>
+<p>Type de contrat : CDI</p><p>Salaire : 45 000 euros</p>
+<div itemprop="hiringOrganization" itemscope><span itemprop="name">Atelier du Nord</span></div></div>
+<h2>D'autres offres peuvent vous intéresser :</h2><ul class="autres">
+<li><a href="/offres/recherche/detail/217AAAA">Ingénieur nucléaire F/H</a> (déjà vu) <p>Python exigé</p></li><li><a href="/offres/recherche/detail/217BBBB">Soudeur H/F</a></li></ul></body></html>"""
+
+
+@pytest.mark.parametrize("micro", [True, False])
+def test_fiche_sans_boutons_ni_autres_offres(micro):
+    html = FICHE.format(scope='itemscope itemtype="http://schema.org/JobPosting"' if micro else "", desc='itemprop="description"' if micro else "")
+    detail = generic.read_detail(html, "https://emploi.exemple.fr/offres/recherche/detail/217WXYZ")
+    text = detail["description"]
+    assert "quatre automaticiens" in text and "suppose une habilitation" in text and "45 000" in text
+    for noise in ("nucléaire", "Python", "Soudeur", "sélection", "ami", "Signaler", "Aide", "D'autres offres", "Tech Lead"):
+        assert noise not in text, noise
+    assert "\n-\n" not in text and detail["contract"] == "CDI"
+    if micro:
+        assert text.startswith("Vous encadrez") and detail["company"] == "Atelier du Nord"

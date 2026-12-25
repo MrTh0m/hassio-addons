@@ -443,17 +443,78 @@ _LABELS = {
 }
 
 
+# Boutons et mentions qui entourent l'annonce, sans rapport avec le poste.
+_ACTION = re.compile(r"^(aide|retour( .*)?|postuler( (a|en|sur|avec|maintenant|directement)\b.{0,160})?|je postule|apply( now)?|(ajouter|enregistrer|sauvegarder) .*(selection|favoris?|offre)( .*)?|offre ajoutee .*|"
+                     r"envoyer (a|par) .{0,30}|partager( .{0,40})?|share|voir plus d options de partage|imprimer|signaler( .{0,40})?|localiser|deja vu|"
+                     r"le (detail|lieu de travail) de l offre .*|copier le lien|facebook|linkedin|twitter|x|whatsapp|e mail)$")
+_OTHERS = re.compile(r"^(d autres offres|offres similaires|(ces|autres) offres|offres (qui|susceptibles)|vous aimerez|similar jobs|decouvrez d autres|nos autres offres)\b")
+
+
+def _only_the_job(root: Tag, url: str) -> None:
+    """Retire d'une page les boutons et les cartes d'autres offres : elles fausseraient la recherche par mots-clés."""
+    for button in root.find_all(["a", "button"]):
+        if not button.decomposed and _ACTION.match(norm(button.get_text(" "))):
+            button.decompose()
+    shape, here = _shape(url), canonical(url)
+    if not shape:
+        return
+    links = [a for a in root.find_all("a", href=True) if canonical(urljoin(url, a["href"])) != here and _shape(urljoin(url, a["href"])) == shape]
+    group = {canonical(urljoin(url, a["href"])) for a in links}
+    if len(group) < 2:
+        return
+    for link in links:
+        if link.decomposed:
+            continue
+        card = link
+        # La carte s'arrête avant le bloc commun à toutes les offres, ou avant un texte trop long pour être une carte.
+        while isinstance(card.parent, Tag) and card.parent is not root and len(card.parent.get_text(" ", strip=True)) < 1500:
+            around = {canonical(urljoin(url, a["href"])) for a in card.parent.find_all("a", href=True)}
+            if len(around & group) > 1 or card.parent.find(["h1", "main"]) or card.parent.find(attrs={"itemprop": "description"}):
+                break
+            card = card.parent
+        card.decompose()
+
+
+def _clean_lines(text: str, title: str | None) -> str:
+    """Enlève les libellés de boutons, le titre répété et les puces vides."""
+    out, name = [], norm(title)
+    for line in text.splitlines():
+        plain = norm(line)
+        if line.strip() and (not plain or plain == name or len(line) < 200 and not line.rstrip().endswith(".") and (_ACTION.match(plain) or _OTHERS.match(plain))):
+            continue
+        out.append(line)
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip()
+
+
+def _microdata(soup: BeautifulSoup) -> dict:
+    """Annonce décrite par des attributs itemprop (schema.org), sans bloc JSON."""
+    scope = soup.find(attrs={"itemtype": re.compile(r"schema\.org/JobPosting", re.I)})
+    if not scope:
+        return {}
+
+    def value(name: str, where: Tag = scope) -> str | None:
+        tag = where.find(attrs={"itemprop": name})
+        return squash(tag.get("content") or tag.get("datetime") or tag.get_text(" ")) or None if tag else None
+    employer = scope.find(attrs={"itemprop": "hiringOrganization"})
+    return {"scope": scope, "title": value("title"), "posted": sane_date(parse_date(value("datePosted"))), "contract": value("employmentType"),
+            "company": ((value("name", employer) or squash(employer.get("content") or employer.get_text(" "))) or None) if employer else None}
+
+
 def read_detail(html: str, url: str) -> dict:
     """Description et informations d'une page d'offre."""
     soup = soup_of(html)
     posts = job_postings(soup)
     post = from_posting(posts[0], url) if posts else {}
+    micro = _microdata(soup)
     heading = soup.find("h1")
     for tag in soup.find_all(["script", "style", "nav", "header", "footer", "noscript", "form", "svg"]):
         tag.decompose()
     body = soup.find("main") or soup.find("article") or soup.body or soup
     if body.name == "article" and len(soup.find_all("article")) > 1:
         body = soup.body or soup
+    body = micro.get("scope") or body
+    title = clean_title(heading.get_text(" ", strip=True)) if heading else post.get("title") or micro.get("title")
+    _only_the_job(body, url)
     text = html_to_text(str(body))
     lines = [line for line in text.splitlines() if line]
     fields: dict[str, str] = {}
@@ -467,11 +528,19 @@ def read_detail(html: str, url: str) -> dict:
                     fields[name] = value
     place = ", ".join(fields[k] for k in ("location", "region", "country") if fields.get(k))
     description = post.get("description") or ""
+    main_text = body.find(attrs={"itemprop": "description"}) if len(description) <= 200 else None
+    if main_text and len(main_text.get_text(" ", strip=True)) > 80:
+        # Le texte de l'annonce d'abord, puis le reste de sa fiche (profil, contrat, salaire).
+        description = html_to_text(str(main_text))
+        main_text.decompose()
+        if micro:
+            description += "\n\n" + _clean_lines(html_to_text(str(body)), title)
+    text = _clean_lines(text, title)
     return {
-        "title": clean_title(heading.get_text(" ", strip=True)) if heading else post.get("title"),
+        "title": title, "company": post.get("company") or micro.get("company"),
         # Ce que la page affiche passe avant les balises, parfois fausses ou vides.
         "location": place if fields.get("location") else post.get("location") or place or None,
-        "contract": fields.get("contract") or post.get("contract"),
-        "posted": sane_date(parse_date(fields.get("posted"))) or post.get("posted"),
-        "remote": post.get("remote"), "description": (description if len(description) > 200 else text)[:20000],
+        "contract": fields.get("contract") or post.get("contract") or micro.get("contract"),
+        "posted": sane_date(parse_date(fields.get("posted"))) or post.get("posted") or micro.get("posted"),
+        "remote": post.get("remote"), "description": (description if len(description) > (80 if main_text else 200) else text)[:20000],
     }

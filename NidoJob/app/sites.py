@@ -17,6 +17,14 @@ LONG_LIST = 20       # au-delà, la collecte peut être ciblée par les filtres
 SEARCH_PAGES = 20    # pages lues par mot cherché
 
 
+# Sites qui publient les offres de nombreux employeurs : leur nom n'est pas celui de l'entreprise.
+BOARDS = {"candidat.francetravail.fr"}
+
+
+def is_board(url: str) -> bool:
+    return urlsplit(url).hostname in BOARDS
+
+
 def refuse_challenge(html: str, url: str) -> None:
     if generic.is_challenge(html):
         raise Protected(f"{urlsplit(url).hostname} est protégé contre la lecture automatique, et NidoJob ne contourne pas cette protection. "
@@ -288,6 +296,8 @@ def enrich(client: Client, offer: dict) -> dict:
         offer[key] = offer.get(key) or detail.get(key)
     if detail.get("location"):
         offer["location"] = _better_place(offer.get("location"), detail["location"])
+    if is_board(offer["url"]) and detail.get("company"):
+        offer["company"] = detail["company"]
     offer["description"] = detail["description"]
     return offer
 

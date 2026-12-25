@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.4
+
+- Fiches : les boutons du site, le titre répété et les autres offres suggérées ne sont plus
+  mêlés au texte de l'annonce. Ils pouvaient aussi fausser la recherche par mots-clés.
+- France Travail : le nom du site n'est plus pris pour celui de l'employeur, lu dans la fiche.
+  Les fiches déjà lues sur ce site le seront à nouveau à leur prochaine ouverture.
+- Bouton « Relire l'annonce sur le site » dans une fiche.
+
 ## 0.3.3
 
 - Mots-clés : on en ajoute plusieurs, aussi sur téléphone (Entrée, virgule ou bouton Ajouter).

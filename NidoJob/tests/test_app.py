@@ -385,3 +385,32 @@ def test_cle_du_connecteur_retire_effacee(tmp_path):
     path = str(tmp_path / "ancienne.db")
     Store(path).set("secret:francetravail", {"client_id": "moi", "client_secret": "tres-secret"})
     assert Store(path).get("secret:francetravail") is None
+
+
+def test_site_a_plusieurs_employeurs(client, web, monkeypatch):
+    """Le nom du site n'est pas celui de l'employeur ; il est lu dans la fiche, puis gardé."""
+    from app import sites
+    monkeypatch.setattr(sites, "BOARDS", {"127.0.0.1"})
+    client.post("/api/searches", json={"name": "Atelier", "titles": ["soudeur"]})
+    site, _ = add_site(client, web.url + "/petit/", "Portail")
+    offer = client.get("/api/offers").json()[0]
+    assert offer["company"] is None
+    read = sites.generic.read_detail
+    monkeypatch.setattr(sites.generic, "read_detail", lambda *a: {**read(*a), "company": "Atelier du Nord"})
+    assert not client.get(f"/api/offers/{offer['id']}").json()["again"]
+    assert client.post(f"/api/offers/{offer['id']}/read").json()["again"]
+    collect(client, f"site:{site}")
+    assert client.get("/api/offers").json()[0]["company"] == "Atelier du Nord"
+    monkeypatch.setattr(sites.generic, "read_detail", lambda *a: {**read(*a), "description": "Texte relu"})
+    assert "Texte relu" not in client.post(f"/api/offers/{offer['id']}/read").json()["description"]
+    assert client.post(f"/api/offers/{offer['id']}/read?again=1").json()["description"] == "Texte relu"
+
+
+def test_anciennes_fiches_france_travail_a_relire(tmp_path):
+    from app.store import Store
+    path = str(tmp_path / "ancienne.db")
+    old = Store(path)
+    old.save_offers("site:1", "Portail", [{"id": i, "url": u, "title": "Soudeur", "description": "Aide"} for i, u in enumerate(("https://candidat.francetravail.fr/offres/recherche/detail/1", "https://x.fr/1"))])
+    with old.write() as db:
+        db.execute("PRAGMA user_version=0")
+    assert [(o["description"], o["company"]) for o in Store(path).offers()] == [(None, None), ("Aide", "Portail")]

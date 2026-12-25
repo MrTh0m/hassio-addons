@@ -117,7 +117,7 @@ class Engine:
         """Ajoute à la base locale des offres déjà lues (aperçu d'analyse ou page collée)."""
         site = self.store.site(site_id)
         source = f"site:{site_id}"
-        ids = self.store.save_offers(source, site["name"], offers)
+        ids = self.store.save_offers(source, None if sites.is_board(site["url"]) else site["name"], offers)
         self.store.rematch(ids, quiet=True)
         if site["kind"] == "import":
             count = len(self.store.offers("source=? AND closed=0", (source,)))
@@ -155,7 +155,7 @@ class Engine:
                 if not offers and before and site["kind"] != "rss":
                     raise FetchError(f"0 offre lue, contre {before} à la collecte précédente : la page a peut-être changé. "
                                      "Les offres connues sont conservées.")
-                ids = self.store.save_offers(source, label, offers)
+                ids = self.store.save_offers(source, None if sites.is_board(site["url"]) else label, offers)
                 if complete and len(offers) >= before * 0.3:
                     self.store.close_missing(source, ids)
                 ids = [o["id"] for o in self.store.offers("source=?", (source,))]

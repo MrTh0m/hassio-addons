@@ -62,6 +62,10 @@ class Store:
                 db.execute("ALTER TABLE offers ADD COLUMN due TEXT")
             # Connecteur retiré en 0.3.3 : sa clé ne doit pas rester sur l'installation.
             db.execute("DELETE FROM settings WHERE key='secret:francetravail'")
+            if db.execute("PRAGMA user_version").fetchone()[0] < 1:
+                # Fiches lues avant 0.3.4 : boutons et autres offres mêlés au texte, site pris pour l'employeur. Relues à l'ouverture.
+                db.execute("UPDATE offers SET description=NULL, detailed=0, company=NULL WHERE url LIKE 'https://candidat.francetravail.fr/%'")
+                db.execute("PRAGMA user_version=1")
 
     @property
     def db(self) -> sqlite3.Connection:
@@ -176,7 +180,7 @@ class Store:
                 contracts = contract_of(o.get("contract"), o["title"], description)
                 remote = bool(o.get("remote")) or geo.is_remote(o.get("location"), o["title"])
                 values = {
-                    "url": o["url"], "title": o["title"], "company": o.get("company") or company, "location": o.get("location"),
+                    "url": o["url"], "title": o["title"], "company": o.get("company") or company or (old["company"] if old else None), "location": o.get("location"),
                     "contracts": json.dumps(contracts, ensure_ascii=False), "remote": remote, "posted": sane_date(o.get("posted")),
                     "description": description, "terms": json.dumps(sorted(terms), ensure_ascii=False), "last_seen": stamp,
                     "closed": 0, "missing": 0, "raw": json.dumps({k: o[k] for k in ("detail", "rough", "contract", "direct") if o.get(k)})}
@@ -199,8 +203,8 @@ class Store:
                 db.execute("UPDATE offers SET detailed=1 WHERE id=?", (offer_id,))
                 return
             contracts = contract_of(o.get("contract"), o["title"], o.get("description"))
-            db.execute("UPDATE offers SET title=?,location=?,contracts=?,remote=?,posted=?,description=?,detailed=1 WHERE id=?",
-                       (o["title"], o.get("location"), json.dumps(contracts, ensure_ascii=False),
+            db.execute("UPDATE offers SET title=?,company=COALESCE(?,company),location=?,contracts=?,remote=?,posted=?,description=?,detailed=1 WHERE id=?",
+                       (o["title"], o.get("company"), o.get("location"), json.dumps(contracts, ensure_ascii=False),
                         bool(o.get("remote")) or geo.is_remote(o.get("location"), o["title"]), sane_date(o.get("posted")),
                         o.get("description"), offer_id))
 

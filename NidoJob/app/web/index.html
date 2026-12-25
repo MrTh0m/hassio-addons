@@ -387,19 +387,26 @@ async function openOffer(o) {
       h("td", null, p.source === "origine" ? "Lien donné par le site d'emploi" : [p.posted ? "le " + day(p.posted) : "", p.first_seen ? "trouvée le " + day(p.first_seen) : "", p.closed ? "retirée" : ""].filter(Boolean).join(", ")))))),
       by ? h("p", { class: "small muted" }, "Filtre : " + by) : null] : null, desc), foot);
   const mine = seq;
-  try {
-    let r = await api("offers/" + o.id);
-    if (r.readable) {
-      desc.replaceChildren(h("span", { class: "spin" }), "Lecture de l'annonce sur le site");
-      r = await api("offers/" + o.id + "/read", "POST"); offers = await loadOffers(); await find(); frame();
-      const now = offers.find(x => x.id === o.id || x.also.some(a => a.id === o.id));
-      if (now) { offers[offers.indexOf(now)] = Object.assign(o, now); facts(); }
-      if (r.left) { desc.before(h("div", { class: "note" }, "Après lecture, cette annonce ne remplit pas tous les critères de vos filtres : elle sort de la liste" + (tracked(o) ? ", mais reste dans l'onglet Suivi." : "."))); }
-      if (mine === seq) dlg.addEventListener("close", () => draw(), { once: true }); else draw();
+  const read = async again => {
+    const old = [...desc.childNodes];
+    try {
+      let r = again ? { readable: true } : await api("offers/" + o.id);
+      if (r.readable) {
+        desc.replaceChildren(h("span", { class: "spin" }), "Lecture de l'annonce sur le site");
+        r = await api("offers/" + o.id + "/read" + (again ? "?again=1" : ""), "POST"); offers = await loadOffers(); await find(); frame();
+        const now = offers.find(x => x.id === o.id || x.also.some(a => a.id === o.id));
+        if (now) { offers[offers.indexOf(now)] = Object.assign(o, now); facts(); }
+        if (r.left) { desc.before(h("div", { class: "note" }, "Après lecture, cette annonce ne remplit pas tous les critères de vos filtres : elle sort de la liste" + (tracked(o) ? ", mais reste dans l'onglet Suivi." : "."))); }
+        if (mine === seq) dlg.addEventListener("close", () => draw(), { once: true }); else draw();
+      }
+      if (r.description) desc.replaceChildren(...readable(r.description, o.title), r.again ? h("button", { class: "btn small", style: "margin-top:12px", onclick: () => read(true) }, "Relire l'annonce sur le site") : "");
+      else desc.textContent = "Cette source ne fournit pas la description. Ouvrez l'annonce sur le site pour la lire.";
+    } catch (e) {
+      if (again) { desc.replaceChildren(...old); toast("Annonce non relue : " + e.message); }
+      else desc.replaceChildren(h("div", { class: "note err" }, "Description non lue : " + e.message), "Vous pouvez ouvrir l'annonce sur le site.");
     }
-    if (r.description) desc.replaceChildren(...readable(r.description, o.title));
-    else desc.textContent = "Cette source ne fournit pas la description. Ouvrez l'annonce sur le site pour la lire.";
-  } catch (e) { desc.replaceChildren(h("div", { class: "note err" }, "Description non lue : " + e.message), "Vous pouvez ouvrir l'annonce sur le site."); }
+  };
+  await read(false);
 }
 /* Beaucoup de sites affichent une suite « libellé, valeur » : elle est remise en deux colonnes. */
 const LABEL = /^(nom|titre|intitulé.*|réf.*|ref\b.*|date (de|d').*|pays|r[ée]gion|d[ée]partement|ville|lieu.*|localisation.*|business unit.*|entité|soci[ée]té|type (de |d')?(contrat|emploi|poste).*|contrat|durée.*|horaires?.*|temps de travail|domaine.*|métier.*|famille.*|filière.*|niveau.*|expérience.*|salaire.*|rémunération|statut|télétravail|catégorie.*)\s*:?$/i;
