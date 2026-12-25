@@ -212,3 +212,35 @@ def test_registry_bundle_checked_by_sha256(tmp_path):
     s._registry.clear()
     with pytest.raises(bd.BundleError, match="SHA-256"):
         s.install(bd.REGISTRY, "io.github.x/demo")
+
+
+def test_rename_former_names_and_address(tmp_path):
+    old_repo, new_repo = next(iter(bd.REPO_ALIASES.items()))
+    server = {"name": "io.github.nidobyte-fr/time", "version": "2.0.0", "packages": [
+        {"registryType": "pypi", "identifier": "mcp-server-time", "version": "2.0.0", "transport": {"type": "stdio"}}]}
+    pages = {"https://raw.githubusercontent.com/nidobyte-fr/mcp-bundles/HEAD/catalog.json": {"servers": [
+        {"server": server, "_meta": {"x": {"formerNames": [bd.FORMER_NAMESPACE + "time"]}}}]}}
+    s = store(tmp_path, pages)
+    s._save_repositories([old_repo])
+    entry = {"command": "uvx", "args": ["mcp-server-time==1.0.0"], "readOnly": True, "deniedTools": ["x"],
+             "bundle": {"repo": old_repo, "name": bd.FORMER_NAMESPACE + "time", "kind": "pypi", "version": "1.0.0",
+                        "config": {"timezone": "Europe/Paris"}}}
+    servers = {"time": entry, "plain": {"command": "x"},
+               "elsewhere": {"command": "y", "bundle": {"repo": REPO, "name": bd.FORMER_NAMESPACE + "time"}}}
+    moved = s.rename(servers)
+    assert set(moved) == {"time"}
+    assert moved["time"] == {**entry, "bundle": {**entry["bundle"], "repo": new_repo, "name": "io.github.nidobyte-fr/time"}}
+    assert json.loads(s.repos_file.read_text())["repositories"] == [new_repo]
+    # Done once: the next start reads nothing.
+    s.opener.calls.clear()
+    assert s.rename({**servers, **moved}) == {} and s.opener.calls == []
+
+
+def test_rename_waits_for_the_catalog(tmp_path):
+    s = store(tmp_path, {})
+    entry = {"command": "uvx", "bundle": {"repo": bd.DEFAULT_REPOS[0], "name": bd.FORMER_NAMESPACE + "time", "version": "1"}}
+    assert s.rename({"time": entry}) == {}
+    # Catalog not renamed yet: the name stays.
+    s = store(tmp_path, {"https://raw.githubusercontent.com/nidobyte-fr/mcp-bundles/HEAD/catalog.json": {"servers": [
+        {"server": {"name": bd.FORMER_NAMESPACE + "time", "version": "1"}}]}})
+    assert s.rename({"time": entry}) == {}

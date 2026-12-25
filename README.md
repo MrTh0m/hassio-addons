@@ -1,4 +1,4 @@
-# Add-ons Home Assistant de Mr.Th0m
+# Add-ons Home Assistant
 
 Dépôt d'add-ons (apps) pour Home Assistant OS et Supervised : recharge de
 véhicule électrique en OCPP, passerelle MCP pour les assistants IA, et
@@ -16,7 +16,8 @@ homework tracker.*
    Modules complémentaires (Apps) > Boutique > ⋮ > Dépôts**, puis ajoutez
    `https://github.com/nidobyte-fr/hassio-addons`.
 2. Rafraîchissez la boutique (**⋮ > Rechercher des mises à jour**) : les
-   add-ons ci-dessous apparaissent dans la section « Mr.Th0m ».
+   add-ons ci-dessous apparaissent dans la section
+   « OCPP, MCP Gateway et autres add-ons ».
 
 ## Add-ons
 
