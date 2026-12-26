@@ -239,6 +239,7 @@ def _walk_pages(client: Client, url: str, limit: int, out: dict[str, dict]) -> t
         fresh = [o for o in page.offers if o["id"] not in out]
         for offer in page.offers:
             out.setdefault(offer["id"], offer)
+        client.progress(len(out), total)
         if not page.offers or (not fresh and len(visited) > 1):
             return True, total
         url = generic.next_page(page.soup, page.url, visited)

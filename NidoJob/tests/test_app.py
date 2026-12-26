@@ -93,7 +93,8 @@ def test_parcours_complet(client, web):
     # Seule l'offre suivie reste, hors filtre.
     assert [(o["id"], o["searches"]) for o in client.get("/api/offers").json()] == [(offers[0]["id"], {})]
     preview = client.post("/api/searches/preview", json=body).json()
-    assert preview["count"] == len(offers) and preview["total"] > preview["count"]
+    # Une seule fiche lue : les autres sont mises de côté, leurs mots-clés étant inconnus.
+    assert (preview["count"], preview["blind"]) == (1, len(offers) - 1) and preview["total"] > preview["count"]
     assert client.delete(f"/api/sites/{site}").status_code == 200 and client.get("/api/state").json()["sites"] == []
 
 
@@ -431,3 +432,51 @@ def test_anciennes_fiches_france_travail_a_relire(tmp_path):
     with old.write() as db:
         db.execute("PRAGMA user_version=0")
     assert [(o["description"], o["company"]) for o in Store(path).offers()] == [(None, None), ("Aide", "Portail")]
+
+
+def test_texte_non_lu_mis_de_cote(client, web):
+    """Sans le texte, un mot-clé ne prouve rien : ces offres ne comptent pas comme trouvées."""
+    client.post("/api/searches", json={"name": "Atelier", "titles": ["soudeur"], "keywords": ["atelier"]})
+    add_site(client, web.url + "/petit/", "Petit")
+    state = client.get("/api/state").json()
+    assert (state["searches"][0]["total"], state["searches"][0]["fresh"], state["searches"][0]["blind"], state["sites"][0]["kept"]) == (0, 0, 1, 0)
+    with main.store.write() as db:
+        db.execute("UPDATE matches SET notified=0")
+        db.execute("UPDATE searches SET notify=1")
+    assert main.store.pending_notifications() == {}
+    offer = client.get("/api/offers").json()[0]
+    client.post(f"/api/offers/{offer['id']}/read")
+    state = client.get("/api/state").json()
+    assert (state["searches"][0]["total"], state["searches"][0]["blind"], state["sites"][0]["kept"]) == (1, 0, 1)
+
+
+def test_progression_et_bilan(client, web):
+    client.post("/api/searches", json={"name": "Atelier", "titles": ["soudeur"]})
+    one, _ = add_site(client, web.url + "/petit/", "Petit")
+    two, _ = add_site(client, web.url + "/public/offres?lieux=50D", "Public")
+    seen, real = [], main.engine.store.save_offers
+
+    def spy(source, *args):
+        seen.append({**main.engine.progress, "revision": main.engine.revision})
+        return real(source, *args)
+    main.engine.store.save_offers = spy
+    before = main.engine.revision
+    try:
+        collect(client)
+    finally:
+        main.engine.store.save_offers = real
+    assert [(p["source"], p["index"], p["of"], p["read"], p["saving"], p["waiting"]) for p in seen] == [
+        (f"site:{one}", 0, 2, 5, True, [f"site:{two}"]), (f"site:{two}", 1, 2, 58, True, [])]
+    # Une source terminée est consultable avant la suivante.
+    assert [p["revision"] - before for p in seen] == [0, 1] and seen[1]["total"] == 58
+    state = client.get("/api/state").json()
+    assert state["revision"] == before + 2 and not state["running"] and not state["stopping"]
+    report = state["report"]
+    assert (report["read"], report["sources"], report["problems"], report["stopped"]) == (63, 2, [], False) and report["new"] >= 38
+
+
+def test_bilan_cite_les_sources_en_erreur(client, web):
+    site, _ = add_site(client, web.url + "/petit/", "Petit")
+    main.store.update_site(site, config={"list_url": web.url + "/nulle-part"})
+    collect(client, f"site:{site}")
+    assert client.get("/api/state").json()["report"]["problems"] == ["Petit"]

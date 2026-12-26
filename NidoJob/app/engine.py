@@ -31,6 +31,10 @@ class Engine:
         self.queued: set[str] = set()
         self.lock = threading.Lock()
         self.state = {"running": False, "step": "", "last_run": store.get("last_run"), "next_run": None}
+        # Suivi affiché pendant une collecte. `revision` change dès qu'une source a été enregistrée.
+        self.progress: dict = {}
+        self.revision = 0
+        self.report: dict | None = None
         self.analyses: dict[str, dict] = {}
         self.stop = threading.Event()
         self.cancelled = threading.Event()
@@ -58,6 +62,20 @@ class Engine:
                 self.queue.get_nowait()
             self.queued.clear()
         self.cancelled.set()
+
+    def busy(self) -> bool:
+        return self.state["running"] or bool(self.queued)
+
+    def _begin(self, source: str, name: str) -> None:
+        waiting = [s for s in self.progress.get("waiting", []) if s != source]
+        self.progress = {**self.progress, "source": source, "name": name, "read": 0, "total": None, "saving": False, "waiting": waiting,
+                         "index": max(0, self.progress.get("of", 1) - len(waiting) - 1)}
+
+    def _end(self, read: int, problem: str | None = None) -> None:
+        self.revision += 1
+        self.progress["done"] = self.progress.get("done", 0) + read
+        if problem:
+            self.progress.setdefault("problems", []).append(problem)
 
     def _clock(self) -> None:
         """Collecte automatique, seulement si l'utilisateur l'a activée dans les réglages."""
@@ -90,6 +108,7 @@ class Engine:
                 log.exception("Passage interrompu")
             finally:
                 self.state.update(running=False, step="", last_run=self.store.get("last_run"))
+                self.progress = {}
 
     # --- Collecte -----------------------------------------------------------
     def run(self, what: str = "all", filters: list[int] | None = None, targeted: list[int] | None = None) -> None:
@@ -97,6 +116,10 @@ class Engine:
         searches = [f for f in self.store.searches() if (f["enabled"] if filters is None else f["id"] in filters)]
         everything = what in ("all", "auto")
         chosen = set(what.split(","))
+        planned = [f"site:{s['id']}" for s in self.store.sites() if s["kind"] != "import" and (s["enabled"] if everything else f"site:{s['id']}" in chosen)]
+        planned += [f"net:{k}" for k in self.enabled_networks() if everything or f"net:{k}" in chosen]
+        self.progress = {"of": len(planned), "waiting": planned, "index": 0, "done": 0}
+        started, newest = time.monotonic(), self.store.newest()
         for site in self.store.sites():
             # Les pages collées à la main ne se relisent pas toutes seules.
             if site["kind"] != "import" and (site["enabled"] if everything else f"site:{site['id']}" in chosen) and not self.cancelled.is_set():
@@ -106,6 +129,9 @@ class Engine:
                 self.run_network(name, searches, force=what != "auto")
         self.store.purge({f"net:{k}": v["last_run"] for k, v in self.network_config().items() if v["last_run"]})
         self.store.set("last_run", now())
+        fresh, kept, blind = self.store.since(newest)
+        self.report = {"at": now(), "read": self.progress["done"], "new": fresh, "kept": kept, "blind": blind, "sources": len(planned), "problems": self.progress.get("problems", []),
+                       "stopped": self.cancelled.is_set(), "seconds": round(time.monotonic() - started)}
         if not self.cancelled.is_set():
             self.store.mark_collected([f["id"] for f in searches])
         if what == "auto":
@@ -147,9 +173,12 @@ class Engine:
         source, label = f"site:{site['id']}", site["name"]
         searches = self.store.searches() if searches is None else searches
         self.state["step"] = label
+        self._begin(source, label)
+        read, problem = 0, None
         try:
-            with Client(stopped=self.cancelled.is_set) as client:
+            with Client(stopped=self.cancelled.is_set, progress=lambda n, t: self.progress.update(read=n, total=t)) as client:
                 offers, complete, total = sites.collect(client, site, self._terms(source, searches), targeted)
+                self.progress.update(read=len(offers), saving=True)
                 before = site["last_count"] or 0
                 # Un flux RSS vide est normal : aucune offre récente.
                 if not offers and before and site["kind"] != "rss":
@@ -162,16 +191,21 @@ class Engine:
                 self.store.rematch(ids, quiet=not site["last_run"])
             note = None if offers else "Aucune offre publiée pour le moment"
             self.store.update_site(site["id"], status="ok", message=note, last_run=now(), last_count=len(offers), total=total)
+            read = len(offers)
             log.info("%s : %d offres lues, %d requêtes", label, len(offers), client.requests)
         except Stopped:
             log.info("%s : collecte arrêtée", label)
             self.store.update_site(site["id"], message="Collecte arrêtée avant la fin : les offres connues sont conservées")
         except FetchError as err:
+            problem = label
             log.warning("%s : %s", label, err)
             self.store.update_site(site["id"], status="erreur", message=str(err), last_run=now())
         except Exception as err:  # noqa: BLE001 : une page inattendue ne bloque pas les autres sites
+            problem = label
             log.exception("%s", label)
             self.store.update_site(site["id"], status="erreur", message=f"Lecture impossible ({type(err).__name__})", last_run=now())
+        finally:
+            self._end(read, problem)
 
     # --- Sites d'emploi -----------------------------------------------------
     def network_config(self) -> dict:
@@ -207,6 +241,7 @@ class Engine:
             self.update_network(key, status="attente", message="Aucun filtre avec un titre, un mot-clé ou une entreprise à lui envoyer")
             return
         count, errors, ids = 0, [], []
+        self._begin(f"net:{key}", info["name"])
         for index, (term, place) in enumerate(asked.values()):
             if self.cancelled.is_set():
                 errors.append("Collecte arrêtée avant la fin")
@@ -217,6 +252,7 @@ class Engine:
             try:
                 offers = networks.run(key, term, place)
                 count += len(offers)
+                self.progress.update(read=count)
                 ids += self.store.save_offers(f"net:{key}", None, offers, term)
             except FetchError as err:
                 errors.append(str(err))
@@ -229,6 +265,7 @@ class Engine:
         message = errors[0] if errors else (f"Filtre sans titre, mot-clé ni entreprise ignoré : {', '.join(skipped)}" if skipped else None)
         self.update_network(key, status="erreur" if errors and not count else "partiel" if errors else "ok", message=message,
                             last_run=now(), last_count=count)
+        self._end(count, info["name"] if errors and not self.cancelled.is_set() else None)
         log.info("%s : %d offres lues, %d requêtes", info["name"], count, len(asked))
 
     # --- Analyse d'une adresse ----------------------------------------------

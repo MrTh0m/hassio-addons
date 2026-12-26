@@ -228,7 +228,9 @@ class Settings(BaseModel):
 @app.get("/api/state")
 def state():
     settings = engine.settings()
-    return {"version": VERSION, "addon": ADDON, "running": engine.state["running"], "step": engine.state["step"],
+    return {"version": VERSION, "addon": ADDON, "running": engine.busy(), "step": engine.state["step"],
+            "progress": {k: v for k, v in engine.progress.items() if k not in ("done", "problems")}, "stopping": engine.busy() and engine.cancelled.is_set(),
+            "revision": engine.revision, "report": engine.report,
             "last_run": engine.state["last_run"], "next_run": engine.state["next_run"], "searches": store.searches(),
             "sites": [{**{k: v for k, v in s.items() if k != "config"}, "pages": s["config"].get("pages"), "can_target": bool(s["config"].get("search"))}
                       for s in store.sites()],
@@ -339,15 +341,17 @@ def search_delete(search_id: int):
 @app.post("/api/searches/preview")
 def search_preview(body: Search):
     """Offres déjà collectées qui correspondraient à ces critères."""
-    search, total, found = {**SEARCH_DEFAULT, **body.data()}, 0, []
+    search, total, found, blind = {**SEARCH_DEFAULT, **body.data()}, 0, [], 0
     for offer in store.offers("closed=0"):
         if not store.wants(search, offer["source"]):
             continue
         total += 1
         doubts = evaluate(search, offer)
-        if doubts is not None:
+        if doubts is not None and "mots-clés" in doubts:
+            blind += 1  # texte non lu : ses mots-clés sont inconnus
+        elif doubts is not None:
             found.append({"title": offer["title"], "company": offer["company"], "location": offer["location"], "doubts": doubts})
-    return {"total": total, "count": len(found), "sample": found[:6]}
+    return {"total": total, "count": len(found), "blind": blind, "sample": found[:6]}
 
 
 @app.get("/api/places")

@@ -46,16 +46,20 @@ sites collectés sont connus.
 |---|---|
 | Titre du poste | Un des titres doit être présent. `chef projet` trouve « Chef de projet ». `"chef de projet"` entre guillemets : expression exacte. `dévelop*` : début de mot. Accents, majuscules et pluriels sont ignorés. |
 | Entreprise | Le nom de l'entreprise doit contenir un de ces noms. Suffit, seul, pour interroger les connecteurs. |
-| Mots-clés | L'annonce doit en citer au moins un, dans le titre ou la description. |
+| Mots-clés | L'annonce doit en citer au moins un, dans le titre, l'extrait ou le texte. |
 | Exclure | Écarte l'offre si le titre ou le nom de l'entreprise contient le mot. |
 | Lieu | Commune avec rayon, département, région ou France entière. Plusieurs lieux possibles. |
 | Contrat | CDI, CDD, intérim, alternance, stage, freelance. |
 
 Quand il manque une information pour juger un critère (« Normandie » pour une
 recherche autour de Caen, contrat absent), l'offre est gardée plutôt que perdue, avec une
-étiquette : **Lieu imprécis**, **Contrat non indiqué**, **Mots-clés non lus** ou
-**Entreprise non indiquée**. La case
+étiquette : **Lieu imprécis**, **Contrat non indiqué** ou **Entreprise non indiquée**. La case
 **Infos manquantes** permet de ne pas les afficher.
+
+Les **mots-clés** sont plus stricts : si aucun n'apparaît dans le titre ou l'extrait et que le
+texte de l'annonce n'est pas encore lu, l'offre est mise de côté. La liste indique combien le
+sont, avec un bouton pour les afficher (case **Texte non lu**). Ouvrir une annonce lit son texte
+et tranche.
 
 Une offre pas encore ouverte a un point vert et un titre en gras. Une fois ouverte, elle est
 grisée et marquée **Déjà vue**.

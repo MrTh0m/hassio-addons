@@ -8,6 +8,7 @@ import re
 import socket
 import threading
 import time
+from collections.abc import Callable
 from urllib.parse import urljoin, urlsplit
 
 import httpcore
@@ -114,7 +115,9 @@ class Client:
     _last: dict[str, float] = {}
     _lock = threading.Lock()
 
-    def __init__(self, check_robots: bool = True, stopped=lambda: False):
+    def __init__(self, check_robots: bool = True, stopped=lambda: False, progress: Callable[[int, int | None], None] | None = None):
+        # Appelé à chaque page de liste lue : (offres lues, total annoncé).
+        self.progress = progress or (lambda _read, _total: None)
         self.stopped = stopped
         self.check_robots = check_robots
         self.robots: dict[str, Robots] = {}

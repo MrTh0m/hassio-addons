@@ -97,7 +97,7 @@ class Store:
     # --- Sites --------------------------------------------------------------
     def sites(self) -> list[dict]:
         rows = self.db.execute("SELECT s.*, (SELECT COUNT(*) FROM offers o WHERE o.source='site:'||s.id AND o.closed=0) AS offers, "
-                               "(SELECT COUNT(DISTINCT o.id) FROM offers o JOIN matches m ON m.offer_id=o.id WHERE o.source='site:'||s.id AND o.closed=0) AS kept "
+                               "(SELECT COUNT(DISTINCT o.id) FROM offers o JOIN matches m ON m.offer_id=o.id AND m.doubts NOT LIKE '%mots-clés%' WHERE o.source='site:'||s.id AND o.closed=0) AS kept "
                                "FROM sites s ORDER BY s.name COLLATE NOCASE").fetchall()
         return [{**dict(r), "config": json.loads(r["config"])} for r in rows]
 
@@ -124,11 +124,12 @@ class Store:
 
     # --- Recherches ---------------------------------------------------------
     def searches(self) -> list[dict]:
-        rows = self.db.execute("""SELECT s.*, COUNT(o.id) AS total, COALESCE(SUM(o.status='nouvelle'),0) AS fresh FROM searches s
+        rows = self.db.execute("""SELECT s.*, COALESCE(SUM(m.doubts NOT LIKE '%mots-clés%' AND o.id IS NOT NULL),0) AS total,
+            COALESCE(SUM(o.status='nouvelle' AND m.doubts NOT LIKE '%mots-clés%'),0) AS fresh, COALESCE(SUM(m.doubts LIKE '%mots-clés%' AND o.id IS NOT NULL),0) AS blind FROM searches s
             LEFT JOIN matches m ON m.search_id=s.id LEFT JOIN offers o ON o.id=m.offer_id AND o.closed=0 AND o.status!='ecartee'
             GROUP BY s.id ORDER BY s.name COLLATE NOCASE""").fetchall()
         return [{**SEARCH_DEFAULT, **json.loads(r["data"]), "id": r["id"], "name": r["name"], "enabled": bool(r["enabled"]),
-                 "notify": bool(r["notify"]), "collected": r["collected"], "total": r["total"], "fresh": r["fresh"]} for r in rows]
+                 "notify": bool(r["notify"]), "collected": r["collected"], "total": r["total"], "fresh": r["fresh"], "blind": r["blind"]} for r in rows]
 
     def save_search(self, search_id: int | None, name: str, data: dict, enabled: bool, notify: bool) -> int:
         with self.write() as db:
@@ -240,6 +241,15 @@ class Store:
             known = db.execute(f"SELECT id FROM offers WHERE id IN ({marks}) ORDER BY id", ids).fetchone()
         return self.add_event(known["id"], date.today().isoformat(), "", status) if known else None
 
+    def newest(self) -> int:
+        return self.db.execute("SELECT COALESCE(MAX(id), 0) FROM offers").fetchone()[0]
+
+    def since(self, offer_id: int) -> tuple[int, int, int]:
+        """Offres ajoutées après celle-ci : (toutes, retenues par un filtre, mises de côté car leur texte n'est pas lu)."""
+        return (self.db.execute("SELECT COUNT(*) FROM offers WHERE id>?", (offer_id,)).fetchone()[0],
+                self.db.execute("SELECT COUNT(DISTINCT offer_id) FROM matches WHERE offer_id>? AND doubts NOT LIKE '%mots-clés%'", (offer_id,)).fetchone()[0],
+                self.db.execute("SELECT COUNT(*) FROM (SELECT offer_id FROM matches WHERE offer_id>? GROUP BY offer_id HAVING MIN(doubts LIKE '%mots-clés%')=1)", (offer_id,)).fetchone()[0])
+
     # --- Suivi --------------------------------------------------------------
     def add_event(self, offer_id: int, day: str, text: str, status: str | None = None) -> dict:
         with self.write() as db:
@@ -324,7 +334,7 @@ class Store:
         known = {i for o in self.matched() if o["status"] != "nouvelle" for i in (o["id"], *(a["id"] for a in o["also"]))}
         out: dict[int, list[dict]] = {}
         for row in self.db.execute("""SELECT m.search_id, o.* FROM matches m JOIN offers o ON o.id=m.offer_id JOIN searches s ON s.id=m.search_id
-                WHERE m.notified=0 AND s.notify=1 AND o.closed=0 AND o.status='nouvelle' ORDER BY o.posted DESC"""):
+                WHERE m.notified=0 AND m.doubts NOT LIKE '%mots-clés%' AND s.notify=1 AND o.closed=0 AND o.status='nouvelle' ORDER BY o.posted DESC"""):
             if row["id"] not in known:
                 out.setdefault(row["search_id"], []).append(dict(row))
         return out

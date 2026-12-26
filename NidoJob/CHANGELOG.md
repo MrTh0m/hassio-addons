@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.6
+
+- Filtres : une annonce au texte non lu, où aucun mot-clé n'a été trouvé, n'est plus affichée par
+  défaut. Le nombre d'annonces mises de côté est indiqué, avec un bouton pour les afficher.
+- Bandeau de collecte visible sur tous les onglets et sur téléphone : source en cours, offres
+  lues, avancement, puis bilan (offres lues, nouvelles, sources à vérifier).
+- Les offres apparaissent dès qu'une source est terminée, sans attendre les suivantes.
+- Retour visible quand la liste applique un filtre, un tri ou un mot-clé, avec le nombre d'offres
+  affichées sur le total. Indicateurs de chargement et message si NidoJob ne répond plus.
+
 ## 0.3.5
 
 - France Travail : l'employeur et un extrait de l'annonce sont lus dans la liste, pendant la

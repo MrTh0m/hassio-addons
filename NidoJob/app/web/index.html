@@ -101,7 +101,14 @@ table { width:100%; border-collapse:collapse; font-size:.92rem; margin-top:8px; 
 .preview { background:var(--soft); border-radius:8px; padding:10px 12px; margin-top:18px; } .preview ul { margin:6px 0 0; padding-left:18px; }
 #toast { position:fixed; left:50%; bottom:26px; transform:translateX(-50%); background:var(--text); color:var(--bg); padding:10px 16px; border-radius:8px; z-index:30; max-width:calc(100vw - 32px); }
 .spin { display:inline-block; width:14px; height:14px; border:2px solid var(--line); border-top-color:var(--accent); border-radius:50%; animation:s .8s linear infinite; vertical-align:-2px; margin-right:7px; } @keyframes s { to { transform:rotate(360deg); } }
-@media (prefers-reduced-motion:reduce) { .spin { animation-duration:3s; } .switch span::after { transition:none; } }
+#boot[hidden] { display:none; } #boot { min-height:60vh; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; color:var(--muted); }
+#busy { position:fixed; top:0; left:0; right:0; height:3px; z-index:30; overflow:hidden; } #busy::after, .gauge.unknown::after { content:""; position:absolute; top:0; bottom:0; width:35%; background:var(--accent); animation:slide 1.1s ease-in-out infinite; } @keyframes slide { from { left:-35%; } to { left:100%; } }
+#work:empty { display:none; } #work { margin-bottom:14px; } #work:not(.over) { position:sticky; top:8px; z-index:9; } #work .card { margin:0; padding:11px 14px; border-color:var(--accent); box-shadow:0 4px 14px rgb(0 0 0 / .14); }
+#work .card.lost { border-color:var(--warn); } #work .between { align-items:flex-start; } #work .what { min-width:0; overflow-wrap:anywhere; } #work .close { margin:-9px -9px -9px 0; }
+.gauge { position:relative; height:6px; border-radius:3px; background:var(--line); overflow:hidden; margin-top:9px; } .gauge > i { display:block; height:100%; border-radius:3px; background:var(--accent); transition:width .5s; }
+.btn.busy::before { content:""; display:inline-block; width:12px; height:12px; margin-right:7px; border:2px solid currentColor; border-top-color:transparent; border-radius:50%; vertical-align:-1px; animation:s .8s linear infinite; }
+.wait { opacity:.4; transition:opacity .1s; } .count { border-radius:6px; padding:1px 6px; margin-left:-6px; } .count.flash { animation:flash 1.1s; } @keyframes flash { from { background:var(--soft); color:var(--accent); } }
+@media (prefers-reduced-motion:reduce) { #busy::after, .gauge.unknown::after, .count.flash { animation-duration:3s; } .spin { animation-duration:3s; } .switch span::after { transition:none; } }
 @media (max-width:640px) {
   .app { padding:12px 10px 84px; } .offer { grid-template-columns:1fr; } .offer .when { text-align:left; } .offer .acts { margin-top:6px; }
   nav { position:fixed; left:0; right:0; bottom:0; z-index:10; margin:0; background:var(--card); border-top:1px solid var(--line); border-bottom:0; padding-bottom:env(safe-area-inset-bottom); }
@@ -116,9 +123,12 @@ table { width:100%; border-collapse:collapse; font-size:.92rem; margin-top:8px; 
 </style>
 </head>
 <body>
+<div id="busy" hidden></div>
+<div id="boot" role="status"><span><span class="spin"></span>Chargement de NidoJob</span></div>
 <div class="app" id="app" hidden>
   <header class="top"><h1>NidoJob <span class="version" id="version"></span></h1><span class="state" id="state" role="status"></span><button class="btn icon" id="theme" type="button"></button><button class="btn primary" id="run"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11a8 8 0 0 1 14-4.6L20.5 9M20.5 4v5h-5M20 13a8 8 0 0 1-14 4.6L3.5 15M3.5 20v-5h5"/></svg><span>Collecter les annonces</span></button></header>
   <nav role="tablist" id="tabs"></nav>
+  <div id="work" role="status"></div>
   <main id="view"></main>
 </div>
 <dialog id="dlg"></dialog>
@@ -142,19 +152,31 @@ function h(tag, props, ...kids) {
 const $ = id => document.getElementById(id);
 const dlg = $("dlg");
 let S = null, offers = [], tab = "offres", seq = 0;
-const filter = { search: "", source: "", terms: [], found: null, unread: false, fresh: true, seen: true, followed: true, hidden: false, closed: false, doubt: true };
+const filter = { search: "", source: "", terms: [], found: null, unread: false, fresh: true, seen: true, followed: true, hidden: false, closed: false, doubt: true, blind: false };
 /* Les cases « Afficher » sont retenues par le navigateur. */
-const BOXES = ["fresh", "seen", "followed", "hidden", "closed", "doubt"];
+const BOXES = ["fresh", "seen", "followed", "hidden", "closed", "doubt", "blind"];
 try { const kept = JSON.parse(localStorage.getItem("nidojob.afficher")) || {}; BOXES.forEach(k => { if (typeof kept[k] === "boolean") filter[k] = kept[k]; }); } catch { /* stockage indisponible */ }
 const keepBoxes = () => { try { localStorage.setItem("nidojob.afficher", JSON.stringify(Object.fromEntries(BOXES.map(k => [k, filter[k]])))); } catch { /* stockage indisponible */ } };
 const TABS = [["offres", "Offres"], ["suivi", "Suivi"], ["recherches", "Filtres"], ["sites", "Entreprises"], ["connecteurs", "Connecteurs"], ["reglages", "Réglages"]];
-const MISSING = { lieu: "Lieu imprécis", contrat: "Contrat non indiqué", "mots-clés": "Mots-clés non lus", entreprise: "Entreprise non indiquée" };
+const MISSING = { lieu: "Lieu imprécis", contrat: "Contrat non indiqué", "mots-clés": "Texte non lu", entreprise: "Entreprise non indiquée" };
 const STATUS = { nouvelle: "Pas encore vue", vue: "Déjà vue", suivie: "Suivie", postulee: "Candidature envoyée", entretien: "Entretien", proposition: "Proposition reçue", refusee: "Refus", sans_suite: "Sans suite", ecartee: "Masquée" };
 const TRACKED = ["suivie", "postulee", "entretien", "proposition", "refusee", "sans_suite"], ENDED = ["refusee", "sans_suite"];
 const STEPS = { suivie: "À postuler", postulee: "Envoyée", entretien: "Entretien", proposition: "Proposition", refusee: "Refus", sans_suite: "Sans suite" };
 const tracked = o => TRACKED.includes(o.status);
 
-async function api(path, method = "GET", body) {
+/* Barre en haut de l'écran dès qu'une demande dure plus d'un instant. Les relevés automatiques ne la montrent pas. */
+let pending = 0, busyTimer;
+function busy(step) {
+  pending += step;
+  if (!pending) { clearTimeout(busyTimer); busyTimer = null; $("busy").hidden = true; }
+  else if (!busyTimer) busyTimer = setTimeout(() => $("busy").hidden = false, 150);
+}
+async function api(path, method = "GET", body, quiet) {
+  if (quiet) return call(path, method, body);
+  busy(1);
+  try { return await call(path, method, body); } finally { busy(-1); }
+}
+async function call(path, method, body) {
   let r;
   try {
     r = await fetch("api/" + path, { method, headers: { "Content-Type": "application/json", "X-NidoJob": "1" }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -166,7 +188,7 @@ async function api(path, method = "GET", body) {
 }
 let toastTimer;
 function toast(text, undo) { $("toast").replaceChildren(text, ...(undo ? [h("button", { onclick: act(async () => { $("toast").hidden = true; await undo(); }) }, "Annuler")] : [])); $("toast").hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => $("toast").hidden = true, undo ? 8000 : 4000); }
-const act = fn => async e => { const b = e && e.currentTarget; if (b && b.tagName === "BUTTON") b.disabled = true; try { await fn(e); } catch (err) { toast(err.message); } finally { if (b && b.tagName === "BUTTON") b.disabled = false; } };
+const act = fn => async e => { const b = e && e.currentTarget; if (b && b.tagName === "BUTTON") { b.disabled = true; b.classList.add("busy"); } try { await fn(e); } catch (err) { toast(err.message); } finally { if (b && b.tagName === "BUTTON") { b.disabled = false; b.classList.remove("busy"); } } };
 const plural = (n, one, many) => `${n} ${n > 1 ? many || one + "s" : one}`;
 function ago(iso) {
   if (!iso) return "jamais";
@@ -203,8 +225,11 @@ theme(); system.addEventListener("change", () => theme());
 $("theme").onclick = () => theme(dark() ? "light" : "dark");
 
 /* « * » : toute la base locale, y compris hors filtres. Elle n'est chargée que sur demande. */
-const EVERYTHING = "*", loadOffers = () => api("offers" + (filter.search === EVERYTHING ? "?everything=1" : ""));
+const EVERYTHING = "*", loadOffers = quiet => api("offers" + (filter.search === EVERYTHING ? "?everything=1" : ""), "GET", undefined, quiet);
 const kept = o => Object.keys(o.searches).length > 0;
+/* Texte non lu et aucun mot-clé trouvé dans le titre ou l'extrait : impossible de dire si l'offre répond au filtre. */
+const blind = o => { const one = filter.search && filter.search !== EVERYTHING && o.searches[filter.search], lists = one ? [one] : Object.values(o.searches); return lists.length > 0 && lists.every(d => d.includes("mots-clés")); };
+const sure = o => Object.values(o.searches).some(d => !d.includes("mots-clés"));
 
 /* --- Cadre --- */
 async function refresh(full = true) {
@@ -214,19 +239,51 @@ async function refresh(full = true) {
   frame();
 }
 function frame() {
-  const fresh = offers.filter(o => o.status === "nouvelle" && !o.closed && kept(o)).length;
+  const fresh = offers.filter(o => o.status === "nouvelle" && !o.closed && sure(o)).length;
   const bad = S.sites.filter(s => s.enabled && s.status === "erreur").length;
   const badNet = S.networks.filter(n => n.enabled && n.status === "erreur").length;
   const late = offers.filter(o => tracked(o) && !ENDED.includes(o.status) && o.due && o.due <= today()).length;
   const counts = { offres: fresh, suivi: late, sites: bad, connecteurs: badNet };
   $("tabs").replaceChildren(...TABS.map(([k, label]) => h("button", { role: "tab", "aria-selected": String(tab === k), onclick: () => { tab = k; frame(); draw(); scrollTo(0, 0); } },
     svg(ICONS[k]), label, counts[k] ? h("span", { class: "n" + (k === "offres" ? "" : " err"), title: k === "offres" ? "nouvelles offres" : k === "suivi" ? "échéances atteintes" : "en erreur" }, String(counts[k])) : null)));
-  $("state").replaceChildren(...(S.running ? [h("span", { class: "spin" }), `Collecte en cours : ${S.step || "démarrage"}`]
-    : [S.stored ? `Base locale : ${plural(S.stored, "annonce")}` + (S.last_run ? `, collectées ${ago(S.last_run)}` : "") + (S.next_run ? `. Prochaine collecte ${ago(S.next_run)}` : "") : "Aucune annonce collectée"]));
+  work();
+  $("state").replaceChildren(...([S.stored ? `Base locale : ${plural(S.stored, "annonce")}` + (S.last_run ? `, collectées ${ago(S.last_run)}` : "") + (S.next_run ? `. Prochaine collecte ${ago(S.next_run)}` : "") : "Aucune annonce collectée"]));
   $("run").lastElementChild.textContent = S.running ? "Arrêter la collecte" : "Collecter les annonces"; $("run").firstElementChild.style.display = S.running ? "none" : ""; $("version").textContent = "v" + S.version; $("run").className = "btn" + (S.running ? "" : " primary");
 }
-function draw() { $("view").replaceChildren(...[VIEWS[tab]()].flat()); }
-$("run").onclick = act(async () => { if (!S.running) { collect(); return; } await api("collect/stop", "POST"); toast("Arrêt demandé"); });
+/* --- Bandeau : ce que NidoJob est en train de faire --- */
+let report = null, lost = 0, stale = false, refill = null;
+function progressText(p) {
+  if (p.saving) return `${plural(p.read, "offre lue", "offres lues")}, enregistrement dans la base`;
+  return p.read ? `${plural(p.read, "offre lue", "offres lues")}${p.total > p.read ? ` sur ${p.total}` : ""}` : "lecture en cours";
+}
+function work() {
+  const p = S.progress || {}, out = [];
+  if (lost > 1) out.push(h("div", { class: "card lost" }, h("strong", null, h("span", { class: "spin" }), "NidoJob ne répond pas"), h("div", { class: "small muted" }, "Nouvel essai automatique. L'affichage peut être en retard.")));
+  else if (S.running) {
+    const part = p.total ? Math.min(1, p.read / p.total) : null, done = p.of > 1 || part !== null ? (p.index + (part || 0)) / p.of : null;
+    out.push(h("div", { class: "card" }, h("strong", null, h("span", { class: "spin" }), S.stopping ? "Arrêt de la collecte" : "Collecte en cours", p.of > 1 ? ` (source ${p.index + 1} sur ${p.of})` : ""),
+      h("div", { class: "small" }, p.name ? `${p.name} : ${progressText(p)}` : "Démarrage"),
+      h("div", { class: "small muted" }, "La liste n'est pas encore complète. Vous pouvez continuer à utiliser NidoJob."),
+      h("div", { class: "gauge" + (done === null ? " unknown" : "") }, done === null ? null : h("i", { style: `width:${Math.max(3, Math.round(done * 100))}%` }))));
+  } else if (report) {
+    const bad = report.problems.length;
+    out.push(h("div", { class: "card" + (bad ? " lost" : "") }, h("div", { class: "between" }, h("div", { class: "what" }, h("strong", null, report.stopped ? "Collecte arrêtée" : "Collecte terminée"),
+      h("div", { class: "small" }, `${plural(report.read, "offre lue", "offres lues")}, ${plural(report.new, "nouvelle", "nouvelles")}` + (report.new && S.searches.length ? `, dont ${plural(report.kept, "retenue", "retenues")} par vos filtres` + (report.blind ? ` et ${report.blind} au texte non lu.` : ".") : ".")),
+      bad ? h("div", { class: "small" }, "À vérifier : " + report.problems.join(", ")) : null),
+      h("button", { class: "close", title: "Fermer", "aria-label": "Fermer ce message", onclick: () => { report = null; work(); } }, svg("M6 6l12 12M18 6L6 18")))));
+  }
+  if (stale && out.length) out[0].append(h("button", { class: "btn small", style: "margin-top:9px", onclick: () => { stale = false; draw(); work(); scrollTo(0, 0); } }, "Mettre la liste à jour"));
+  $("work").classList.toggle("over", !S.running && lost < 2); $("work").replaceChildren(...out);
+}
+/* État d'une source, dans Entreprises et Connecteurs. */
+function sourceState(id) {
+  const p = S.progress || {};
+  if (!S.running) return null;
+  if (p.source === id) return h("div", { class: "small" }, h("span", { class: "spin" }), "Collecte en cours : " + progressText(p));
+  return (p.waiting || []).includes(id) ? h("div", { class: "small muted" }, "En attente de son tour") : null;
+}
+function draw() { refill = null; $("view").replaceChildren(...[VIEWS[tab]()].flat()); }
+$("run").onclick = act(async () => { if (!S.running) { collect(); return; } await api("collect/stop", "POST"); S.stopping = true; work(); });
 function collect(only) {
   const list = [...S.sites.filter(s => s.kind !== "import" && (only ? "site:" + s.id === only : s.enabled)).map(s => ["site:" + s.id, s.name, s.last_run, s]), ...S.networks.filter(n => n.enabled && !only).map(n => ["net:" + n.key, n.name, n.last_run, null])];
   if (!list.length) { toast("Ajoutez d'abord une entreprise ou activez un connecteur"); return; }
@@ -244,20 +301,32 @@ function collect(only) {
     h("h3", { style: "margin-top:14px" }, "Sources"), list.map(row),
     h("h3", { style: "margin-top:14px" }, "Filtres utilisés pour cibler"), active.length ? h("div", { class: "checks" }, active.map(f => h("label", null, h("input", { type: "checkbox", checked: true, onchange: set(chosen, f.id) }), f.name))) : h("p", { class: "muted" }, "Aucun filtre actif."), warn),
     h("div", { class: "foot" }, h("button", { class: "btn", onclick: () => dlg.close() }, "Annuler"), h("button", { class: "btn primary", onclick: act(async () => { if (!picked.size) throw new Error("Choisissez au moins une source"); if (!check()) throw new Error("Choisissez un filtre avec un titre ou un mot-clé");
-      await api("collect", "POST", { sources: [...picked], filters: [...chosen], targeted: [...targeted] }); toast("Collecte lancée"); wasRunning = true; setTimeout(poll, 500); dlg.close(); }) }, "Lancer la collecte")));
+      await api("collect", "POST", { sources: [...picked], filters: [...chosen], targeted: [...targeted] }); report = null; S.running = true; S.progress = {}; wasRunning = true; dlg.close(); frame(); scrollTo(0, 0); setTimeout(poll, 400); }) }, "Lancer la collecte")));
   check();
 }
-let wasRunning = false;
+let wasRunning = false, revision = null, pollTimer;
 async function poll() {
-  if (document.hidden || $("app").hidden) return;
+  clearTimeout(pollTimer);
   try {
-    S = await api("state");
-    if (wasRunning && !S.running) { offers = await loadOffers(); frame(); if (!dlg.open) draw(); }
-    else { frame(); if (S.running && !dlg.open && (tab === "sites" || tab === "connecteurs") && !$("view").contains(document.activeElement)) draw(); }
-    wasRunning = S.running;
-  } catch { /* prochain essai */ }
+    if (document.hidden || $("app").hidden) return;
+    S = await api("state", "GET", undefined, true); lost = 0;
+    const ended = wasRunning && !S.running;
+    if (ended || S.revision !== revision) {
+      // Une source vient d'être enregistrée : ses offres sont déjà consultables.
+      offers = await loadOffers(true); await find(true); revision = S.revision;
+      if (ended) report = S.report;
+      const typing = $("view").contains(document.activeElement) && document.activeElement.matches("input,select,textarea");
+      if (tab === "offres" && scrollY > 300) stale = true;   // ne pas déplacer ce que l'on est en train de lire
+      else if (typing || dlg.open) { if (refill) refill(); }
+      else draw();
+    } else if (S.running && !dlg.open && (tab === "sites" || tab === "connecteurs") && !$("view").contains(document.activeElement)) draw();
+    if (S.running) report = null;
+    wasRunning = S.running; frame();
+  } catch { lost += 1; if (S && !$("app").hidden) work(); }
+  finally { pollTimer = setTimeout(poll, S && S.running ? 1500 : 4000); }
 }
-setInterval(poll, 4000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
+pollTimer = setTimeout(poll, 4000);
 
 /* --- Tri : un choix par vue, retenu par le navigateur --- */
 const text = key => (a, b) => (a[key] ? 0 : 1) - (b[key] ? 0 : 1) || (a[key] || "").localeCompare(b[key] || "", "fr", { sensitivity: "base", numeric: true });
@@ -285,15 +354,16 @@ function visible() {
     if (filter.source && o.source !== filter.source && !o.also.some(a => a.source === filter.source)) return false;
     if (!all && !kept(o)) return false;
     if ((o.closed && !filter.closed) || !filter[tracked(o) ? "followed" : { nouvelle: "fresh", vue: "seen", ecartee: "hidden" }[o.status]]) return false;
-    if (!filter.doubt && doubts(o).length) return false;
+    if (!all && !filter.blind && !tracked(o) && blind(o)) return false;
+    if (!filter.doubt && doubts(o).some(d => d !== "mots-clés")) return false;
     return !hit || hit.found.has(o.id) || (filter.unread && hit.unread.has(o.id));
   });
 }
 /* La recherche dans la liste suit les règles des mots-clés d'un filtre : c'est le serveur qui la fait, sur la base locale. */
-async function find() {
+async function find(quiet) {
   const asked = JSON.stringify(filter.terms);
   if (!filter.terms.length) { filter.found = null; return; }
-  const r = await api("offers/find", "POST", { terms: filter.terms, everything: filter.search === EVERYTHING });
+  const r = await api("offers/find", "POST", { terms: filter.terms, everything: filter.search === EVERYTHING }, quiet);
   if (asked === JSON.stringify(filter.terms)) filter.found = { found: new Set(r.found), unread: new Set(r.unread) };
 }
 function doubts(o) {
@@ -312,39 +382,53 @@ let shown = 60;
 const VIEWS = {};
 VIEWS.offres = () => {
   if (!S.searches.length || (!S.sites.length && !S.networks.some(n => n.enabled))) return welcome();
-  const list = h("div");
+  const list = h("div"), count = h("span", { class: "count muted", role: "status" });
+  let turn = 0;
+  /* Montre que la liste se met à jour, puis applique le choix. */
+  const apply = async work => {
+    const mine = ++turn;
+    count.classList.remove("flash"); count.replaceChildren(h("span", { class: "spin" }), "Mise à jour de la liste"); [...list.children].slice(1).forEach(e => e.classList.add("wait"));
+    await new Promise(z => setTimeout(z, 30));   // laisse le navigateur l'afficher avant de calculer
+    try { if (work) await work(); } catch (e) { toast(e.message); }
+    if (mine !== turn) return;
+    fill(); count.classList.add("flash");
+  };
   const fill = () => {
-    const rows = sorted("offres", visible()), chosen = filter.unread;
-    filter.unread = true;
-    const unread = filter.terms.length && filter.found ? visible().filter(o => filter.found.unread.has(o.id)).length : 0;
-    filter.unread = chosen;
-    const fresh = rows.filter(o => o.status === "nouvelle");
+    const rows = sorted("offres", visible());
+    // Ce qu'une option masque : les offres qu'elle ajouterait à la liste.
+    const without = (key, test) => { const chosen = filter[key]; filter[key] = true; const n = visible().filter(test).length; filter[key] = chosen; return n; };
+    const unread = filter.terms.length && filter.found ? without("unread", o => filter.found.unread.has(o.id)) : 0;
+    const unknown = filter.search === EVERYTHING ? 0 : without("blind", o => blind(o) && !tracked(o));
+    const fresh = rows.filter(o => o.status === "nouvelle"), scope = filter.search === EVERYTHING ? offers.length : offers.filter(o => sure(o) || (filter.blind && kept(o))).length;
+    count.textContent = plural(rows.length, "offre affichée", "offres affichées") + (scope > rows.length ? ` sur ${scope}` : "") + (S.running ? ", collecte en cours" : "");
     list.replaceChildren(
-      h("div", { class: "head" }, h("span", { class: "muted" }, plural(rows.length, "offre")),
+      h("div", { class: "head" }, count,
         fresh.length ? h("button", { class: "btn small", onclick: act(async () => { await api("offers/status", "POST", { ids: fresh.flatMap(o => [o.id, ...o.also.map(a => a.id)]), status: "vue" }); fresh.forEach(o => o.status = "vue"); frame(); draw(); }) }, "Tout marquer comme vu") : null),
+      unknown ? h("div", { class: "between small muted", style: "margin-bottom:10px" }, h("span", null, `${plural(unknown, "autre offre répond", "autres offres répondent")} à vos autres critères, mais leur texte n'est pas lu : vos mots-clés n'ont pas pu y être cherchés.`),
+        h("button", { class: "btn small", onclick: () => { filter.blind = !filter.blind; keepBoxes(); const box = boxes.find(b => b.dataset.box === "blind").querySelector("input"); box.checked = filter.blind; apply(); } }, filter.blind ? "Les retirer" : "Les afficher")) : "",
       unread ? h("div", { class: "between small muted", style: "margin-bottom:10px" }, h("span", null, `${plural(unread, "autre offre", "autres offres")} sans le texte de l'annonce : seuls le titre, l'entreprise et le lieu ont été cherchés.`),
-        h("button", { class: "btn small", onclick: () => { filter.unread = !filter.unread; fill(); } }, filter.unread ? "Les retirer" : "Les afficher")) : "",
+        h("button", { class: "btn small", onclick: () => { filter.unread = !filter.unread; apply(); } }, filter.unread ? "Les retirer" : "Les afficher")) : "",
       ...rows.slice(0, shown).map(offerCard),
       rows.length > shown ? h("button", { class: "btn", onclick: () => { shown += 60; fill(); } }, "Afficher la suite") : "",
-      rows.length ? "" : h("div", { class: "empty" }, h("h2", null, "Aucune offre ici"), offers.length ? "Élargissez les filtres ci-dessus." : S.running ? "La collecte est en cours." : S.stored ? "Aucune annonce de la base locale ne correspond à vos filtres. Choisissez « Toutes les annonces, même hors filtres » pour les voir." : "Lancez une collecte pour copier les annonces sur votre installation."));
+      rows.length || unknown ? "" : h("div", { class: "empty" }, h("h2", null, "Aucune offre ici"), offers.length ? "Élargissez les filtres ci-dessus." : S.running ? "La collecte est en cours." : S.stored ? "Aucune annonce de la base locale ne correspond à vos filtres. Choisissez « Toutes les annonces, même hors filtres » pour les voir." : "Lancez une collecte pour copier les annonces sur votre installation."));
   };
-  const select = (key, options) => h("select", { "aria-label": options[0][1], onchange: e => { filter[key] = e.target.value; shown = 60; fill(); } }, options.map(([v, t]) => h("option", { value: v, selected: filter[key] === String(v) }, t)));
-  const count = test => { const n = offers.filter(o => (filter.search === EVERYTHING || kept(o)) && test(o)).length; return n ? ` (${n})` : ""; };
-  const open = status => count(o => o.status === status && !o.closed);
-  const boxes = [["fresh", "Nouvelles" + open("nouvelle")], ["seen", "Déjà vues" + open("vue")], ["followed", "Suivies" + count(o => tracked(o) && !o.closed)], ["hidden", "Masquées" + open("ecartee")],
-    ["closed", "Retirées du site" + count(o => o.closed)], ["doubt", "Infos manquantes"]].map(([key, label]) =>
-    h("label", { class: "check", "data-box": key }, h("input", { type: "checkbox", checked: filter[key], onchange: e => { filter[key] = e.target.checked; keepBoxes(); shown = 60; fill(); } }), label));
+  const select = (key, options) => h("select", { "aria-label": options[0][1], onchange: e => { filter[key] = e.target.value; shown = 60; apply(); } }, options.map(([v, t]) => h("option", { value: v, selected: filter[key] === String(v) }, t)));
+  const tally = test => { const n = offers.filter(o => (filter.search === EVERYTHING || (filter.blind ? kept(o) : sure(o) || tracked(o) && kept(o))) && test(o)).length; return n ? ` (${n})` : ""; };
+  const open = status => tally(o => o.status === status && !o.closed);
+  const boxes = [["fresh", "Nouvelles" + open("nouvelle")], ["seen", "Déjà vues" + open("vue")], ["followed", "Suivies" + tally(o => tracked(o) && !o.closed)], ["hidden", "Masquées" + open("ecartee")],
+    ["closed", "Retirées du site" + tally(o => o.closed)], ["doubt", "Infos manquantes"], ["blind", "Texte non lu"]].map(([key, label]) =>
+    h("label", { class: "check", "data-box": key }, h("input", { type: "checkbox", checked: filter[key], onchange: e => { filter[key] = e.target.checked; keepBoxes(); shown = 60; apply(); } }), label));
   const sources = [...S.sites.map(s => ["site:" + s.id, s.name]), ...S.networks.filter(n => n.enabled || offers.some(o => o.source === "net:" + n.key)).map(n => ["net:" + n.key, n.name])];
   const bar = h("div", { class: "bar" },
-    h("div", { class: "words" }, chips(filter.terms, "Mots-clés, puis Entrée", act(async () => { shown = 60; await find(); fill(); }), "l-words", "Mots-clés dans l'annonce"),
+    h("div", { class: "words" }, chips(filter.terms, "Mots-clés, puis Entrée", () => { shown = 60; apply(find); }, "l-words", "Mots-clés dans l'annonce"),
       h("p", { class: "help" }, "Un seul mot-clé suffit pour garder l'offre, comme dans un filtre.")),
     h("select", { "aria-label": "Filtre", onchange: act(async e => {
       const before = filter.search; filter.search = e.target.value; shown = 60;
-      if ((before === EVERYTHING) !== (filter.search === EVERYTHING)) { offers = await loadOffers(); await find(); draw(); } else fill();
+      if ((before === EVERYTHING) !== (filter.search === EVERYTHING)) { await apply(async () => { offers = await loadOffers(); await find(); }); draw(); } else await apply();
     }) }, [["", "Tous les filtres"], ...S.searches.map(s => [String(s.id), s.name]), [EVERYTHING, "Toutes les annonces, même hors filtres"]].map(([v, t]) => h("option", { value: v, selected: filter.search === v }, t))),
-    select("source", [["", "Toutes les sources"], ...sources]), sortSelect("offres", () => { shown = 60; fill(); }),
+    select("source", [["", "Toutes les sources"], ...sources]), sortSelect("offres", () => { shown = 60; apply(); }),
     h("div", { class: "row small boxes", role: "group", "aria-label": "Afficher" }, h("span", { class: "muted" }, "Afficher :"), boxes));
-  fill();
+  fill(); refill = fill;
   return [S.notify_error ? h("div", { class: "note err" }, "Notification non envoyée : " + S.notify_error) : "", bar, list];
 };
 function offerTags(o, sheet) {
@@ -510,7 +594,7 @@ function ask(title, text, label, fn) {
 VIEWS.recherches = () => [h("div", { class: "head" }, h("h2", null, "Filtres"), h("button", { class: "btn primary", onclick: () => editSearch() }, "Nouveau filtre")),
   S.searches.length ? "" : h("div", { class: "empty" }, h("h2", null, "Aucun filtre"), "Un filtre réunit vos critères : titre, entreprise, mots-clés, exclusions, lieu, contrat. Il cible la collecte, puis trie la base locale."),
   ...S.searches.map(s => h("div", { class: "card line wrap" }, h("div", { class: "grow" }, h("h3", null, s.name), h("div", { class: "muted small" }, summary(s)),
-    h("div", { class: "small", style: "margin-top:4px" }, s.enabled ? h("a", { href: "#", onclick: e => { e.preventDefault(); if (filter.search === EVERYTHING) { filter.search = String(s.id); refresh().then(draw); } filter.search = String(s.id); tab = "offres"; frame(); draw(); } }, `${plural(s.total, "offre")}` + (s.fresh ? `, dont ${plural(s.fresh, "nouvelle")}` : "")) : "En pause", s.enabled && !s.collected ? h("span", { class: "tag warn", style: "margin-left:8px", title: "Les critères ont changé depuis la dernière collecte : les sources ciblées peuvent être incomplètes" }, "À collecter") : null)),
+    h("div", { class: "small", style: "margin-top:4px" }, s.enabled ? h("a", { href: "#", onclick: e => { e.preventDefault(); if (filter.search === EVERYTHING) { filter.search = String(s.id); refresh().then(draw); } filter.search = String(s.id); tab = "offres"; frame(); draw(); } }, `${plural(s.total, "offre")}` + (s.fresh ? `, dont ${plural(s.fresh, "nouvelle")}` : "") + (s.blind ? `, et ${s.blind} au texte non lu` : "")) : "En pause", s.enabled && !s.collected ? h("span", { class: "tag warn", style: "margin-left:8px", title: "Les critères ont changé depuis la dernière collecte : les sources ciblées peuvent être incomplètes" }, "À collecter") : null)),
     h("button", { class: "btn small", onclick: () => editSearch(s) }, "Modifier"),
     toggle(s.enabled, "Activer " + s.name, v => saveSearch({ ...s, enabled: v }, s.id))))];
 function summary(s) {
@@ -552,7 +636,7 @@ function editSearch(old) {
   const out = h("div", { class: "preview", role: "status" }, "Ajoutez un critère pour voir les offres déjà collectées qui correspondent."); let timer; const mine = ++seq;
   const changed = () => { clearTimeout(timer); timer = setTimeout(async () => {
     try { const r = await api("searches/preview", "POST", { ...pickSearch(s), name: s.name || "aperçu" }); if (mine !== seq) return;
-      out.replaceChildren(h("strong", null, r.total ? `${plural(r.count, "offre correspond", "offres correspondent")} sur ${r.total} déjà collectées` : "Aucune offre collectée pour le moment : l'aperçu viendra après la première collecte."),
+      out.replaceChildren(h("strong", null, r.total ? `${plural(r.count, "offre correspond", "offres correspondent")} sur ${r.total} déjà collectées` + (r.blind ? `. ${r.blind} de plus à vérifier : leur texte n'est pas encore lu.` : "") : "Aucune offre collectée pour le moment : l'aperçu viendra après la première collecte."),
         r.sample.length ? h("ul", null, r.sample.map(o => h("li", null, [o.title, o.location].filter(Boolean).join(" · ")))) : ""); } catch (e) { out.textContent = e.message; } }, 300); };
   const sourcePick = () => { const all = [...S.sites.map(x => ["sites", x.id, x.name]), ...S.networks.filter(n => n.enabled).map(n => ["networks", n.key, n.name])];
     const boxes = h("div", { class: "checks", hidden: s.sites === null && s.networks === null }, all.map(([k, id, name]) => h("label", null, h("input", { type: "checkbox", checked: s[k] === null || s[k].includes(id), onchange: e => {
@@ -565,7 +649,7 @@ function editSearch(old) {
     h("label", { class: "f", for: "f-titles" }, "Titre du poste"), chips(s.titles, "Exemple : chef de projet, puis Entrée", changed, "f-titles"),
     h("p", { class: "help" }, "Un seul suffit. Les mots peuvent être dans n'importe quel ordre. \"chef de projet\" entre guillemets : expression exacte. dévelop* : début de mot."),
     h("label", { class: "f", for: "f-co" }, "Entreprise"), chips(s.companies, "Exemple : Airbus, Entrée", changed, "f-co"), h("p", { class: "help" }, "Facultatif. Suffit, seule, pour suivre une entreprise par les connecteurs."),
-    h("label", { class: "f", for: "f-kw" }, "Mots-clés dans l'annonce"), chips(s.keywords, "Exemple : python, Entrée", changed, "f-kw"), h("p", { class: "help" }, "Facultatif. L'annonce doit en citer au moins un."),
+    h("label", { class: "f", for: "f-kw" }, "Mots-clés dans l'annonce"), chips(s.keywords, "Exemple : python, Entrée", changed, "f-kw"), h("p", { class: "help" }, "Facultatif. L'annonce doit en citer au moins un, dans son titre, son extrait ou son texte. Une annonce au texte non lu est mise de côté."),
     h("label", { class: "f", for: "f-ex" }, "Exclure"), chips(s.exclude, "Exemple : stage, senior", changed, "f-ex"), h("p", { class: "help" }, "Écarte l'offre si son titre ou le nom de l'entreprise contient l'un de ces mots."),
     h("label", { class: "f", for: "f-place" }, "Lieu"), places(s.places, changed),
     h("label", { class: "check", style: "margin-top:6px" }, h("input", { type: "checkbox", checked: s.remote, onchange: e => { s.remote = e.target.checked; changed(); } }), "Accepter aussi le télétravail complet, où que ce soit"),
@@ -584,9 +668,9 @@ function editSearch(old) {
 const stateTag = x => x.status === "erreur" ? h("span", { class: "tag err" }, "En erreur") : x.status === "partiel" ? h("span", { class: "tag warn" }, "Partiel") : x.status === "ok" ? h("span", { class: "tag ok" }, "OK") : h("span", { class: "tag" }, "En attente");
 VIEWS.sites = () => [h("div", { class: "head" }, h("h2", null, "Pages emploi d'entreprises"), h("button", { class: "btn primary", onclick: () => addSite() }, "Ajouter une entreprise")),
   S.sites.length ? "" : h("div", { class: "empty" }, h("h2", null, "Aucune entreprise"), "Collez l'adresse d'une page emploi : l'outil cherche comment la lire et vous montre les offres trouvées."),
-  ...S.sites.map(s => h("div", { class: "card" }, h("div", { class: "line wrap" }, h("div", { class: "grow" }, h("div", { class: "row" }, h("h3", null, s.name), s.enabled ? stateTag(s) : h("span", { class: "tag" }, "En pause")),
+  ...S.sites.map(s => h("div", { class: "card" }, h("div", { class: "line wrap" }, h("div", { class: "grow" }, h("div", { class: "row" }, h("h3", null, s.name), sourceState("site:" + s.id) ? null : s.enabled ? stateTag(s) : h("span", { class: "tag" }, "En pause")),
     h("div", { class: "muted small" }, h("a", { href: s.url, target: "_blank", rel: "noopener noreferrer" }, s.url.replace(/^https?:\/\//, "").slice(0, 60)), ` · ${s.method}`),
-    h("div", { class: "muted small" }, s.last_run ? s.kind === "import" ? `${plural(s.offers, "annonce")}, dernier collage ${ago(s.last_run)}` : `Collecté ${ago(s.last_run)} : ${plural(s.last_count || 0, "offre")}` + (s.total > s.last_count ? ` sur ${s.total} annoncées` : "") : `Pas encore collecté (${plural(s.offers, "offre")} de l'aperçu)`),
+    sourceState("site:" + s.id) || h("div", { class: "muted small" }, s.last_run ? s.kind === "import" ? `${plural(s.offers, "annonce")}, dernier collage ${ago(s.last_run)}` : `Collecté ${ago(s.last_run)} : ${plural(s.last_count || 0, "offre")}` + (s.total > s.last_count ? ` sur ${s.total} annoncées` : "") : `Pas encore collecté (${plural(s.offers, "offre")} de l'aperçu)`),
     s.offers && S.searches.length ? h("div", { class: "small" }, h("a", { href: "#", onclick: act(async e => { e.preventDefault(); filter.source = "site:" + s.id; const all = !s.kept; if (all !== (filter.search === EVERYTHING) || filter.search) { filter.search = all ? EVERYTHING : ""; offers = await loadOffers(); await find(); } tab = "offres"; frame(); draw(); scrollTo(0, 0); }) },
       s.kept ? `${plural(s.kept, "offre correspond", "offres correspondent")} à vos filtres` : "Aucune ne correspond à vos filtres : voir les annonces"), ` sur ${s.offers} en base`) : ""),
     s.kind === "import" ? h("button", { class: "btn small", onclick: () => pasteDialog(s) }, "Coller une page") : h("button", { class: "btn small", disabled: S.running, onclick: () => collect("site:" + s.id) }, "Collecter"),
@@ -652,8 +736,8 @@ function pasteDialog(site, address) {
 VIEWS.connecteurs = () => [h("div", { class: "head" }, h("h2", null, "Sites d'emploi")), h("p", { class: "muted" }, "À chaque collecte, un connecteur activé envoie les titres, entreprises et lieux des filtres choisis au site. Les autres critères s'appliquent ensuite à la base locale."),
   ...S.networks.map(n => {
     const set = v => api("networks/" + n.key, "PUT", { enabled: v }).then(() => refresh()).then(draw);
-    return h("div", { class: "card" }, h("div", { class: "line" }, h("div", { class: "grow" }, h("div", { class: "row" }, h("h3", null, n.name), n.enabled ? stateTag(n) : null), h("div", { class: "muted small" }, n.note),
-      n.last_run ? h("div", { class: "muted small" }, `Collecté ${ago(n.last_run)} : ${plural(n.last_count || 0, "offre lue", "offres lues")}`) : ""),
+    return h("div", { class: "card" }, h("div", { class: "line" }, h("div", { class: "grow" }, h("div", { class: "row" }, h("h3", null, n.name), n.enabled && !sourceState("net:" + n.key) ? stateTag(n) : null), h("div", { class: "muted small" }, n.note),
+      sourceState("net:" + n.key) || (n.last_run ? h("div", { class: "muted small" }, `Collecté ${ago(n.last_run)} : ${plural(n.last_count || 0, "offre lue", "offres lues")}`) : "")),
       toggle(n.enabled, "Activer " + n.name, async v => { if (v && n.key === "linkedin") { draw(); show(h("div", { class: "dlg" }, h("h2", null, "Activer LinkedIn ?"), h("p", null, n.note)), h("div", { class: "foot" }, h("button", { class: "btn", onclick: () => dlg.close() }, "Annuler"), h("button", { class: "btn primary", onclick: act(async () => { await set(true); dlg.close(); }) }, "Activer"))); return; } await set(v); })),
       n.message && n.enabled ? h("div", { class: "note" + (n.status === "erreur" ? " err" : "") }, n.message) : ""); })];
 
@@ -680,7 +764,10 @@ function showLogin() {
   show(h("div", { class: "dlg" }, h("h2", null, "NidoJob"), h("label", { class: "f", for: "pw" }, "Mot de passe"), pw), h("div", { class: "foot" }, ok)); pw.focus();
 }
 dlg.addEventListener("cancel", e => { if ($("app").hidden) e.preventDefault(); });
-async function start() { try { await refresh(); wasRunning = S.running; draw(); } catch (e) { if (!dlg.open) toast(e.message); } }
+async function start() {
+  try { await refresh(); wasRunning = S.running; revision = S.revision; draw(); $("boot").hidden = true; }
+  catch (e) { if (dlg.open) $("boot").hidden = true; else { $("boot").hidden = false; $("boot").replaceChildren(h("span", null, "NidoJob n'a pas pu se charger : " + e.message), h("button", { class: "btn", onclick: act(start) }, "Réessayer")); } }
+}
 start();
 </script>
 </body>
